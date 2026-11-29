@@ -54,5 +54,17 @@ export const verifySignature = async (secret: string, headers: Headers, body: st
   const given = (headers.get('webhook-signature') ?? '').split(' ')
   if (!id || !Number.isFinite(timestamp) || Math.abs(now / 1000 - timestamp) > toleranceSeconds) return false
   const expected = await signature(secret, id, timestamp, body)
-  return given.includes(expected)
+  // Every given signature is compared in full, in time that doesn't depend on where they differ
+  let match = false
+  for (const candidate of given) if (sameText(candidate, expected)) match = true
+  return match
+}
+
+/** Compares two strings in time that depends on their length only, not on where they first differ. */
+const sameText = (a: string, b: string) => {
+  const left = encoder.encode(a)
+  const right = encoder.encode(b)
+  let difference = left.length ^ right.length
+  for (let at = 0; at < Math.max(left.length, right.length); at++) difference |= (left[at] ?? 0) ^ (right[at] ?? 0)
+  return difference === 0
 }

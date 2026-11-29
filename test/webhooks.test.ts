@@ -46,6 +46,13 @@ describe('Standard Webhooks signatures', () => {
     expect(await verifySignature(newWebhookSecret(), headers, '{}')).toBe(false)
     expect(await verifySignature(secret, headers, '{}', { now: (timestamp + 301) * 1000 })).toBe(false)
     expect(await verifySignature(secret, headers, '{}', { now: (timestamp - 301) * 1000 })).toBe(false)
+    // A signature cut short, padded, or differing in its last character is refused like any other
+    const real = headers.get('webhook-signature')!
+    for (const forged of [real.slice(0, -1), `${real}=`, `${real.slice(0, -2)}${real.at(-2) === 'A' ? 'B' : 'A'}${real.at(-1)}`]) {
+      headers.set('webhook-signature', forged)
+      expect(await verifySignature(secret, headers, '{}')).toBe(false)
+    }
+    headers.set('webhook-signature', real)
     // A receiver given several signatures (a secret being rotated) takes any one that is ours
     headers.set('webhook-signature', `v1,bm90IGl0 ${headers.get('webhook-signature')}`)
     expect(await verifySignature(secret, headers, '{}')).toBe(true)

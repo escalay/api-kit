@@ -41,6 +41,16 @@ const eventsOf = (raw: string) =>
     }))
 
 describe('a log read by byte offset', () => {
+  it('tells caches never to store a live follow (no-store, not the no-cache streamSSE sets)', async () => {
+    const log = createLog()
+    log.append(bytes('done\n'))
+    log.end()
+    const res = await app(log).request('/follow')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+    await res.text()
+  })
+
   it('gives the same bytes for the same offset, however often it is read', async () => {
     const log = createLog()
     log.append(bytes('hello world'))

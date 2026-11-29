@@ -44,9 +44,8 @@ export const followLog = (
   log: Log,
   { offset = 0, heartbeatMs = 15_000, retryMs = 3_000, end }: FollowOptions = {},
 ) => {
-  c.header('cache-control', 'no-store')
   c.header('x-accel-buffering', 'no') // nginx and proxies like it: pass events through as they come
-  return streamSSE(c, async (stream) => {
+  const response = streamSSE(c, async (stream) => {
     const quit = new AbortController()
     stream.onAbort(() => quit.abort())
     let at = offset
@@ -75,4 +74,7 @@ export const followLog = (
       await stream.write(': still running\n\n')
     }
   })
+  // streamSSE sets no-cache; a live log is never stored (STANDARD §24)
+  response.headers.set('cache-control', 'no-store')
+  return response
 }
