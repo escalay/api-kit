@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.38.1](https://github.com/escalay/api-kit/compare/v1.38.0...v1.38.1) (2026-11-29)
+
+
+### Fixed
+
+* **mcp:** send a run that links its result to that link, in MCP and the CLI ([#132](https://github.com/escalay/api-kit/issues/132)) ([eae9fcf](https://github.com/escalay/api-kit/commit/eae9fcf30fbb48169597ee7bf7d5f7aaf1f813e0))
+
 ## [1.38.0](https://github.com/escalay/api-kit/compare/v1.37.2...v1.38.0) (2026-11-29)
 
 
