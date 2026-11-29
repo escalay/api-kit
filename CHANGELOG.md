@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.41.0](https://github.com/escalay/api-kit/compare/v1.40.1...v1.41.0) (2026-11-29)
+
+
+### New
+
+* **mcp:** let clients select toolsets with /mcp?tools=core,flows ([#76](https://github.com/escalay/api-kit/issues/76)) ([5da35eb](https://github.com/escalay/api-kit/commit/5da35ebcb2d70efa57741c373c51dcdacd171ffb))
+
 ## [1.40.1](https://github.com/escalay/api-kit/compare/v1.40.0...v1.40.1) (2026-11-29)
 
 
