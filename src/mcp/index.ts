@@ -283,7 +283,12 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
           // An agent may have only the tools: name the one that polls, when there is one
           const poller = location ? pollerOf(tools, location) : undefined
           const poll = poller ? `Call ${poller.tool} with ${JSON.stringify(poller.args)}` : `GET ${location}`
-          const text = `Still working: run ${pending}. ${poll} until its status is done (the run is also in _meta["${PENDING_META}"]), then call ${tool.name} again with the same arguments (it answers at once when done).`
+          // A run that links its result is read there: the same call again would start the work over
+          const linked = Boolean((json as { _links?: { result?: unknown } } | null)?._links?.result)
+          const then = linked
+            ? `; that answer is the result. Do not call ${tool.name} again for it: that would start the work over.`
+            : `, then call ${tool.name} again with the same arguments (it answers at once when done).`
+          const text = `Still working: run ${pending}. ${poll} until its status is done (the run is also in _meta["${PENDING_META}"])${then}`
           return { content: [{ type: 'text', text }], _meta: { [PENDING_META]: { run: pending, location }, ...listed } }
         }
         if (!response.ok) return { isError: true, content: [{ type: 'text', text: problemText(json, response.status) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...listed } }

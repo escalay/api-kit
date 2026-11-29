@@ -3040,6 +3040,18 @@ describe('MCP (2026-07-28)', () => {
     expect(result._meta['api-kit/pending']).toEqual({ run: 'r1', location: '/api/v1/runs/r1' })
   })
 
+  it('never tells an agent to call the tool again when the run links its result: that would start the work over', async () => {
+    const api = new Hono()
+    api.post('/api/v1/jobs', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r1' }))
+    api.get('/api/v1/runs/r1', (c) => c.json({ status: 'running', _links: { self: { href: '/api/v1/runs/r1' }, result: { href: '/api/v1/jobs/j1' } } }))
+    const job = mcpTool({ name: 'start_job', title: 'Start a job', description: 'A slow job.', input: z.object({}), call: () => ({ method: 'POST', path: '/api/v1/jobs' }), summarize: () => 'done' })
+    const app = new Hono()
+    mountMcp(app, { factory: mcpServerFactory({ info: { name: 'sample', version: '1.0.0' }, instructions: 'Jobs.', tools: [job], callApi: inProcess(api), waitMs: 0 }), allowedHostnames: ['localhost'] })
+    const result = (await (await rpc(app as never, 'tools/call', { name: 'start_job', arguments: {} })).json()).result
+    expect(result.content[0].text).toBe('Still working: run r1. GET /api/v1/runs/r1 until its status is done (the run is also in _meta["api-kit/pending"]); that answer is the result. Do not call start_job again for it: that would start the work over.')
+    expect(result._meta['api-kit/pending']).toEqual({ run: 'r1', location: '/api/v1/runs/r1' })
+  })
+
   it('names the tool that polls the run, when one reads its address, so an agent with only the tools can follow', async () => {
     const api = new Hono()
     api.post('/api/v1/reports', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r1' }))
