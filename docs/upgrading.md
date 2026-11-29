@@ -441,6 +441,14 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### Unreleased (after 1.40.1)
+
+- **New: toolsets.** A tool may name the sets it is in (`toolset: 'flows'`, or `inToolset('flows', tools)` for a
+  feature's tools); a tool that names none is in `core`. A client connects to `/mcp?tools=core,flows` for only those
+  sets, and a plain `/mcp` (or `?tools=all`) still lists every tool, so the CLI and surface checks are unchanged.
+  Nothing changes for an app that tags no tool. To split a large server: tag by job, keep `core` near 30 KB and 25
+  tools (`npx @escalay/kit mcp size`), and add `{{mcp.toolsets}}` to the guide so agents learn the sets.
+
 ### 1.40.0
 
 - **New: the MCP Tasks extension** (`io.modelcontextprotocol/tasks`, protocol 2026-07-28). A client that declares it

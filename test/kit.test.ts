@@ -1042,6 +1042,11 @@ describe('the copy-in CLI', () => {
       expect(await readFile(join(app, 'src/features/reading-lists/index.ts'), 'utf8')).toContain("  name: 'reading-lists',\n  switch: 'reading-lists',")
       // pagination too: a feature's list pages by cursor
       expect(JSON.parse(await readFile(join(app, 'src/kit/kit.json'), 'utf8')).modules).toEqual(['core', 'db', 'oauth', 'pagination', 'guide', 'mcp', 'brand', 'switches', 'testing'])
+      // The app's tools by toolset, measured by its own copy of the kit
+      const sized = cli(app, 'mcp', 'size')
+      expect(sized.stdout, sized.stderr).toMatch(/^toolset\s+tools\s+size\s+~tokens\ncore\s+\d+\s+[\d.]+ KB\s+[\d.]+k\nevery tool\s+\d+/)
+      expect(JSON.parse(cli(app, 'mcp', 'size', '--set', 'core', '--json').stdout)).toMatchObject({ name: 'core', tools: expect.arrayContaining([expect.objectContaining({ name: 'get_reading_list', toolsets: ['core'] })]) })
+      expect(cli(app, 'mcp', 'size', '--set', 'flows').stderr).toBe('kit: no toolset "flows"; the app has core\n')
       // The starter brand: a monogram of the title, served as SVG until `kit brand` renders it
       expect(await readFile(join(app, 'brand/brand.ts'), 'utf8')).toContain("  name: 'demo-api',\n  title: 'Demo API',")
       expect(await readFile(join(app, 'brand/icon.svg'), 'utf8')).toContain('>D</text>')

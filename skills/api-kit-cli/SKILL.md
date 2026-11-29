@@ -127,6 +127,7 @@ default; `--app` is the app's folder, `.` by default.
 | `kit guide` | `guide/` as `src/guide.gen.ts`, for Workers (an app made by `init` runs `pnpm guide`, which writes the same) |
 | `kit sdk`, `kit cli` | the client and the command line (above) |
 | `kit repo check\|apply` | the GitHub repository's settings and rules for `main` (§20), through `gh` |
+| `kit mcp size [--set <toolset>]` | each MCP toolset's tools and the bytes a model reads of them, measured by the app's own kit; a note when `core` passes its budget |
 | `kit button` | the Deploy to Cloudflare button: `--check` what would stop a stranger's deploy, `--write` into the README, `--smoke` a real deploy |
 | `kit brand` | `brand/` rendered into `src/brand.gen.ts` (needs `@resvg/resvg-js`); `--check` when it is stale |
 | `kit key [name]` | a key to try the app with and its `API_KEYS=` line (`API_KEYS=… pnpm dev`, or `.dev.vars`); kept nowhere, so keep both from one run |

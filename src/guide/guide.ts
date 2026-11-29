@@ -7,7 +7,7 @@
  * `{{dotted.path}}` from `vars()` are filled per request; a placeholder with no value is left visible and reported by
  * `fillTemplate`, which the tests check; `{{origin}}` is the app's `publicOrigin` when it has one. The parts that must
  * match the code are generated, never written by hand:
- * `{{api.endpoints}}`, `{{api.tag.<slug>}}`, `{{api.unblock}}`, `{{mcp.tools}}`, `{{cli.commands}}`, `{{skills.<name>.playbooks}}`
+ * `{{api.endpoints}}`, `{{api.tag.<slug>}}`, `{{api.unblock}}`, `{{mcp.tools}}`, `{{mcp.toolsets}}`, `{{cli.commands}}`, `{{skills.<name>.playbooks}}`
  * (see `reference.ts`). Each skill folder is also published for discovery: `/.well-known/agent-skills/index.json`
  * and a deterministic archive per skill with references, or its SKILL.md alone.
  *
@@ -122,7 +122,8 @@ export const serveGuide = (app: Hono<any, any, any> & Requester, { vars, full, c
       const response = await app.request(WELL_KNOWN.openapi, { headers: { 'x-forwarded-proto': url.protocol.slice(0, -1), 'x-forwarded-host': url.host, ...credentials } })
       if (!response.ok) throw new Error(`the spec answered ${response.status}`)
       const doc = (await response.json()) as OpenApiDoc
-      return generatedVars({ origin, doc, tools: mountedOf(app).mcp?.tools, resources: mountedOf(app).mcp?.resources, commands: commands?.commands, files })
+      const mcp = mountedOf(app).mcp
+      return generatedVars({ origin, doc, tools: mcp?.tools, resources: mcp?.resources, toolsets: mcp?.toolsets?.(), mcpPath: mcp?.path, commands: commands?.commands, files })
     })
   // The origin every page names: the app's `publicOrigin` when set, so a forwarded host can't change it
   const originFor = (c: Context) => publicOriginOf(app, c)

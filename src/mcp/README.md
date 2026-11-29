@@ -35,6 +35,9 @@ const getNote = mcpTool({
   summarize: (note) => `${note.title} (${note.year}) · ${note._links.self.href}`,
 })
 mountMcp(app, { factory: mcpServerFactory({ info, instructions, tools: [getNote], callApi: inProcess(app) }), allowedHostnames: [host, 'localhost'] })
+
+// Toolsets: `/mcp?tools=core` lists get_note alone, `/mcp?tools=core,flows` adds the flows, `/mcp` lists every tool
+const tools = [getNote, ...inToolset('flows', flowTools)]
 ```
 
 A stdio entry on a laptop runs the same tools over HTTP with its own key: `callApi: overHttp(origin, key)`, served with
@@ -123,7 +126,9 @@ schema, when fixed), `annotations`, `call` (args, and `at` with the mount path's
 | `mountedMcp(app)` | the tools and resources `mountMcp` serves at the path without parameters, for `cliGaps` and `cliSnapshot` |
 | `guideSkills({ files, fill })` | the guide's skill folders as the factory's `skills` and `prompts` (one prompt per playbook); `fill` renders a file first when a skill uses placeholders |
 | `guideSkillProblems({ files, fill })` | what the server would warn of reading the same skills, one line each, `[]` when every skill loads: a frontmatter it can't read (a `: ` in an unquoted description) means the skill is skipped, so the app's test checks it |
-| `mcpServerFactory` | the server: info, instructions, tools, resources, prompts, skills (options above) |
+| `mcpServerFactory` | the server: info, instructions, tools, resources, prompts, skills (options above). A request to `/mcp?tools=core,flows` gets only those toolsets (`select(url)` says what a URL lists) |
+| `toolset` on a tool, `inToolset(name, tools)`, `toolsetsOf`, `CORE_TOOLSET`, `ALL_TOOLSETS`, `TOOLSETS_META` | toolsets: the sets a tool is in (`core` when it names none), a feature's tools put in one |
+| `toolsetSizes(tools)`, `toolBytes(tool)` | what a model reads (name, description, input schema) per tool and per set, `core` first, heaviest tool first; `kit mcp size` prints it |
 | `mountMcp` | `/mcp` (Streamable HTTP, MCP 2026-07-28 with a fallback for older clients) and the Server Card |
 | `serverInfoOf(info, brand, origin, { inline })` | that identity: the inline PNG icon first (2025's `initialize`, `server/discover`, the card), left out of the serverInfo 2026-07-28 stamps on every other answer; a stdio factory takes `brand` itself |
 | `inProcess(app)` / `overHttp(origin, key)` | how tools reach the routes: in the same process, or over HTTP for a stdio entry |
@@ -215,6 +220,11 @@ sequenceDiagram
   `skill://postbox/references`) answers a Markdown list of its files as `skill://` URIs; a miss names the start URI;
   the server's `instructions` get one line naming each `SKILL.md`. `skills/list`, `skills/get` and
   `resources/directory/read` work as the extension defines them.
+- Past about 25 tools or 30 KB, split tools into toolsets by job (decision 0004): `core` is what most agents need and
+  stays at about 30 KB and 20 to 25 tools; other sets are short lowercase nouns (`flows`, `admin`); a tool two jobs
+  need is in both. A plain `/mcp` (and `?tools=all`) lists every tool; unknown set names are ignored and named in the
+  instructions; a call to a tool outside the selection answers `isError` naming its set and the URL that lists it.
+  Hold `core` under its budget in a test: `expect(toolsetSizes(TOOLS).sets[0]!.bytes).toBeLessThan(30_000)`.
 - Standard: `docs/STANDARD.md` §11, §19
 
 ## Failure modes

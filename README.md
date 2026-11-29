@@ -23,6 +23,7 @@ cd my-api && pnpm test && pnpm dev               # http://localhost:4400/docs, /
 npx skills add escalay/api-kit -y                # your coding agent's skills: api-kit-build (parts, a newer kit), api-kit-feature, api-kit-review, api-kit-cli, api-kit-skills
 npx @escalay/kit feature recipes --fields "name:string minutes:int tags:string[]"   # a new feature folder, its own fields, listed and tested
 npx @escalay/kit sdk                             # a typed TypeScript client in sdk/, a method per operation
+npx @escalay/kit mcp size                        # each MCP toolset's tools and what a model reads of them
 gh repo create my-api --private --source . --push && npx @escalay/kit repo apply   # CI runs; the repository set up as §20 says
 npx @escalay/kit button --check && npx @escalay/kit button --write                 # the Deploy to Cloudflare button, ready and in the README
 pnpm add -D @resvg/resvg-js && npx @escalay/kit brand    # brand/ (a monogram to start) rendered: favicon, PNG icons, OG card
