@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.40.0](https://github.com/escalay/api-kit/compare/v1.39.0...v1.40.0) (2026-11-29)
+
+
+### New
+
+* **mcp:** answer slow calls as tasks to clients that take the Tasks extension ([#143](https://github.com/escalay/api-kit/issues/143)) ([54ef016](https://github.com/escalay/api-kit/commit/54ef0164fda342d39854db665c6bd18750b40b7a))
+
+
+### Fixed
+
+* send no-store on a live log follow, and compare webhook signatures in constant time ([#141](https://github.com/escalay/api-kit/issues/141)) ([0c6fa87](https://github.com/escalay/api-kit/commit/0c6fa8762a7f701d41e1f9eb09acb04244465e0c))
+
 ## [1.39.0](https://github.com/escalay/api-kit/compare/v1.38.3...v1.39.0) (2026-11-29)
 
 
