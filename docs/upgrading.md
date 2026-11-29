@@ -36,6 +36,13 @@ nothing to change there either.
 
 ## core
 
+### Unreleased (after 1.37.1)
+
+- **Fixed: "Get a token" on `/docs` was refused as an app that is not registered.** The reference now signs in as the
+  built-in client `client_docs` (new export `DOCS_CLIENT`), and `/openapi.json` names it, its redirect
+  (`<origin>/docs`) and every scope for the reference. Take core and oauth together. An app that compares its whole
+  OpenAPI document in a test sees three new `x-` fields on the `oauth` scheme.
+
 ### 1.37.0
 
 - **Scopes gain `admin`.** `SCOPES` is now `read write admin`, with `DEFAULT_SCOPES` (`read write`) what an OAuth
@@ -132,6 +139,13 @@ nothing to change there either.
   file in `migrations/` (`pnpm check` and CI fail until it is there), and the deploy applies it.
 
 ## oauth
+
+### Unreleased (after 1.37.1)
+
+- `/oauth/authorize` accepts the built-in client `client_docs` with no registration: its only redirect is the
+  deployment's own `/docs` (the public origin when one is set), PKCE required. The reference asks for
+  `read write admin`, and the approval page says so. `revokeClient('client_docs')` ends its sign-ins and keeps the
+  reference out until the marker lapses (a month); `revokeGrant` ends one. Take oauth and core together.
 
 ### 1.37.0
 

@@ -37,7 +37,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { calculateJwkThumbprint, exportJWK, importJWK, jwtVerify, SignJWT, type JWK } from 'jose'
-import { DEFAULT_SCOPES, OAUTH_OPEN_PATHS, SCOPES } from '../core/auth.js'
+import { DEFAULT_SCOPES, DOCS_CLIENT, OAUTH_OPEN_PATHS, SCOPES } from '../core/auth.js'
 import { mountedOf, type AgentBrand } from '../core/discovery.js'
 import { addressOf, type AddressTrust, type GuardStore } from '../core/guards.js'
 import { originOf } from '../core/hal.js'
@@ -718,7 +718,8 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
 
   /** Whether a sign-in request can go on, and its client and scopes; `redirect` marks an error the client may hear at its redirect. */
   const authorizeParams = async (c: Context, params: Record<string, string>) => {
-    const client = params.client_id ? await store.get('client', params.client_id) : null
+    // The docs page signs in as a built-in client: nothing to register, and its code only returns to this origin's /docs
+    const client = params.client_id === DOCS_CLIENT ? { name: `${config.name} API docs`, redirectUris: [`${issuerOf(c)}/docs`] } : params.client_id ? await store.get('client', params.client_id) : null
     if (!client) return { error: 'This app is not registered here, or its registration expired. Remove this connection in your app and add it again.' }
     if (!(client.redirectUris as string[]).includes(params.redirect_uri ?? '')) return { error: 'The redirect_uri is not one this client registered.' }
     if (params.response_type !== 'code') return { error: 'Only response_type=code is supported.', redirect: true }

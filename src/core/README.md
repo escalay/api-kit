@@ -138,10 +138,10 @@ connect: MCP clients through OAuth (the 401 names the resource metadata), others
 | `hal.ts` | `linksOf(origin, { self, next… })`, `originOf(c)` and `originOfRequest(request)` (the public origin behind proxies; a forwarded host only when bare), `pathWith(path, query)`, `LinksSchema` (and one link's, `LinkSchema`), `HAL_JSON` |
 | `cache.ts` | `snapshotEtag` (on Workers pass `boot: env.CF_VERSION_METADATA.id`), `CACHE` presets, `cacheControl` |
 | `discovery.ts` | api-catalog, Link headers, robots.txt with Content Signals, Markdown for agents, skills index, Server Card, `serveAiCatalog`, `publicOriginOf(app, c)` (the origin a publicly cached document names: the OAuth server's `publicOrigin` when set, else the request's). The documents and their helpers, for an app that serves one itself: `apiCatalog`, `LINK_HEADER`, `WELL_KNOWN`, `robotsTxt`, `sitemapXml`, `poppyJson`, `skillsIndex`, `frontmatterOf`, `tarGz` (the same files always give the same bytes), `serverCard`, `reverseDnsName`, `aiCatalog`, `recordMounted` and `mountedOf` (what the guide and MCP serve, so the AI Catalog lists exactly that), `sendPublic` (open CORS, an hour's caching, a strong ETag), `wantsMarkdown`, `markdownTokens`, `sha256`, `MODERN_PROTOCOL_VERSION`, and the media types and schemas: `OPENAPI_TYPE`, `MARKDOWN_TYPE`, `API_CATALOG_TYPE`, `SKILLS_INDEX_SCHEMA`, `SERVER_CARD_SCHEMA`, `SERVER_CARD_TYPE`, `AI_CATALOG_TYPE` |
-| `hooks.ts` | `tellApp(hook, call)`: tells an app's hook (`onKeyChange`, `onSwitch`, `onTeamChange`, …) once its change is made; one that throws is logged with `console.error`, never answered, so the request still succeeds |
+| `hooks.ts` | `tellApp(hook, call)`: tells an app's hook (`onKeyChange`, `onSwitch`, `onTeamChange`, …) once its change is made; one that throws is logged with `console.error`; the request still succeeds |
 | `kv.ts` | `KeyValueStore` (values with expiry) and `memoryStore`, what OAuth and A2A keep |
-| `ids.ts` | `newId(prefix)`: `<prefix>_<time><random>` ids that sort by when they were made; `randomLetters` |
-| `wait.ts` | `waitFor(look, timeoutSeconds)`: long polling for a route that waits for something to happen (keep it under ~25 s); `POLL_MS`, how often it looks |
+| `ids.ts` | `newId(prefix)`: `<prefix>_<time><random>` ids that sort by time made; `randomLetters` |
+| `wait.ts` | `waitFor(look, timeoutSeconds)`: long polling for a route that waits (keep it under ~25 s); `POLL_MS`, how often it looks |
 | `cli.ts` | the command line's names: `cliOf(tool)` and `resourceCli` (a tool's `<noun> <verb>`, positional arguments, examples), `fallbackCliName` (the route rule), `pathKeysOf` (the input keys a call puts in its path: the positional ones), `routeOf`, `hintsOf` (read-only only for a `GET`), `CallAt` (a call's mount parameters; `PLACEHOLDER_AT`, each as `{name}`, for the route readers), `CLI_BUILT_INS` and `CLI_AUTH_VERBS`, and the `_meta` keys `CLI_META`, `PROBLEM_META`, `PENDING_META`, `TOOLS_HASH_META`; the pieces of those names: `toolCli` (a tool's command and positional keys), `templateVariables` (an RFC 6570 template's path and query variables), `singularOf`, `CLI_GLOBAL_FLAGS` (the flags every command takes) and `CLI_RESOURCE_FLAGS` (the `--out` a resource's command adds). In core: `mcp` publishes these names and `testing` audits them without `mcp` |
 | `jobs.ts` | `Jobs<Job>`: work done later at a delay. `queueJobs(env.JOBS)` on Workers (a Cloudflare Queue, delay capped at 12 h), `memoryJobs()` in tests. One message per attempt: a job that must run again sends itself again. `MAX_DELAY_SECONDS`: the 12 h a Queue allows |
 
@@ -152,7 +152,7 @@ connect: MCP clients through OAuth (the 401 names the resource metadata), others
 - Cloudflare Access: `accessVerifier`, `accessOwner(access)` (the signed-in email, for OAuth's `owner`).
 - `authenticate`: with OAuth on, the 401 names `resource_metadata` and `scope="read write"`; a token the OAuth server
   refuses for another resource is a 401 `invalid_token` saying why; an agent's caller has its token's `resource`.
-- `SCOPES`, `DEFAULT_SCOPES`, `OAUTH_OPEN_PATHS` and the `OAuthServer` shape the oauth part fills (`mcpPath` sets the default relay).
+- `SCOPES`, `DEFAULT_SCOPES`, `OAUTH_OPEN_PATHS`, `DOCS_CLIENT` (the client `/docs` signs in as: §6) and the `OAuthServer` shape the oauth part fills (`mcpPath` sets the default relay).
 - `matches(path, pattern)`: the path patterns above. `hasScope`, `Caller`, `Role`, `AuthOptions`, `AccessOptions`.
 
 ### Guards (`guards.ts`)
