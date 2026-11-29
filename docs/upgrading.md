@@ -36,6 +36,12 @@ nothing to change there either.
 
 ## core
 
+### Unreleased (after 1.40.0)
+
+- **Clearer: a body of the wrong content type** (a raw body sent to a JSON operation) answered `415` with Hono's
+  bare "Unsupported Media Type". The detail now names the method, the path and the type that came, and where the
+  operation's body is described. Take core.
+
 ### 1.38.3
 
 - **Fixed: `keptForIsolate` kept a wrapper around the promise `make` returned**, so a promise that fails only for the
