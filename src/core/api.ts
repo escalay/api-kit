@@ -19,7 +19,7 @@ import type { MiddlewareHandler } from 'hono'
 import { cors } from 'hono/cors'
 import { requestId } from 'hono/request-id'
 import { secureHeaders } from 'hono/secure-headers'
-import { authenticate, DEFAULT_SCOPES, OAUTH_OPEN_PATHS, SCOPES, type OAuthServer } from './auth.js'
+import { authenticate, DEFAULT_SCOPES, DOCS_CLIENT, OAUTH_OPEN_PATHS, SCOPES, type OAuthServer } from './auth.js'
 import { cacheControl, CACHE } from './cache.js'
 import { idempotency, type AddressTrust, type GuardStore, type IdempotencyOptions } from './guards.js'
 import { API_CATALOG_TYPE, apiCatalog, LINK_HEADER, markdownTokens, MARKDOWN_TYPE, poppyJson, publicOriginOf, recordMounted, robotsTxt, sendPublic, sitemapXml, WELL_KNOWN, wantsMarkdown, type AgentBrand, type DiscoveryConfig } from './discovery.js'
@@ -208,7 +208,9 @@ export const createAgentApi = (config: AgentApiConfig) => {
     app.openAPIRegistry.registerComponent('securitySchemes', 'oauth', {
       type: 'oauth2',
       description: 'An OAuth token the owner approved: authorization code with PKCE (clients register at `/oauth/register`), or agent registration as `/auth.md` describes.',
-      flows: { authorizationCode: { authorizationUrl: '/oauth/authorize', tokenUrl: '/oauth/token', refreshUrl: '/oauth/token', scopes: Object.fromEntries(SCOPES.map((scope) => [scope, { read: 'Read everything', write: 'Make changes', admin: 'Manage the service itself: settings, team, providers' }[scope]])) } },
+      // The x- fields are the API reference's: its built-in client, PKCE and every scope, so "Get a token" works with nothing typed and reaches every route in it
+      'x-default-scopes': [...SCOPES],
+      flows: { authorizationCode: { 'x-scalar-client-id': DOCS_CLIENT, 'x-usePkce': 'SHA-256', authorizationUrl: '/oauth/authorize', tokenUrl: '/oauth/token', refreshUrl: '/oauth/token', scopes: Object.fromEntries(SCOPES.map((scope) => [scope, { read: 'Read everything', write: 'Make changes', admin: 'Manage the service itself: settings, team, providers' }[scope]])) } },
     })
     config.oauth.mount(app)
   }
@@ -248,6 +250,9 @@ export const createAgentApi = (config: AgentApiConfig) => {
       tags: [...config.tags, { name: 'Meta', description: 'Health and errors.' }],
       externalDocs: { url: `${originOf(c)}/llms.txt`, description: 'Agent guide: concepts, every endpoint with examples, trust and limits, and task playbooks.' },
     }) as unknown as OpenApiDocument
+    // The docs client's one redirect, named for the reference so it sends exactly what the server accepts
+    const flow = (doc as { components?: { securitySchemes?: { oauth?: { flows?: { authorizationCode?: Record<string, unknown> } } } } }).components?.securitySchemes?.oauth?.flows?.authorizationCode
+    if (flow) flow['x-scalar-redirect-uri'] = `${config.oauth?.issuerOf?.(c) ?? originOf(c)}/docs`
     return c.json({ ...hoistParameterDocs(doc), ...(config.tagGroups ? { 'x-tagGroups': [...config.tagGroups, { name: 'Meta', tags: ['Meta'] }] } : {}) })
   })
   const docs = Scalar({ url: '/openapi.json', pageTitle: `${config.title} — API`, hideClientButton: false, defaultOpenAllTags: false })

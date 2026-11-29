@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { SignJWT, decodeJwt, importJWK } from 'jose'
 import { count, eq } from 'drizzle-orm'
 import type { Context } from 'hono'
-import { createAgentApi, createBrand, createOAuth, defineBrand, generateOAuthKey, matches, memoryGuardStore, memoryOAuthStore, memoryStore, OAUTH_MIGRATIONS, oauthKeys, originOf, parseApiKeys, dbOAuthStore, openDb, rateLimit, serveGuide, testDb, type OAuthStore, type SignInAsk } from '../src/index.js'
+import { createAgentApi, createBrand, createOAuth, defineBrand, DOCS_CLIENT, generateOAuthKey, matches, memoryGuardStore, memoryOAuthStore, memoryStore, OAUTH_MIGRATIONS, oauthKeys, originOf, parseApiKeys, dbOAuthStore, openDb, rateLimit, serveGuide, testDb, type OAuthStore, type SignInAsk } from '../src/index.js'
 import { ASSETS, cookbookApi } from './brand-fixture.js'
 import { approveSignIn } from '../src/testing/index.js'
 import { approvedCode, audOf, authorizeQuery, browserOf, callerWith, formWithTwoResources, heldTicket, joinApp, oauthApp, oauthStoreContract, refreshWith, registered, signedIn, ticketIn, typeClaim } from './oauth-store-contract.js'
@@ -382,6 +382,58 @@ describe('OAuth for agents', () => {
     await oauth.revokeClient(registration.registration_id)
     expect((await app.request('/api/v1/things', { headers: { authorization: `Bearer ${granted.access_token}` } })).status).toBe(401)
     expect((await app.request('/oauth/token', form({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: granted.identity_assertion }))).status).toBe(400)
+  })
+})
+
+describe('OAuth for the API reference: "Get a token" on /docs with its built-in client', () => {
+  const docsQuery = (redirect_uri: string, challenge: string) => new URLSearchParams({ response_type: 'code', client_id: DOCS_CLIENT, redirect_uri, code_challenge: challenge, code_challenge_method: 'S256', scope: 'read write admin', state: 's1' })
+  const schemeOf = async (app: Awaited<ReturnType<typeof sampleApi>>['app'], headers: Record<string, string> = {}) => (await (await app.request('/openapi.json', { headers })).json()).components.securitySchemes.oauth
+
+  it('names the client, PKCE, its redirect and every scope in the OpenAPI document, so nothing is typed', async () => {
+    const { app } = await sampleApi()
+    const scheme = await schemeOf(app)
+    expect(scheme['x-default-scopes']).toEqual(['read', 'write', 'admin'])
+    expect(scheme.flows.authorizationCode).toMatchObject({ 'x-scalar-client-id': 'client_docs', 'x-usePkce': 'SHA-256', 'x-scalar-redirect-uri': `${ORIGIN}/docs` })
+  })
+
+  it('signs the owner in with no registration, to a token for every route that refreshes', async () => {
+    const { app } = await sampleApi()
+    const { verifier, challenge } = pkce()
+    const browser = browserOf(app, { 'x-test-owner': OWNER })
+    const consent = await (await browser.request(`/oauth/authorize?${docsQuery(`${ORIGIN}/docs`, challenge)}`)).text()
+    expect(consent).toContain('Allow <strong>Sample API docs</strong>')
+    expect(consent).toContain('manage the service itself')
+    const back = new URL((await browser.post('/oauth/authorize', { ticket: /name="ticket" value="([^"]+)"/.exec(consent)![1]!, decision: 'allow' })).headers.get('location')!)
+    expect(`${back.origin}${back.pathname}`).toBe(`${ORIGIN}/docs`)
+    const tokens = await (await app.request('/oauth/token', form({ grant_type: 'authorization_code', code: back.searchParams.get('code')!, client_id: DOCS_CLIENT, redirect_uri: `${ORIGIN}/docs`, code_verifier: verifier }))).json()
+    expect(tokens.scope).toBe('read write admin')
+    const read = await app.request('/api/v1/things', { headers: { authorization: `Bearer ${tokens.access_token}` } })
+    expect((await read.json()).caller).toMatchObject({ kind: 'agent', name: 'Sample API docs', client: 'client_docs', owner: OWNER, scopes: ['read', 'write', 'admin'] })
+    const refreshed = await app.request('/oauth/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: DOCS_CLIENT }))
+    expect(refreshed.status).toBe(200)
+  })
+
+  it('sends its code to this deployment’s own /docs and nowhere else, PKCE required', async () => {
+    const { app } = await sampleApi()
+    const { challenge } = pkce()
+    for (const redirect of ['https://elsewhere.example.test/docs', `${ORIGIN}/elsewhere`, `${ORIGIN}/docs/x`]) {
+      const refused = await app.request(`/oauth/authorize?${docsQuery(redirect, challenge)}`, { headers: { 'x-test-owner': OWNER } })
+      expect(refused.status, redirect).toBe(400)
+      expect(await refused.text()).toContain('redirect_uri is not one this client registered')
+    }
+    const plain = docsQuery(`${ORIGIN}/docs`, challenge)
+    plain.delete('code_challenge')
+    expect((await app.request(`/oauth/authorize?${plain}`, { headers: { 'x-test-owner': OWNER } })).headers.get('location')).toContain('PKCE')
+  })
+
+  it('keeps the redirect on the public origin when a request forges its host', async () => {
+    const PUBLIC = 'https://sample.example.test'
+    const FORGED = { 'x-forwarded-host': 'elsewhere.example.test', 'x-forwarded-proto': 'https' }
+    const { app } = await oauthApp(memoryOAuthStore(), { publicOrigin: PUBLIC })
+    expect((await schemeOf(app, FORGED)).flows.authorizationCode['x-scalar-redirect-uri']).toBe(`${PUBLIC}/docs`)
+    const { challenge } = pkce()
+    const forged = await app.request(`/oauth/authorize?${docsQuery('https://elsewhere.example.test/docs', challenge)}`, { headers: { 'x-test-owner': OWNER, ...FORGED } })
+    expect(forged.status).toBe(400)
   })
 })
 

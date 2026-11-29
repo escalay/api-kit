@@ -105,6 +105,11 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
 - `info.description` says what the API is and where to start; `externalDocs` points at `/llms.txt`; `x-tagGroups`
   orders the sidebar; `security` is global with `security: []` on open routes.
 - `lintOpenApi(doc)` in the app's tests must return `[]`.
+- With OAuth on, the reference signs in by itself: "Get a token" on `/docs` uses the built-in client `client_docs`
+  (`DOCS_CLIENT`), which is never registered or stored. Its only redirect is the deployment's own `/docs`, PKCE is
+  required as for any client, and it asks for every scope, so each route in the reference answers after one approval;
+  the approval page says it may manage the service. The document names the client, the redirect and the scopes for
+  the reference (`x-scalar-client-id`, `x-scalar-redirect-uri`, `x-default-scopes`).
 
 ## 7. Auth
 

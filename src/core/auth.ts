@@ -29,6 +29,15 @@ export type Scope = (typeof SCOPES)[number]
 /** What a key made through the API, or an OAuth request that names no scope, gets: never `admin` unless asked for. */
 export const DEFAULT_SCOPES = ['read', 'write'] as const satisfies readonly Scope[]
 
+/**
+ * The API reference's own OAuth client (the docs page's "Get a token"): a fixed, public id that is never registered or
+ * stored. Its one redirect is this deployment's own docs page, so a code can only come back to the origin that issued it.
+ *
+ * @example
+ * if (caller.client === DOCS_CLIENT) console.log('signed in from the API reference')
+ */
+export const DOCS_CLIENT = 'client_docs'
+
 /** The paths an app with an OAuth server must leave open to anonymous callers: discovery, registration, the token endpoints, auth.md. */
 export const OAUTH_OPEN_PATHS = ['/.well-known/*', '/auth.md', '/oauth/*', '/agent/identity', '/agent/identity/claim']
 
