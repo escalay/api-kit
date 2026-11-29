@@ -441,7 +441,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.40.1)
+### 1.41.0
 
 - **New: toolsets.** A tool may name the sets it is in (`toolset: 'flows'`, or `inToolset('flows', tools)` for a
   feature's tools); a tool that names none is in `core`. A client connects to `/mcp?tools=core,flows` for only those
