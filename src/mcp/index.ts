@@ -232,6 +232,31 @@ export const toolsHashOf = (tools: McpTool[], resources: McpResource[] = []) => 
   return hash
 }
 
+type StandardJson = { target: string; libraryOptions?: Record<string, unknown> }
+type StandardSchemaWithJson = { '~standard': { version: 1; vendor: string; validate: (value: unknown, options?: unknown) => unknown; jsonSchema: Record<'input' | 'output', (options: StandardJson) => Record<string, unknown>> } }
+const listedSchemas = new WeakMap<object, StandardSchemaWithJson>()
+/**
+ * The schema as the SDK takes it, with its JSON Schema made once per isolate instead of for every server built (one
+ * per request) and every `tools/list`; validation stays the schema's own. Made on first use, never at global scope.
+ *
+ * @example
+ * server.registerTool(tool.name, { inputSchema: listedSchema(tool.input), … }, handler)
+ */
+const listedSchema = (schema: z.ZodTypeAny) => {
+  const known = listedSchemas.get(schema)
+  if (known) return known
+  const standard = (schema as unknown as StandardSchemaWithJson)['~standard']
+  const made = new Map<string, Record<string, unknown>>()
+  const once = (io: 'input' | 'output') => (options: StandardJson) => {
+    const key = `${io} ${JSON.stringify(options ?? {})}`
+    if (!made.has(key)) made.set(key, standard.jsonSchema[io](options))
+    return made.get(key)!
+  }
+  const listed: StandardSchemaWithJson = { '~standard': { version: 1, vendor: standard.vendor, validate: (value, options) => standard.validate(value, options), jsonSchema: { input: once('input'), output: once('output') } } }
+  listedSchemas.set(schema, listed)
+  return listed
+}
+
 /** pollerOf finds the tool that reads a run's location (`GET /api/v1/runs/{id}` → `get_run`) and the arguments for it. */
 const pollerOf = (tools: McpTool[], location: string) => {
   const path = location.replace(/^https?:\/\/[^/]+/, '').split('?')[0]!
@@ -275,7 +300,7 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
     const cli = cliOf(tool)
     server.registerTool(
       tool.name,
-      { title: tool.title, description: tool.description, inputSchema: tool.input, ...(tool.output ? { outputSchema: tool.output } : {}), annotations: { title: tool.title, ...hintsOf(tool) }, _meta: { ...(route ? { [ROUTE_META]: route } : {}), [CLI_META]: { name: cli.name, positional: cli.positional, examples: cli.examples }, ...listed } },
+      { title: tool.title, description: tool.description, inputSchema: listedSchema(tool.input) as unknown as typeof tool.input, ...(tool.output ? { outputSchema: listedSchema(tool.output) as unknown as typeof tool.output } : {}), annotations: { title: tool.title, ...hintsOf(tool) }, _meta: { ...(route ? { [ROUTE_META]: route } : {}), [CLI_META]: { name: cli.name, positional: cli.positional, examples: cli.examples }, ...listed } },
       async (args: Record<string, unknown>, ctx): Promise<CallToolResult> => {
         const { response, pending, location } = await callWaiting(callApi, tool.call(args as never, callAtOf(ctx.http?.authInfo)), perCallAuth(ctx.http?.authInfo, ctx.mcpReq.id), waitMs)
         const json = await response.json().catch(() => null)

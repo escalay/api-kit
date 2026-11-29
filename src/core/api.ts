@@ -20,7 +20,7 @@ import { cors } from 'hono/cors'
 import { requestId } from 'hono/request-id'
 import { secureHeaders } from 'hono/secure-headers'
 import { authenticate, DEFAULT_SCOPES, DOCS_CLIENT, OAUTH_OPEN_PATHS, SCOPES, type OAuthServer } from './auth.js'
-import { cacheControl, CACHE } from './cache.js'
+import { cacheControl, CACHE, recentlyUsed } from './cache.js'
 import { idempotency, type AddressTrust, type GuardStore, type IdempotencyOptions } from './guards.js'
 import { API_CATALOG_TYPE, apiCatalog, LINK_HEADER, markdownTokens, MARKDOWN_TYPE, poppyJson, publicOriginOf, recordMounted, robotsTxt, sendPublic, sitemapXml, WELL_KNOWN, wantsMarkdown, type AgentBrand, type DiscoveryConfig } from './discovery.js'
 import { HAL_JSON, originOf } from './hal.js'
@@ -147,6 +147,9 @@ const markdownForAgents = (app: { request: (input: string, init?: RequestInit) =
   return c.body(text, 200, { 'content-type': MARKDOWN_TYPE, 'x-markdown-tokens': String(markdownTokens(text)), vary: 'Accept', 'cache-control': CACHE.docs })
 }
 
+/** Origins whose OpenAPI document is kept: without `publicOrigin` a caller names its own, so the cache stays this small. */
+const MAX_SPEC_ORIGINS = 8
+
 export const createAgentApi = (config: AgentApiConfig) => {
   const app = new OpenAPIHono({ defaultHook: validationHook as never })
   const home = config.home ?? 'docs'
@@ -241,7 +244,13 @@ export const createAgentApi = (config: AgentApiConfig) => {
 
   // The generator leaves a parameter's description and example inside its schema; tools and agents read them on the
   // parameter, so lift them there
+  // Built once per origin (and the docs client's redirect origin) for the isolate: only a deploy changes it, since no
+  // route can be added once the app has answered
+  const specs = recentlyUsed<string, string>(MAX_SPEC_ORIGINS)
   app.get('/openapi.json', (c) => {
+    const key = `${originOf(c)} ${config.oauth?.issuerOf?.(c) ?? ''}`
+    const kept = specs.get(key)
+    if (kept !== undefined) return c.body(kept, 200, { 'content-type': 'application/json' })
     const doc = app.getOpenAPI31Document({
       openapi: '3.1.0',
       info: { title: config.title, version: config.version, description: config.description, ...(brand ? { 'x-logo': { url: originOf(c) + brand.logo, backgroundColor: brand.background, altText: brand.title }, ...(brand.termsUrl ? { termsOfService: brand.termsUrl } : {}) } : {}) },
@@ -253,7 +262,9 @@ export const createAgentApi = (config: AgentApiConfig) => {
     // The docs client's one redirect, named for the reference so it sends exactly what the server accepts
     const flow = (doc as { components?: { securitySchemes?: { oauth?: { flows?: { authorizationCode?: Record<string, unknown> } } } } }).components?.securitySchemes?.oauth?.flows?.authorizationCode
     if (flow) flow['x-scalar-redirect-uri'] = `${config.oauth?.issuerOf?.(c) ?? originOf(c)}/docs`
-    return c.json({ ...hoistParameterDocs(doc), ...(config.tagGroups ? { 'x-tagGroups': [...config.tagGroups, { name: 'Meta', tags: ['Meta'] }] } : {}) })
+    const text = JSON.stringify({ ...hoistParameterDocs(doc), ...(config.tagGroups ? { 'x-tagGroups': [...config.tagGroups, { name: 'Meta', tags: ['Meta'] }] } : {}) })
+    specs.set(key, text)
+    return c.body(text, 200, { 'content-type': 'application/json' })
   })
   const docs = Scalar({ url: '/openapi.json', pageTitle: `${config.title} — API`, hideClientButton: false, defaultOpenAllTags: false })
   if (!brand) app.get('/docs', docs)

@@ -36,6 +36,18 @@ nothing to change there either.
 
 ## core
 
+### Unreleased (after 1.38.1)
+
+- **Faster: `/openapi.json` is built once per origin** (and the docs client's redirect origin, 8 kept) for the isolate,
+  instead of on every request; the bytes are the same.
+- New: `keptForIsolate({ max })`, one promise per key for the isolate's life, forgotten as soon as awaiting it fails for
+  a caller, and `recentlyUsed(max)`. A promise kept at module scope on Workers that a request made and then left (a
+  reload cancels the page's requests) never settles, and every later request awaiting it fails. A new app's
+  `src/worker.ts` builds its app through it, and the request that starts the build keeps it running with
+  `ctx.waitUntil`. An app made by an older `init` keeps `let ready … ready ??= …`, which only forgets a build that
+  rejected: take `appOf` from the kit's `templates/runtime-cloudflare/src/worker.ts`, and pass `ctx` from `fetch`.
+- `SkillArtifact` may carry its `digest`; `sendPublic(c, body, type, digest)` takes it so the ETag isn't taken again.
+
 ### 1.37.2
 
 - **Fixed: "Get a token" on `/docs` was refused as an app that is not registered.** The reference now signs in as the
@@ -380,6 +392,14 @@ Nothing to do in any version recorded here.
 
 ## guide
 
+### Unreleased (after 1.38.1)
+
+- **Faster: the parts generated from the spec are made once per origin**, so a page only fills its template with
+  `vars()`: `/llms-full.txt`, which rendered them again for every file, costs about what one page does. The spec and
+  what is made from it are kept through `keptForIsolate` (core), so a fetch that fails for a caller, including one
+  Workers dropped with the request that started it, is made again by the next. Each skill's digest is taken once.
+  Take with core.
+
 ### 1.32.0
 
 - `kit doctor` fails (a `starter` line) while a product skill's description still holds the starter's "Replace this
@@ -393,6 +413,11 @@ Nothing to do in any version recorded here.
   rendered once per origin instead of on every request.
 
 ## mcp
+
+### Unreleased (after 1.38.1)
+
+- **Faster: `tools/list` no longer converts every tool's schemas on every request.** Each input and output JSON Schema
+  is made once per isolate; the list is the same, byte for byte, in both protocol eras.
 
 ### 1.38.1
 
@@ -633,6 +658,12 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - A `collect` that throws no longer fails `GET` and `PATCH /api/telemetry`.
 
 ## switches
+
+### Unreleased (after 1.38.1)
+
+- **Fixed: `databaseProvider` kept its table's migration as a promise for the isolate**, so one a request left
+  unsettled on Workers failed every later flag check there. It is kept through `keptForIsolate` (core) now; take with
+  core.
 
 ### 1.36.1
 

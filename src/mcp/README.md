@@ -207,6 +207,8 @@ sequenceDiagram
 
 - A tool call holds its request open up to `waitMs` (60 s) while a run works; polls are 3 seconds apart.
 - `tools/list` is cached by clients for `toolsTtlMs` (an hour): a tool changed without a deploy needs a shorter one.
+- Each tool's input and output JSON Schemas are made once per isolate, on first use, though a server is built per
+  request; validation stays the zod schema's own.
 - A skill lists its `references/*.md` in `resources/list` only while it has at most 20.
 - Node and Workers.
 

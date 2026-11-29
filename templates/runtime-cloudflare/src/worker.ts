@@ -4,22 +4,27 @@
  */
 import { drizzle } from 'drizzle-orm/d1'
 import { createApp, type Env } from './app.js'
-import { openDb, type Db } from './kit/index.js'
+import { openDb, keptForIsolate, type Db } from './kit/index.js'
 // kit:imports
 
 type Bindings = Env & { DB: D1Database }
 
-let ready: ReturnType<typeof createApp> | undefined
+const built = keptForIsolate<'app', Awaited<ReturnType<typeof createApp>>>()
 
-/** The app, built once per isolate; a scheduled handler gets it here too. */
-const appOf = (env: Bindings) =>
-  // Cloudflare writes the caller's address into cf-connecting-ip, and nothing reaches a Worker any other way
-  (ready ??= openDb(drizzle(env.DB) as unknown as Db).then((db) => createApp({ db, env, address: { header: 'cf-connecting-ip' } })).catch((error) => {
-    ready = undefined
-    throw error
-  }))
+/**
+ * The app, built once per isolate; a scheduled handler gets it here too. The request that starts the build keeps it
+ * running with `waitUntil`: Workers drops a promise whose request ended first, and a build that fails for a caller is
+ * made again by the next.
+ */
+const appOf = (env: Bindings, ctx?: ExecutionContext) =>
+  built('app', () => {
+    // Cloudflare writes the caller's address into cf-connecting-ip, and nothing reaches a Worker any other way
+    const building = openDb(drizzle(env.DB) as unknown as Db).then((db) => createApp({ db, env, address: { header: 'cf-connecting-ip' } }))
+    ctx?.waitUntil(building.catch(() => undefined))
+    return building
+  })
 
 export default {
-  fetch: (request, env, ctx) => appOf(env).then((app) => app.fetch(request, env, ctx)),
+  fetch: (request, env, ctx) => appOf(env, ctx).then((app) => app.fetch(request, env, ctx)),
   // kit:handlers
 } satisfies ExportedHandler<Bindings>
