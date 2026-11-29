@@ -36,7 +36,7 @@ nothing to change there either.
 
 ## core
 
-### Unreleased (after 1.37.1)
+### 1.37.2
 
 - **Fixed: "Get a token" on `/docs` was refused as an app that is not registered.** The reference now signs in as the
   built-in client `client_docs` (new export `DOCS_CLIENT`), and `/openapi.json` names it, its redirect
@@ -140,7 +140,7 @@ nothing to change there either.
 
 ## oauth
 
-### Unreleased (after 1.37.1)
+### 1.37.2
 
 - `/oauth/authorize` accepts the built-in client `client_docs` with no registration: its only redirect is the
   deployment's own `/docs` (the public origin when one is set), PKCE required. The reference asks for
