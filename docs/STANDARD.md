@@ -377,6 +377,9 @@ fact, steps with checkable done-when criteria.
   (`structured: 'withOutput'`); the default sends it with every JSON answer, which the app's CLI reads for `--json`.
 - Errors are tool results with `isError: true` and the problem's one-line summary, never protocol errors; the problem
   itself (with its `status`) rides in `_meta["api-kit/problem"]`. Hints: read-only by default only for a `GET`.
+- A tool whose slow route is still working past `waitMs` answers "Still working", naming the run and how to poll it
+  (`_meta["api-kit/pending"]`). It says to call the tool again only when the run links no `_links.result`: a run that
+  links its result is read there, and the same call again would start the work over.
 - `instructions` on discover: what the server is for and the order to use tools in (not a repeat of descriptions).
   Cache hints: lists and discover cached an hour, `private`.
 - Skills through the Skills extension (SEP-2640) and as prompts, findable by a client that knows neither:

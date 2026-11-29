@@ -117,7 +117,7 @@ schema, when fixed), `annotations`, `call` (args, and `at` with the mount path's
 | `CallAt` | the second argument of a tool's `call` and a resource's `read`: `{ params }`, the mount path's parameters (`{}` at `/mcp`) |
 | `routeOf`, `ROUTE_META` | a tool's route (`GET /api/v1/recipes/{id}`), published in `tools/list` as `_meta["api-kit/route"]`; set `route` on a tool whose path is built in steps |
 | `cli` on a tool or resource, `cliOf`, `CLI_META` | its command on the app's CLI, noun then verb (`cli: { name: 'note view', examples: [{ run: 'note view n_1', about: 'One note' }] }`), published with its positional arguments (the route's path parameters) as `_meta["api-kit/cli"]` |
-| `PROBLEM_META`, `PENDING_META` | a failed call carries its problem (with `status`) in `_meta["api-kit/problem"]`; one still working names its run and the path to poll (`{ run, location }`) in `_meta["api-kit/pending"]`, and its text says to `GET` that path until the run is done, then call the tool again |
+| `PROBLEM_META`, `PENDING_META` | a failed call carries its problem (with `status`) in `_meta["api-kit/problem"]`; one still working names its run and the path to poll (`{ run, location }`) in `_meta["api-kit/pending"]`, and its text says to `GET` that path until the run is done, then call the tool again (or, when the run links `_links.result`, that its answer is the result and the tool must not be called again: that would start the work over) |
 | `mountedMcp(app)` | the tools and resources `mountMcp` serves at the path without parameters, for `cliGaps` and `cliSnapshot` |
 | `guideSkills({ files, fill })` | the guide's skill folders as the factory's `skills` and `prompts` (one prompt per playbook); `fill` renders a file first when a skill uses placeholders |
 | `guideSkillProblems({ files, fill })` | what the server would warn of reading the same skills, one line each, `[]` when every skill loads: a frontmatter it can't read (a `: ` in an unquoted description) means the skill is skipped, so the app's test checks it |
@@ -158,7 +158,7 @@ sequenceDiagram
   else still working at waitMs
     Tool-->>Agent: "Still working: run …", _meta["api-kit/pending"] { run, location }
     Agent->>Run: GET location until status is done
-    Agent->>Tool: the same tool, the same arguments
+    Agent->>Tool: the same tool, the same arguments, unless the run links _links.result
   end
 ```
 
@@ -198,7 +198,7 @@ sequenceDiagram
 | The caller sees | Why |
 |---|---|
 | a tool result with `isError` and `_meta["api-kit/problem"]` | the route answered an error: its problem (with `status`) and its text say what to do |
-| "Still working: run …" and `_meta["api-kit/pending"]` | the route's run was still working after `waitMs`; the text names the tool that reads the run's address (`get_run`) when there is one, else the `GET` |
+| "Still working: run …" and `_meta["api-kit/pending"]` | the route's run was still working after `waitMs`; the text names the tool that reads the run's address (`get_run`) when there is one, else the `GET`; it says to call the tool again only when the run links no `_links.result` |
 | 403 from `/mcp` | a browser's `Origin` names a host not in `allowedHostnames` |
 | 401 from `/mcp` | no credentials: `/mcp` is guarded like every route; with OAuth on, the 401 points at the resource metadata |
 | 405 on `GET` or `DELETE /mcp` | the server is stateless: POST only, as the spec asks |
