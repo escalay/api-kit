@@ -36,7 +36,7 @@ nothing to change there either.
 
 ## core
 
-### Unreleased (after 1.38.1)
+### 1.38.2
 
 - **Faster: `/openapi.json` is built once per origin** (and the docs client's redirect origin, 8 kept) for the isolate,
   instead of on every request; the bytes are the same.
@@ -136,7 +136,7 @@ nothing to change there either.
 
 ## db
 
-### Unreleased (after 1.38.1)
+### 1.38.2
 
 - **Faster: `migrate` reads `kit_migrations` once per database** (one batch on D1) and keeps what it read for the
   isolate's life, so a start with every step applied costs one round trip instead of two per feature, and a step
@@ -392,7 +392,7 @@ Nothing to do in any version recorded here.
 
 ## guide
 
-### Unreleased (after 1.38.1)
+### 1.38.2
 
 - **Faster: the parts generated from the spec are made once per origin**, so a page only fills its template with
   `vars()`: `/llms-full.txt`, which rendered them again for every file, costs about what one page does. The spec and
@@ -414,7 +414,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.38.1)
+### 1.38.2
 
 - **Faster: `tools/list` no longer converts every tool's schemas on every request.** Each input and output JSON Schema
   is made once per isolate; the list is the same, byte for byte, in both protocol eras.
@@ -659,7 +659,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## switches
 
-### Unreleased (after 1.38.1)
+### 1.38.2
 
 - **Fixed: `databaseProvider` kept its table's migration as a promise for the isolate**, so one a request left
   unsettled on Workers failed every later flag check there. It is kept through `keptForIsolate` (core) now; take with
