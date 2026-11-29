@@ -124,6 +124,14 @@ nothing to change there either.
 
 ## db
 
+### Unreleased (after 1.38.1)
+
+- **Faster: `migrate` reads `kit_migrations` once per database** (one batch on D1) and keeps what it read for the
+  isolate's life, so a start with every step applied costs one round trip instead of two per feature, and a step
+  another isolate applied meanwhile is read again and skipped instead of failing. Nothing to change, unless something
+  deletes `kit_migrations` rows or drops a feature's tables and then migrates again through the same `Db`: open a new
+  one for that (`testDb()` already gives each test its own).
+
 ### 1.32.0
 
 - A new app's `scripts/migrations.ts` removes the files of a feature taken out of the app (`--check` fails on them)
