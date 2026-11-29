@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.38.0](https://github.com/escalay/api-kit/compare/v1.37.2...v1.38.0) (2026-11-29)
+
+
+### New
+
+* **streams:** follow long output by byte offset ([#130](https://github.com/escalay/api-kit/issues/130)) ([960d38d](https://github.com/escalay/api-kit/commit/960d38d7d4a61179969d5158cdd1d7f3cbbcf155))
+
 ## [1.37.2](https://github.com/escalay/api-kit/compare/v1.37.1...v1.37.2) (2026-11-29)
 
 
