@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.38.2](https://github.com/escalay/api-kit/compare/v1.38.1...v1.38.2) (2026-11-29)
+
+
+### Faster
+
+* build agent documents once per isolate ([#136](https://github.com/escalay/api-kit/issues/136)) ([9393df7](https://github.com/escalay/api-kit/commit/9393df772bc089c87b59ddf9f15dab31994aca5c))
+* **db:** check migrations in one round trip when nothing is behind ([#134](https://github.com/escalay/api-kit/issues/134)) ([649f301](https://github.com/escalay/api-kit/commit/649f3019b2026ba24ed1fc89647b7dccc2931b83))
+
 ## [1.38.1](https://github.com/escalay/api-kit/compare/v1.38.0...v1.38.1) (2026-11-29)
 
 
