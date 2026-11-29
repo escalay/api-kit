@@ -24,6 +24,7 @@ export const GOALS = [
   { goal: 'Start a new API', command: 'npm create escalay@latest <name>', note: 'the starter, with an example feature and its tests' },
   { goal: 'Put an existing API on the standard', parts: ['core', 'db', 'pagination', 'guide', 'mcp', 'testing'] },
   { goal: 'Lists that page', parts: ['pagination'] },
+  { goal: 'Follow a long job’s output: by offset, live, or as a download', parts: ['streams'] },
   { goal: 'Agents and MCP clients sign in without a pasted key', parts: ['oauth'], note: 'the owner approves each one on the kit’s page' },
   { goal: 'The owner signs in with a passkey and claims a fresh deployment', parts: ['people', 'setup'] },
   { goal: 'A team: members through Cloudflare Access, with roles', parts: ['people'] },

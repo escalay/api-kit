@@ -15,6 +15,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | Start a new API | `core` → `db` → `oauth` → `pagination` → `guide` → `mcp` → `brand` → `switches` → `testing` | `npm create escalay@latest <name>`: the starter, with an example feature and its tests; `--preset app` adds `switches-client` and `switches-react` to `web/kit/` |
 | Put an existing API on the standard | `core` → `db` → `pagination` → `guide` → `mcp` → `testing` | `npx @escalay/kit add core db pagination guide mcp testing` |
 | Lists that page | `core` → `pagination` | `npx @escalay/kit add pagination` |
+| Follow a long job’s output: by offset, live, or as a download | `core` → `streams` | `npx @escalay/kit add streams` |
 | Agents and MCP clients sign in without a pasted key | `core` → `db` → `oauth` | `npx @escalay/kit add oauth`: the owner approves each one on the kit’s page |
 | The owner signs in with a passkey and claims a fresh deployment | `core` → `db` → `mcp` → `people` → `setup` | `npx @escalay/kit add people setup` |
 | A team: members through Cloudflare Access, with roles | `core` → `db` → `mcp` → `people` | `npx @escalay/kit add people` |
@@ -36,6 +37,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | `db` | The app's database through Drizzle: `openDb` (node:sqlite, Turso/libSQL, or any async Drizzle SQLite database), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance) | `core`, `drizzle-orm` | `./kit/index.js` | §1 | — | [README](../src/db/README.md) |
 | `oauth` | The app as its own OAuth server: metadata, `/oauth/*`, agent registration (auth.md), ES256 tokens; `createOAuth` (with `approve`, `onGrant`, `onRevoke`, `ticketOf`, `answeredOf`, `complete`: the app's own sign-in page), `dbOAuthStore`, `memoryOAuthStore`, `generateOAuthKey` | `core`, `db` | `./kit/index.js` | §7, §11 | — | [README](../src/oauth/README.md) |
 | `pagination` | Cursor pages and sorting: limitQuery, cursorQuery, sortQuery, pageOf, pageSchema | `core` | `./kit/index.js` | §4 | — | [README](../src/pagination/README.md) |
+| `streams` | Long output followed by byte offset: one append-only log read as a cursor (Prefer: wait long-polls), as live Server-Sent Events that resume by Last-Event-ID, and as text with HTTP Range | `core` | `./kit/streams/index.js` | §24 | — | [README](../src/streams/README.md) |
 | `guide` | The agent guide from Markdown templates (llms.txt, agents/, skills/), its generated parts (endpoints, tools, playbooks, how to get unstuck) and the skills discovery index | `core` | `./kit/index.js` | §10 | — | [README](../src/guide/README.md) |
 | `mcp` | An MCP server (2026-07-28) over the app's own routes: tools, resources, prompts, skills, and its Server Card; each tool publishes its command-line name | `core`, `@modelcontextprotocol/server` | `./kit/mcp/index.js` | §11, §19 | — | [README](../src/mcp/README.md) |
 | `a2a` | A2A 1.0 over the MCP tools: the Agent Card at /.well-known/agent-card.json and a JSON-RPC endpoint (SendMessage, GetTask, ListTasks, CancelTask) whose skills are tools | `mcp` | `./kit/a2a/index.js` | §11 | — | [README](../src/a2a/README.md) |
@@ -87,6 +89,7 @@ flowchart LR
   db[db]
   oauth[oauth]
   pagination[pagination]
+  streams[streams]
   guide[guide]
   mcp[mcp]
   a2a[a2a]
@@ -117,6 +120,7 @@ flowchart LR
   oauth --> core
   oauth --> db
   pagination --> core
+  streams --> core
   guide --> core
   mcp --> core
   a2a --> mcp

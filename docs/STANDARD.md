@@ -474,6 +474,8 @@ fact, steps with checkable done-when criteria.
 14. Letting people into part of the app (§23): the `sharing` part, wired as its README says (`publicOrigin`, its open
     paths, `sweep` in the scheduled handler, `forget` when a space goes, `sharingSignInPaths` through Access), its
     tools on the owner's MCP only, and the same 404 for a space that exists and one that does not.
+15. Long output (§24): one log per job, addressed by byte offset, read as a cursor with `wait`, as live events that
+    resume by `Last-Event-ID` and as text with `Range`, all with the same offsets (the `streams` part).
 
 ## 14. Discovery
 
@@ -807,3 +809,27 @@ an invite's link opens (and the browser remembering it), and asking to join (the
   its `form` option (the same ticket cookie and `Sec-Fetch-Site: same-origin`); then a space's token refused at another
   space, a spent invite refused, a removed member's token refused, and the 404 the same for an unknown and a hidden
   space.
+
+## 24. Following slow work's output
+
+A job that writes as it goes (a build log, an export, a model's tokens) keeps one append-only log, and every way of
+reading it uses the same byte offsets, so a client can switch between them without losing or repeating a byte.
+
+- **Read by offset.** `GET …/output?offset=N&limit=M` answers JSON: `text`, `offset`, `nextOffset`, `size`,
+  `skipped`, `eof`, and a `note` saying why an empty answer is empty and where to read next. Re-reading an offset gives
+  the same bytes. The text never splits a UTF-8 character: a cut one is left for the next read. `_links.next` is the
+  next read (with `wait=25`) until `eof`.
+- **Wait for bytes, not for a poll interval.** `?wait=N`, or `Prefer: wait=N` (RFC 7240; `respond-async` means 0),
+  holds the read until there are bytes past the offset, the log ends or the time is up, capped at 25 s, under what a
+  proxy or client gives up after. The answer says what was applied (`Preference-Applied: wait=N`). A status poll does
+  the same, with `Retry-After` while the work goes on and an ETag over what changes (`304` while nothing has).
+- **Follow live.** `Accept: text/event-stream` streams `output` events whose `id` is the offset after them, so a
+  reconnect with `Last-Event-ID` (browsers send it themselves) or `?offset=` resumes exactly there; a heartbeat
+  comment keeps a quiet stream open, and an `end` event closes it with how the job ended.
+- **Download with Range.** `Accept: text/plain` is the whole log; `Range: bytes=N-` answers `206` with
+  `Content-Range`, whose total is `*` while the log grows.
+- **Say what was dropped.** A log may keep only its newest bytes. A read from an offset no longer kept starts at the
+  first kept byte and says how many were skipped (`skipped`); a range over dropped bytes is a `416` naming the first
+  kept byte. Never pretend the log is whole.
+- The text and the live follow are `no-store`, and a snapshot ETag (§8) skips the log's routes: a growing log is
+  not a snapshot.

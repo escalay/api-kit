@@ -60,6 +60,7 @@ part, what it needs and the order to add them: the kit's `docs/PARTS.md`):
 | Goal | Parts |
 |---|---|
 | Lists that page by cursor | `pagination` |
+| A long job's output, read by offset, followed live or downloaded | `streams` (its file store is Node only) |
 | A team and its owner | `people`, then `setup`; `keys` for keys made through the API |
 | Agents over A2A as well as MCP | `a2a` |
 | Search by words, by picture, by likeness | `vectors` (the embeddings), then `vector-search`; in the browser `search-client`, `search-react`, `vector-search-ui` |

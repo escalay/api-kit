@@ -11,6 +11,7 @@ import '../../src/a2a/index.js'
 import '../../src/boards/index.js'
 import '../../src/sharing/index.js'
 import '../../src/vector-search/index.js'
+import { createLog, followLog, readSlice, serveText } from '../../src/streams/index.js'
 import { probeTelemetry } from './probe-telemetry.js'
 
 type Env = { DB: D1Database }
@@ -52,6 +53,16 @@ const build = async (env: Env) => {
   flags.gated(app, 'beta').get('/probe-beta', (c) => c.json({ beta: true }))
   // Workers can't read a folder: the guide comes from a module, as `kit guide` writes it
   kit.serveGuide(app, { files: { 'llms.txt': '# Probe\n\nServed from {{origin}}.\n\n{{api.endpoints}}\n', 'agents/notes.md': '# Notes\n' }, vars: () => ({}), full: ['llms.txt', 'agents/*'] })
+  // A job's log, written and read inside one request: a live log on Workers belongs to one isolate
+  app.get('/probe/log/:how', async (c) => {
+    const log = createLog({ ringBytes: 64 })
+    log.append(new TextEncoder().encode('step 1 ok\nstep 2 ok\n'))
+    log.end()
+    const how = c.req.param('how')
+    if (how === 'events') return followLog(c, log, { offset: Number(c.req.query('offset') ?? 0), end: () => ({ status: 'done' }) })
+    if (how === 'text') return serveText(c, log)
+    return c.json(await readSlice(log, { offset: Number(c.req.query('offset') ?? 0), limit: 10 }))
+  })
   app.get('/probe/address', (c) => c.json({ named: kit.addressOf(c), socket: kit.addressOf(c, 'socket') }))
   app.use('/probe', kit.snapshotEtag(() => 'v1'))
   app.get('/probe', async (c) => c.json({ rows: await db.all(sql`select count(*) as n from probe`) }))

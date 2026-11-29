@@ -366,6 +366,10 @@ Tokens, codes, refresh rows and claims from before grants keep working.
   `pageOf`); in an app without it, `kit feature` copies it into `src/kit` first. Features made before keep their
   `limit`-only lists until you page them.
 
+## streams
+
+Nothing to do in any version recorded here.
+
 ## guide
 
 ### 1.32.0
