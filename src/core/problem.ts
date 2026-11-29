@@ -112,6 +112,11 @@ export const errorHandler = (error: Error, c: Context) => {
   if (error instanceof HTTPException) {
     // A bare 503 says the service can't answer now, not that something behind it failed: `upstream` is only ever named
     const code = (error.status === 503 ? 'unavailable' : (Object.entries(PROBLEMS).find(([, problem]) => problem.status === error.status)?.[0] ?? 'internal')) as ProblemCode
+    // Hono's own 415 says only "Unsupported Media Type": say what came, and where the operation's body is described
+    if (error.status === 415) {
+      const given = c.req.header('content-type')?.split(';')[0]?.trim()
+      return problemResponse(c, code, { detail: `${c.req.method} ${c.req.path} doesn't take ${given ? `a ${given} body` : 'a body without a Content-Type'}. Most operations take Content-Type: application/json with a JSON object; GET /openapi.json (or /docs) shows this one's body and content types.` })
+    }
     return problemResponse(c, code, { detail: error.message })
   }
   console.error(`${c.req.method} ${c.req.path}`, error)

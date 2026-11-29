@@ -120,6 +120,15 @@ describe('links', () => {
 })
 
 describe('the standard API', () => {
+  it('says what came and where the body is described when a JSON operation gets another content type', async () => {
+    const { app } = await sampleApi()
+    const response = await app.request('/api/v1/notes', { method: 'POST', headers: { ...auth, 'content-type': 'text/plain' }, body: 'a note' })
+    expect(response.status).toBe(415)
+    const problem = await response.json()
+    expect(problem.code).toBe('unsupported_media_type')
+    expect(problem.detail).toBe("POST /api/v1/notes doesn't take a text/plain body. Most operations take Content-Type: application/json with a JSON object; GET /openapi.json (or /docs) shows this one's body and content types.")
+  })
+
   it('refuses a call without a key, with a problem and a Bearer challenge', async () => {
     const { app } = await sampleApi()
     const response = await app.request('/api/v1/apps')
