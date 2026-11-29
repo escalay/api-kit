@@ -80,7 +80,12 @@ export const keptForIsolate = <Key, Value>({ max }: { max?: number } = {}) => {
   return (key: Key, make: () => Promise<Value>): Promise<Value> => {
     let found = kept.get(key)
     if (!found) {
-      found = Promise.resolve().then(make)
+      // The promise `make` returns, as it is: wrapped in another, a dropped one would never fail for its waiters
+      try {
+        found = make()
+      } catch (error) {
+        return Promise.reject(error)
+      }
       kept.set(key, found)
     }
     const mine = found
