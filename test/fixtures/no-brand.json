@@ -48,6 +48,9 @@
         "2026-07-28"
       ],
       "capabilities": {
+        "extensions": {
+          "io.modelcontextprotocol/tasks": {}
+        },
         "tools": {
           "listChanged": true
         }

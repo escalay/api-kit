@@ -3086,6 +3086,97 @@ describe('MCP (2026-07-28)', () => {
     return { app, call }
   }
 
+  describe('the Tasks extension', () => {
+    /** A slow job: running for the first `polls` reads of its run, then done (linking its result) or failed. */
+    const slowApi = ({ polls = 1, ends = 'done' as 'done' | 'failed' } = {}) => {
+      const api = new Hono()
+      let reads = 0
+      const cancelled: string[] = []
+      api.post('/api/v1/jobs', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r1', 'retry-after': '2' }))
+      api.get('/api/v1/runs/r1', (c) =>
+        ++reads <= polls && !cancelled.length
+          ? c.json({ status: 'running', _links: { self: { href: '/api/v1/runs/r1' }, cancel: { href: '/api/v1/runs/r1/cancel' } } }, 200, { 'retry-after': '3' })
+          : c.json(ends === 'done' ? { status: 'done', _links: { result: { href: '/api/v1/jobs/j1' } } } : { status: 'failed', detail: 'The job ran out of disk.' }),
+      )
+      api.post('/api/v1/runs/r1/cancel', (c) => (cancelled.push('r1'), c.json({ status: 'running' })))
+      api.get('/api/v1/jobs/j1', (c) => c.json({ id: 'j1', lines: 42 }))
+      const job = mcpTool({ name: 'start_job', title: 'Start a job', description: 'A slow job.', input: z.object({}), call: () => ({ method: 'POST', path: '/api/v1/jobs' }), summarize: (json) => `Job ${json.id}: ${json.lines} lines.` })
+      const app = new Hono()
+      // Each request says who it is, so one caller's task can be asked for by another
+      app.use('*', async (c, next) => (c.set('caller' as never, { kind: 'key', name: c.req.header('x-caller') ?? 'ana' } as never), next()))
+      mountMcp(app, { factory: mcpServerFactory({ info: { name: 'sample', version: '1.0.0' }, instructions: 'Jobs.', tools: [job], callApi: inProcess(api) }), allowedHostnames: ['localhost'] })
+      return { app, cancelled }
+    }
+    const call = async (app: Hono, method: string, params: Record<string, unknown>, { tasks = true, caller = 'ana' } = {}) => {
+      const res = await app.request('/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2026-07-28', 'mcp-method': method, 'x-caller': caller, ...(method === 'tools/call' ? { 'mcp-name': String(params.name) } : method.startsWith('tasks/') ? { 'mcp-name': String(params.taskId) } : {}) },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': tasks ? { extensions: { 'io.modelcontextprotocol/tasks': {} } } : {} } } }),
+      })
+      const text = await res.text()
+      return JSON.parse(text.startsWith('{') ? text : (text.split('data: ')[1] ?? '{}'))
+    }
+
+    it('says on discover that it takes tasks', async () => {
+      const { app } = slowApi()
+      expect((await call(app, 'server/discover', {})).result.capabilities.extensions).toEqual({ 'io.modelcontextprotocol/tasks': {} })
+    })
+
+    it('answers a slow call with a task at once, polled to the tool’s own result, without starting the work twice', async () => {
+      // The call itself looks at the run once: two running reads leave one for tasks/get
+      const { app } = slowApi({ polls: 2 })
+      const started = Date.now()
+      const task = (await call(app, 'tools/call', { name: 'start_job', arguments: {} })).result
+      expect(Date.now() - started).toBeLessThan(2_000)
+      expect(task).toMatchObject({ resultType: 'task', status: 'working', pollIntervalMs: 3000, ttlMs: 86_400_000 })
+      expect(task.taskId).toMatch(/^tsk_[a-z0-9]{24}$/)
+      const working = (await call(app, 'tasks/get', { taskId: task.taskId })).result
+      expect(working).toMatchObject({ status: 'working', pollIntervalMs: 3000, statusMessage: 'Run r1 is working.' })
+      const done = (await call(app, 'tasks/get', { taskId: task.taskId })).result
+      expect(done).toMatchObject({ status: 'completed', result: { content: [{ type: 'text', text: 'Job j1: 42 lines.' }] } })
+      // Read again, it is the same answer from the store
+      expect((await call(app, 'tasks/get', { taskId: task.taskId })).result.result).toEqual(done.result)
+    })
+
+    it('keeps the still-working text for a client that doesn’t take tasks, and refuses it tasks/*', async () => {
+      const { app } = slowApi({ polls: 99 })
+      const plain = (await call(app, 'tools/call', { name: 'start_job', arguments: {} }, { tasks: false })).result
+      expect(plain.resultType).toBe('complete')
+      expect(plain.content[0].text).toMatch(/^Still working: run r1\./)
+      const task = (await call(app, 'tools/call', { name: 'start_job', arguments: {} })).result
+      expect((await call(app, 'tasks/get', { taskId: task.taskId }, { tasks: false })).error.code).toBe(-32021)
+    }, 90_000)
+
+    it('reads another caller’s task, or a made-up one, as unknown', async () => {
+      const { app } = slowApi({ polls: 99 })
+      const task = (await call(app, 'tools/call', { name: 'start_job', arguments: {} })).result
+      expect((await call(app, 'tasks/get', { taskId: task.taskId }, { caller: 'bo' })).error.code).toBe(-32602)
+      expect((await call(app, 'tasks/get', { taskId: 'tsk_nope' })).error.code).toBe(-32602)
+    })
+
+    it('cancels through the run’s cancel link, and reads as cancelled once the run ends', async () => {
+      const { app, cancelled } = slowApi({ polls: 99 })
+      const task = (await call(app, 'tools/call', { name: 'start_job', arguments: {} })).result
+      expect((await call(app, 'tasks/cancel', { taskId: task.taskId })).result).toMatchObject({ resultType: 'complete' })
+      expect(cancelled).toEqual(['r1'])
+      expect((await call(app, 'tasks/get', { taskId: task.taskId })).result.status).toBe('cancelled')
+    })
+
+    it('completes a run that failed with the tool’s error result: failed is for protocol errors', async () => {
+      const { app } = slowApi({ polls: 0, ends: 'failed' })
+      const answer = (await call(app, 'tools/call', { name: 'start_job', arguments: {} })).result
+      // A run that is already over by the first look is answered there and then, no task
+      expect(answer.resultType).toBe('complete')
+      expect(answer.isError).toBe(true)
+      const { app: later } = slowApi({ polls: 2, ends: 'failed' })
+      const task = (await call(later, 'tools/call', { name: 'start_job', arguments: {} })).result
+      await call(later, 'tasks/get', { taskId: task.taskId })
+      const ended = (await call(later, 'tasks/get', { taskId: task.taskId })).result
+      expect(ended).toMatchObject({ status: 'completed', result: { isError: true } })
+      expect(ended.result.content[0].text).toContain('ran out of disk')
+    })
+  })
+
   it('names the run to poll, and where, when a slow route is still working', async () => {
     const api = new Hono()
     api.post('/api/v1/reports', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r1' }))

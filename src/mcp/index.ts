@@ -14,7 +14,7 @@
  * // import { serveStdio } from '@modelcontextprotocol/server/stdio')
  * serveStdio(mcpServerFactory({ info, instructions, tools, callApi: overHttp(origin, process.env.COOKBOOK_API_KEY!) }))
  */
-import { createMcpHandler, McpServer, originValidationResponse, ResourceTemplate, SUPPORTED_PROTOCOL_VERSIONS, UriTemplate, type AuthInfo, type CallToolResult, type McpRequestContext, type McpServerFactory } from '@modelcontextprotocol/server'
+import { createMcpHandler, McpServer, MissingRequiredClientCapabilityError, originValidationResponse, ProtocolError, ProtocolErrorCode, ResourceTemplate, SUPPORTED_PROTOCOL_VERSIONS, UriTemplate, type AuthInfo, type CallToolResult, type McpRequestContext, type McpServerFactory } from '@modelcontextprotocol/server'
 import type { SkillCatalog } from '@modelcontextprotocol/server/ext/skills'
 import { createHash } from 'node:crypto'
 import { z } from '@hono/zod-openapi'
@@ -23,6 +23,8 @@ import { CLI_META, cliOf, hintsOf, PENDING_META, PROBLEM_META, TOOLS_HASH_META, 
 import { attachSkills, instructionsWithSkills } from './skills.js'
 import { MODERN_PROTOCOL_VERSION, mountedOf, publicOriginOf, recordMounted, sendPublic, serverCard, SERVER_CARD_TYPE, WELL_KNOWN, type AgentBrand, type ServerIcon } from '../core/discovery.js'
 import { neverKeep } from '../core/guards.js'
+import { randomLetters } from '../core/ids.js'
+import { memoryStore, type KeyValueStore } from '../core/kv.js'
 import { originOf, originOfRequest, pathWith } from '../core/hal.js'
 
 type Query = Record<string, string | number | boolean | string[] | null | undefined>
@@ -114,9 +116,44 @@ export const problemOf = (json: any, status: number): Record<string, unknown> & 
   json && typeof json === 'object' && 'title' in json ? { ...json, status: typeof json.status === 'number' ? json.status : status } : { type: 'about:blank', title: `HTTP ${status}`, status }
 
 /** How a slow call stands: its answer, or (`pending`, the run's id, and `location`, its path) a run still working. */
-export type Waited = { response: Response; pending: string | null; location: string | null }
+/** A call's outcome: its answer, or the run still pending (and where), or `failed` when the run itself failed. */
+export type Waited = { response: Response; pending: string | null; location: string | null; failed?: boolean }
 
 const POLL_MS = 3000
+
+/**
+ * The MCP Tasks extension (SEP-2663, protocol 2026-07-28): a slow tool call answers a task, polled with `tasks/get`.
+ *
+ * @example
+ * discover.capabilities.extensions[TASKS_EXTENSION] // {}: this server takes tasks
+ */
+export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks'
+const TASK_KIND = 'mcp-task'
+const DAY = 86_400_000
+/** How often a client polls a working task, unless the run's `Retry-After` says otherwise. */
+const TASK_POLL_MS = 5000
+
+/** Whether this request's client declared the Tasks extension (its `_meta` client capabilities, per request). */
+const declaresTasks = (ctx: { mcpReq?: { envelope?: Record<string, unknown> } } | undefined) => {
+  const capabilities = ctx?.mcpReq?.envelope?.['io.modelcontextprotocol/clientCapabilities'] as { extensions?: Record<string, unknown> } | undefined
+  return Boolean(capabilities?.extensions?.[TASKS_EXTENSION])
+}
+
+/** Who a task belongs to: the caller `mountMcp` authenticated (an OAuth agent by its client and grant). */
+const taskOwnerOf = (auth: AuthInfo | undefined) => `${auth?.clientId ?? 'anonymous'}/${String(auth?.extra?.grant ?? '-')}`
+
+type StoredTask = {
+  owner: string
+  tool: string
+  args: Record<string, unknown>
+  location: string
+  createdAt: string
+  lastUpdatedAt: string
+  ttlMs: number
+  cancelRequested?: boolean
+  /** The answer, once the run ended: read again from the store, never by running anything twice. */
+  result?: CallToolResult
+}
 
 /** A call's answer, or the run it started when it answered 202 with a `Location`. */
 const waitedOf = (response: Response): Waited => {
@@ -164,7 +201,7 @@ export const pollRun = async (callApi: CallApi, call: ApiCall, location: string,
       const result = _links?.result?.href
       return waitedOf(await callApi(result ? { path: pathOf(result) } : call, freshCallOf(auth)))
     }
-    if (status === 'failed') return { response: run, pending: null, location: null }
+    if (status === 'failed') return { response: run, pending: null, location: null, failed: true }
     if (Date.now() >= until) return { response: run, pending: location.split('/').pop()!, location }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS))
   }
@@ -213,6 +250,87 @@ const resourceMeta = (resource: McpResource) => {
 const callAtOf = (auth: AuthInfo | undefined): CallAt => ({ params: (auth?.extra?.params ?? {}) as Record<string, string> })
 
 const hashes = new WeakMap<McpTool[], string>()
+
+/**
+ * `tasks/get`, `tasks/update` and `tasks/cancel` (the Tasks extension) over the task store. A task is a run a tool's
+ * route answered 202 for: `tasks/get` polls it once, never calling the tool again, and answers the tool's own result
+ * once it ended (a run that failed is `completed` with an error result: `failed` is for protocol errors only).
+ * `tasks/cancel` posts to the run's `_links.cancel` when it has one; cancelling is a request, not a promise.
+ */
+const registerTasks = (
+  server: McpServer,
+  { store, callApi, byName, structured, listed }: { store: KeyValueStore; callApi: CallApi; byName: Map<string, McpTool>; structured: 'always' | 'withOutput'; listed: Record<string, unknown> },
+) => {
+  const params = { params: z.object({ taskId: z.string().max(200) }).passthrough(), result: z.object({}).passthrough() }
+  type Ctx = { http?: { authInfo?: AuthInfo }; mcpReq?: { envelope?: Record<string, unknown> } }
+  const load = async (taskId: string, ctx: Ctx) => {
+    if (!declaresTasks(ctx)) throw new MissingRequiredClientCapabilityError({ requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } } } as never, `Declare the ${TASKS_EXTENSION} extension in this request's client capabilities to use tasks.`)
+    const stored = (await store.get(TASK_KIND, taskId)) as StoredTask | null
+    // Another caller's task reads as unknown, like one that expired
+    if (!stored || stored.owner !== taskOwnerOf(ctx.http?.authInfo)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `No task ${taskId} (tasks are kept for ${Math.round((stored?.ttlMs ?? DAY) / 3_600_000)} h, for the caller that started them).`)
+    return structuredClone(stored)
+  }
+  const save = (taskId: string, stored: StoredTask) => store.put(TASK_KIND, taskId, stored as never, Math.floor((Date.parse(stored.createdAt) + stored.ttlMs) / 1000))
+  const shape = (taskId: string, stored: StoredTask) => ({ taskId, createdAt: stored.createdAt, lastUpdatedAt: stored.lastUpdatedAt, ttlMs: stored.ttlMs })
+
+  server.server.setRequestHandler('tasks/get', params as never, (async ({ taskId }: { taskId: string }, ctx: Ctx) => {
+    const stored = await load(taskId, ctx)
+    const tool = byName.get(stored.tool)
+    if (stored.result) return { ...shape(taskId, stored), status: stored.cancelRequested ? 'cancelled' : 'completed', ...(stored.cancelRequested ? {} : { result: stored.result }) }
+    if (!tool) throw new ProtocolError(ProtocolErrorCode.InternalError, `The tool ${stored.tool} is gone from this server.`)
+    const { response, pending, failed } = await pollRun(callApi, tool.call(stored.args as never, callAtOf(ctx.http?.authInfo)), stored.location, ctx.http?.authInfo, 0)
+    const json = await response.json().catch(() => null)
+    stored.lastUpdatedAt = new Date().toISOString()
+    if (pending) {
+      await save(taskId, stored)
+      const retry = Number(response.headers.get('retry-after'))
+      return { ...shape(taskId, stored), status: 'working', statusMessage: `Run ${pending} is working.`, pollIntervalMs: retry > 0 ? retry * 1000 : TASK_POLL_MS }
+    }
+    // A failed run is its route's problem (not a protocol error): the tool's error result, as its call would have given
+    stored.result = toolAnswer(tool, response, json, stored.args, structured, listed, failed)
+    await save(taskId, stored)
+    if (stored.cancelRequested) return { ...shape(taskId, stored), status: 'cancelled' }
+    return { ...shape(taskId, stored), status: 'completed', result: stored.result }
+  }) as never)
+
+  server.server.setRequestHandler('tasks/update', params as never, (async ({ taskId }: { taskId: string }, ctx: Ctx) => {
+    // No task asks for input (yet): there is nothing to answer, only the acknowledgement
+    await load(taskId, ctx)
+    return {}
+  }) as never)
+
+  server.server.setRequestHandler('tasks/cancel', params as never, (async ({ taskId }: { taskId: string }, ctx: Ctx) => {
+    const stored = await load(taskId, ctx)
+    if (!stored.result) {
+      const run = (await (await callApi({ path: stored.location }, ctx.http?.authInfo)).json().catch(() => null)) as { _links?: { cancel?: { href?: string } } } | null
+      const cancel = run?._links?.cancel?.href
+      if (cancel) await callApi({ method: 'POST', path: pathOf(cancel), body: {} }, ctx.http?.authInfo)
+      stored.cancelRequested = true
+      stored.lastUpdatedAt = new Date().toISOString()
+      await save(taskId, stored)
+    }
+    return {}
+  }) as never)
+}
+
+/**
+ * A tool's answer to a finished call: its summary (and JSON), or the problem as an error result; a run that failed
+ * (`failed`) answers the run's own problem, never a summary of it.
+ */
+const toolAnswer = (tool: McpTool, response: Response, json: unknown, args: Record<string, unknown>, structured: 'always' | 'withOutput', listed: Record<string, unknown>, failed = false): CallToolResult => {
+  if (failed) {
+    // A run's body need not be a problem: say what it gives (a problem, an error, a detail, a message)
+    const run = (json ?? {}) as { title?: string; detail?: unknown; error?: unknown; message?: unknown }
+    const why = run.title ? problemText(json, 500) : [run.detail, run.error, run.message].find((part) => typeof part === 'string' && part) ?? 'no reason given'
+    return { isError: true, content: [{ type: 'text', text: `The run failed: ${String(why)}` }], _meta: { [PROBLEM_META]: problemOf(json, 500), ...listed } }
+  }
+  if (!response.ok) return { isError: true, content: [{ type: 'text', text: problemText(json, response.status) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...listed } }
+  return {
+    content: [{ type: 'text', text: tool.summarize(json, args as never) }, ...(tool.links?.(json) ?? []).map((link) => ({ type: 'resource_link' as const, ...link }))],
+    ...(json && typeof json === 'object' && (structured === 'always' || tool.output) ? { structuredContent: json as Record<string, unknown> } : {}),
+    _meta: listed,
+  }
+}
 /**
  * A short hash of what `tools/list` and `resources/templates/list` say: each tool's name, words, schemas, hints and
  * `_meta`, each resource's. Made once per tool list, on the first request (never at global scope, for Workers).
@@ -284,7 +402,13 @@ export type AgentMcpFactory = McpServerFactory & { info: McpServerInfo; tools: M
  * @example
  * mcpServerFactory({ info, instructions, tools, callApi: inProcess(app), structured: 'withOutput' })
  */
-export const mcpServerFactory = ({ info, instructions, tools, resources = [], prompts = [], skills, callApi, waitMs = 60_000, toolsTtlMs = HOUR, structured = 'always', brand: ownBrand }: { info: McpServerInfo; instructions: string; tools: McpTool[]; resources?: McpResource[]; prompts?: McpPrompt[]; skills?: SkillCatalog; callApi: CallApi; waitMs?: number; toolsTtlMs?: number; structured?: 'always' | 'withOutput'; brand?: AgentBrand }): AgentMcpFactory => Object.assign((ctx?: McpRequestContext & { brand?: AgentBrand }) => {
+export const mcpServerFactory = ({ info, instructions, tools, resources = [], prompts = [], skills, callApi, waitMs = 60_000, toolsTtlMs = HOUR, structured = 'always', brand: ownBrand, tasks }: { info: McpServerInfo; instructions: string; tools: McpTool[]; resources?: McpResource[]; prompts?: McpPrompt[]; skills?: SkillCatalog; callApi: CallApi; waitMs?: number; toolsTtlMs?: number; structured?: 'always' | 'withOutput'; brand?: AgentBrand; tasks?: false | { store?: KeyValueStore; ttlMs?: number } }): AgentMcpFactory => {
+  // Tasks outlive one request (the server is stateless): kept in a store, in memory unless the app gives one
+  const taskStore = tasks === false ? null : (tasks?.store ?? memoryStore())
+  const taskTtlMs = (tasks && tasks.ttlMs) || DAY
+  if (taskStore && !(tasks && tasks.store) && globalThis.navigator?.userAgent === 'Cloudflare-Workers') console.warn('mcpServerFactory: MCP tasks are kept in memory; on Workers pass tasks: { store } in the database (dbOAuthStore(db) fits)')
+  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  return Object.assign((ctx?: McpRequestContext & { brand?: AgentBrand }) => {
   // Lists only change with a deploy: let clients cache them for an hour
   const cached = { ttlMs: HOUR, cacheScope: 'private' as const }
   // 2026-07-28 stamps serverInfo on every answer: the inline icon (kilobytes) rides only on discover; 2025's initialize takes it whole
@@ -292,7 +416,7 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
   // No request (stdio): this server is the connection's only identity, so it takes the whole of it
   const whole = ctx?.era !== 'modern' || !ctx.requestInfo || ctx.requestInfo.headers.get('mcp-method') === 'server/discover'
   const identity = serverInfoOf(info, brand, ctx?.requestInfo ? originOfRequest(ctx.requestInfo) : null, { inline: whole })
-  const server = new McpServer(identity, { instructions: instructionsWithSkills(instructions, skills), cacheHints: { 'server/discover': cached, 'tools/list': { ...cached, ttlMs: toolsTtlMs }, 'prompts/list': cached, 'resources/list': cached, 'resources/templates/list': cached } })
+  const server = new McpServer(identity, { instructions: instructionsWithSkills(instructions, skills), cacheHints: { 'server/discover': cached, 'tools/list': { ...cached, ttlMs: toolsTtlMs }, 'prompts/list': cached, 'resources/list': cached, 'resources/templates/list': cached }, ...(taskStore && ctx?.era === 'modern' ? { capabilities: { extensions: { [TASKS_EXTENSION]: {} } } as never } : {}) })
   // Clients that cache the list learn from any answer that it changed
   const listed = { [TOOLS_HASH_META]: toolsHashOf(tools, resources) }
   for (const tool of tools) {
@@ -302,8 +426,19 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: listedSchema(tool.input) as unknown as typeof tool.input, ...(tool.output ? { outputSchema: listedSchema(tool.output) as unknown as typeof tool.output } : {}), annotations: { title: tool.title, ...hintsOf(tool) }, _meta: { ...(route ? { [ROUTE_META]: route } : {}), [CLI_META]: { name: cli.name, positional: cli.positional, examples: cli.examples }, ...listed } },
       async (args: Record<string, unknown>, ctx): Promise<CallToolResult> => {
-        const { response, pending, location } = await callWaiting(callApi, tool.call(args as never, callAtOf(ctx.http?.authInfo)), perCallAuth(ctx.http?.authInfo, ctx.mcpReq.id), waitMs)
+        // A client that takes tasks gets one at once for a slow call; any other waits up to waitMs, then is told how to poll
+        const asTask = Boolean(taskStore) && declaresTasks(ctx as never)
+        const { response, pending, location, failed } = await callWaiting(callApi, tool.call(args as never, callAtOf(ctx.http?.authInfo)), perCallAuth(ctx.http?.authInfo, ctx.mcpReq.id), asTask ? 0 : waitMs)
         const json = await response.json().catch(() => null)
+        if (pending && location && asTask && taskStore) {
+          const at = new Date().toISOString()
+          // Random beyond the run id: a task id is a capability, and the run id is in its run's links
+          const taskId = `tsk_${randomLetters(24)}`
+          const stored: StoredTask = { owner: taskOwnerOf(ctx.http?.authInfo), tool: tool.name, args, location, createdAt: at, lastUpdatedAt: at, ttlMs: taskTtlMs }
+          await taskStore.put(TASK_KIND, taskId, stored as never, Math.floor((Date.now() + taskTtlMs) / 1000))
+          const retry = Number(response.headers.get('retry-after'))
+          return { resultType: 'task', taskId, status: 'working', statusMessage: `Run ${pending} is working.`, createdAt: at, lastUpdatedAt: at, ttlMs: taskTtlMs, pollIntervalMs: retry > 0 ? retry * 1000 : TASK_POLL_MS, _meta: { [PENDING_META]: { run: pending, location }, ...listed } } as never
+        }
         if (pending) {
           // An agent may have only the tools: name the one that polls, when there is one
           const poller = location ? pollerOf(tools, location) : undefined
@@ -316,15 +451,11 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
           const text = `Still working: run ${pending}. ${poll} until its status is done (the run is also in _meta["${PENDING_META}"])${then}`
           return { content: [{ type: 'text', text }], _meta: { [PENDING_META]: { run: pending, location, ...(linked ? { result: true } : {}) }, ...listed } }
         }
-        if (!response.ok) return { isError: true, content: [{ type: 'text', text: problemText(json, response.status) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...listed } }
-        return {
-          content: [{ type: 'text', text: tool.summarize(json, args as never) }, ...(tool.links?.(json) ?? []).map((link) => ({ type: 'resource_link' as const, ...link }))],
-          ...(json && typeof json === 'object' && (structured === 'always' || tool.output) ? { structuredContent: json } : {}),
-          _meta: listed,
-        }
+        return toolAnswer(tool, response, json, args, structured, listed, failed)
       },
     )
   }
+  if (taskStore) registerTasks(server, { store: taskStore, callApi, byName, structured, listed })
   for (const prompt of prompts) {
     server.registerPrompt(prompt.name, { title: prompt.title, description: prompt.description, ...(prompt.arguments ? { argsSchema: prompt.arguments } : {}) } as never, ((args: Record<string, string> = {}) => ({
       description: prompt.description,
@@ -356,7 +487,8 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
   }
   if (skills) attachSkills(server, skills)
   return server
-}, { info, tools, resources, instructions: instructionsWithSkills(instructions, skills), prompts, ...(ownBrand ? { brand: ownBrand } : {}) })
+  }, { info, tools, resources, instructions: instructionsWithSkills(instructions, skills), prompts, ...(ownBrand ? { brand: ownBrand } : {}) })
+}
 
 /**
  * The tools and resources `mountMcp` serves on an app, as they were given: for the CLI snapshot and `cliGaps`.

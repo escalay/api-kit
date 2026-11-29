@@ -435,6 +435,17 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### Unreleased (after 1.39.0)
+
+- **New: the MCP Tasks extension** (`io.modelcontextprotocol/tasks`, protocol 2026-07-28). A client that declares it
+  in its request's client capabilities gets a task at once for a slow call instead of a held request and "Still
+  working", and polls it with `tasks/get`; other clients see no change. Tasks are kept in memory by default: an app
+  run as several instances, or on Workers, passes `tasks: { store }` to `mcpServerFactory` (`dbOAuthStore(db)` fits).
+  `tasks: false` turns it off. A route whose run can be stopped can link `cancel` (a `POST` taking `{}`) for
+  `tasks/cancel`.
+- **Fixed: a run that failed was summarized as if it worked** when it failed before the tool answered. It now
+  answers `isError` with the run's reason.
+
 ### 1.38.2
 
 - **Faster: `tools/list` no longer converts every tool's schemas on every request.** Each input and output JSON Schema
