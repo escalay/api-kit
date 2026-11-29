@@ -212,6 +212,58 @@
       }
     },
     {
+      "name": "streams",
+      "type": "registry:item",
+      "title": "Streams",
+      "description": "Long output followed by byte offset: one append-only log read as a cursor (Prefer: wait long-polls), as live Server-Sent Events that resume by Last-Event-ID, and as text with HTTP Range",
+      "registryDependencies": [
+        "escalay/api-kit/core"
+      ],
+      "files": [
+        {
+          "path": "src/streams/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/index.ts"
+        },
+        {
+          "path": "src/streams/log.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/log.ts"
+        },
+        {
+          "path": "src/streams/read.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/read.ts"
+        },
+        {
+          "path": "src/streams/sse.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/sse.ts"
+        },
+        {
+          "path": "src/streams/prefer.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/prefer.ts"
+        },
+        {
+          "path": "src/streams/node-file.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/node-file.ts"
+        },
+        {
+          "path": "src/streams/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          24
+        ]
+      }
+    },
+    {
       "name": "guide",
       "type": "registry:item",
       "title": "Agent guide",

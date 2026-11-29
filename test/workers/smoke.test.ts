@@ -137,3 +137,15 @@ describe('testDb in workerd', () => {
     expect(results).toEqual([{ id: 'a' }])
   })
 })
+
+describe('streams in workerd', () => {
+  it('reads a log by offset, follows it as events and serves a range, with the same offsets', async () => {
+    const slice = await (await exports.default.fetch('https://kit.test/probe/log/json?offset=5')).json()
+    expect(slice).toMatchObject({ text: '1 ok\nstep ', offset: 5, nextOffset: 15, size: 20, skipped: 0, eof: false })
+    const events = await (await exports.default.fetch('https://kit.test/probe/log/events?offset=15')).text()
+    expect(events).toContain('event: output\ndata: {"text":"2 ok\\n","offset":15,"skipped":0}\nid: 20\n')
+    expect(events).toContain('event: end\ndata: {"status":"done"}\nid: 20\n')
+    const range = await exports.default.fetch('https://kit.test/probe/log/text', { headers: { range: 'bytes=15-' } })
+    expect([range.status, range.headers.get('content-range'), await range.text()]).toEqual([206, 'bytes 15-19/20', '2 ok\n'])
+  })
+})
