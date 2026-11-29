@@ -22,7 +22,7 @@
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import type { Context, Hono } from 'hono'
-import { TOOLSETS_META, type CliSpec } from './cli.js'
+import { TOOLSETS_META, type CallAt, type CliSpec } from './cli.js'
 import { originOf } from './hal.js'
 
 /** What a discovery document links to; the kit serves each of these. */
@@ -55,12 +55,13 @@ export const sha256 = (bytes: string | Uint8Array) => createHash('sha256').updat
 
 /**
  * A public metadata document: open CORS, an hour of caching, a strong ETag and `304` on `If-None-Match` (what the
- * Server Card and skills specs ask for; harmless for the rest).
+ * Server Card and skills specs ask for; harmless for the rest). `digest`: the body's `sha256`, when already taken.
  */
-export const sendPublic = (c: Context, body: string | Uint8Array, type: string) => {
-  const etag = `"${sha256(body).slice(0, 32)}"`
+export const sendPublic = (c: Context, body: string | Uint8Array, type: string, digest?: string) => {
+  const etag = `"${(digest ?? sha256(body)).slice(0, 32)}"`
   const headers = { 'content-type': type, 'cache-control': PUBLIC_CACHE, etag, ...CORS }
-  const sent = c.req.header('if-none-match')?.split(',').map((value) => value.trim())
+  // RFC 9110: If-None-Match compares weakly (W/ dropped), and * matches any
+  const sent = c.req.header('if-none-match')?.split(',').map((value) => value.trim().replace(/^W\//, ''))
   if (sent?.includes(etag) || sent?.includes('*')) return c.body(null, 304, headers)
   return c.body(typeof body === 'string' ? body : (body as Uint8Array<ArrayBuffer>), 200, headers)
 }
@@ -203,12 +204,13 @@ export const tarGz = (files: [string, string][]) => {
   return new Uint8Array(gzipSync(Buffer.concat(blocks), { level: 9 }))
 }
 
-export type SkillArtifact = { name: string; description: string; type: 'skill-md' | 'archive'; url: string; bytes: Uint8Array | string; mediaType: string }
+/** `digest`: `sha256` of `bytes`, when the maker took it once; otherwise each document that lists it takes it again. */
+export type SkillArtifact = { name: string; description: string; type: 'skill-md' | 'archive'; url: string; bytes: Uint8Array | string; digest?: string; mediaType: string }
 
 /** The index entry for each skill, its digest taken over the exact bytes its `url` serves. */
 export const skillsIndex = (origin: string, skills: SkillArtifact[]) => ({
   $schema: SKILLS_INDEX_SCHEMA,
-  skills: skills.map((skill) => ({ name: skill.name, type: skill.type, description: skill.description, url: origin + skill.url, digest: `sha256:${sha256(skill.bytes)}` })),
+  skills: skills.map((skill) => ({ name: skill.name, type: skill.type, description: skill.description, url: origin + skill.url, digest: `sha256:${skill.digest ?? sha256(skill.bytes)}` })),
 })
 
 // ---- MCP Server Card (SEP-2127) ----
@@ -218,7 +220,35 @@ export const SERVER_CARD_TYPE = 'application/mcp-server-card+json'
 /** The 2026 revision the kit's servers speak; the SDK answers the 2025 ones through its fallback. */
 export const MODERN_PROTOCOL_VERSION = '2026-07-28'
 
-export type ServerCardInfo = { name: string; version: string; title?: string; description?: string; websiteUrl?: string }
+/** An MCP `Icon` (spec 2025-11-25 and on): `theme: 'dark'` is one made for a dark background. */
+export type ServerIcon = { src: string; mimeType?: string; sizes?: string[]; theme?: 'light' | 'dark' }
+
+export type ServerCardInfo = { name: string; version: string; title?: string; description?: string; websiteUrl?: string; icons?: ServerIcon[] }
+
+/**
+ * What core and the other parts read of the app's brand (`createBrand` in the `brand` part): `createAgentApi({ brand })`
+ * serves its files and records it, and MCP, A2A, the guide and the front door take it from the app.
+ */
+export type AgentBrand = {
+  name: string
+  title: string
+  description: string
+  websiteUrl?: string
+  termsUrl?: string
+  background: string
+  /** `#rrggbb`: the theme colour, on the kit's own pages too (OAuth's approval pages). */
+  accent?: string
+  /** The path of the largest picture it serves (OpenAPI's `x-logo`, the A2A card's `iconUrl`). */
+  logo: string
+  /** The paths `mount` serves, left open without credentials unless the app is private. */
+  paths: string[]
+  /** MCP and Server Card icons: the inline PNG first, this origin's PNGs, the SVG last; no origin, the inline one only. */
+  icons: (origin: string | null, options?: { inline?: boolean }) => ServerIcon[]
+  /** The `<link>` and `<meta>` tags for a page's `<head>`. */
+  headTags: (origin: string) => string
+  /** Serves its files on the app (any site may show them, unless the app is private); a path the app answers itself stays the app's. */
+  mount: (app: Hono<any, any, any>, options?: { private?: boolean }) => void
+}
 
 /** `cookbook.example.com` + `cookbook` → `com.example.cookbook/cookbook`: the reverse-DNS name the card spec asks for. */
 export const reverseDnsName = (origin: string, name: string) => `${new URL(origin).hostname.split('.').reverse().join('.')}/${name}`
@@ -237,6 +267,7 @@ export const serverCard = (origin: string, path: string, info: ServerCardInfo, p
   description: info.description ?? info.title ?? info.name,
   ...(info.title ? { title: info.title } : {}),
   websiteUrl: info.websiteUrl ?? `${origin}${WELL_KNOWN.guide}`,
+  ...(info.icons?.length ? { icons: info.icons } : {}),
   remotes: [
     {
       type: 'streamable-http' as const,
@@ -260,7 +291,7 @@ export const serverCard = (origin: string, path: string, info: ServerCardInfo, p
 // ---- What an app has mounted, for the catalogs ----
 
 /** What the guide needs of an MCP tool: the kit's `McpTool` fits, so does any tool with a name, a description and a call. */
-export type ToolLike = { name: string; description: string; call: (args: never) => { method?: string; path: string }; title?: string; route?: string; input?: { shape: Record<string, unknown> }; cli?: CliSpec }
+export type ToolLike = { name: string; description: string; call: (args: never, at?: CallAt) => { method?: string; path: string }; title?: string; route?: string; input?: { shape: Record<string, unknown> }; cli?: CliSpec }
 /** What the guide needs of an MCP resource: its URI template and what it is. */
 export type ResourceLike = { uriTemplate: string; title: string; description: string; name?: string; cli?: CliSpec }
 
@@ -269,12 +300,22 @@ type Mounted = {
   /** Builds the skill artifacts for an origin (they are rendered per origin and per data snapshot). */
   refreshSkills?: (origin: string, credentials?: Record<string, string>) => Promise<SkillArtifact[]>
   mcp?: { path: string; card: (origin: string) => ReturnType<typeof serverCard>; tools: ToolLike[]; resources?: ResourceLike[]; toolsets?: () => ToolsetSummary[] }
+  brand?: AgentBrand
+  /** The OAuth server's fixed origin (`createAgentApi` records its `issuerOf`): what publicly cached documents name. */
+  publicOrigin?: (c: Context) => string
 }
 const mountedByApp = new WeakMap<object, Mounted>()
 
 /** `serveGuide` and `mountMcp` record what they serve so `serveAiCatalog` lists exactly that. */
 export const recordMounted = (app: object, part: Mounted) => mountedByApp.set(app, { ...mountedByApp.get(app), ...part })
 export const mountedOf = (app: object) => mountedByApp.get(app) ?? {}
+
+/**
+ * The origin a publicly cached document names: the OAuth server's `publicOrigin` when the app set one, else the
+ * request's own, so a forged `X-Forwarded-Host` can't put another origin in a shared cache.
+ * @example sendPublic(c, JSON.stringify(apiCatalog(publicOriginOf(app, c))), API_CATALOG_TYPE)
+ */
+export const publicOriginOf = (app: object, c: Context) => mountedOf(app).publicOrigin?.(c) ?? originOf(c)
 
 // ---- AI Catalog (ARD) ----
 
@@ -306,7 +347,7 @@ export const aiCatalog = (origin: string, config: AiCatalogConfig, mounted: Moun
         description: skill.description,
         type: skill.type === 'archive' ? 'application/agent-skills+gzip' : 'application/agent-skills+md',
         url: origin + skill.url,
-        digest: `sha256:${sha256(skill.bytes)}`,
+        digest: `sha256:${skill.digest ?? sha256(skill.bytes)}`,
         representativeQueries: config.queries.skills?.[skill.name] ?? config.queries.api,
       })),
     ],
@@ -318,7 +359,8 @@ export const serveAiCatalog = (app: Hono<any, any, any>, config: AiCatalogConfig
   app.get(WELL_KNOWN.aiCatalog, async (c) => {
     const mounted = mountedOf(app)
     // The caller's own credentials: a private service renders its skills only for them
-    await mounted.refreshSkills?.(originOf(c), Object.fromEntries((['authorization', 'cookie', 'cf-access-jwt-assertion'] as const).flatMap((name) => (c.req.header(name) ? [[name, c.req.header(name)!]] : []))))
-    return sendPublic(c, JSON.stringify(aiCatalog(originOf(c), config, mounted, config.apiTitle), null, 2), AI_CATALOG_TYPE)
+    const origin = publicOriginOf(app, c)
+    await mounted.refreshSkills?.(origin, Object.fromEntries((['authorization', 'cookie', 'cf-access-jwt-assertion'] as const).flatMap((name) => (c.req.header(name) ? [[name, c.req.header(name)!]] : []))))
+    return sendPublic(c, JSON.stringify(aiCatalog(origin, config, mounted, config.apiTitle), null, 2), AI_CATALOG_TYPE)
   })
 }

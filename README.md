@@ -18,20 +18,23 @@ the practices travel with the copy into `src/kit/<part>/README.md`.
 ## Start a new API
 
 ```bash
-npm create escalay my-api                        # the `api` preset, with an example `notes` feature
-cd my-api && pnpm install && pnpm format && pnpm migrations && pnpm test && pnpm dev   # http://localhost:4400/docs, /llms.txt, /mcp
-npx @escalay/kit feature reading-lists           # a new feature folder, listed and tested
+npm create escalay@latest my-api                 # the `api` preset, with an example `notes` feature, installed, formatted, migrations written
+cd my-api && pnpm test && pnpm dev               # http://localhost:4400/docs, /llms.txt, /mcp
+npx skills add escalay/api-kit -y                # your coding agent's skills: api-kit-build (parts, a newer kit), api-kit-feature, api-kit-review, api-kit-cli, api-kit-skills
+npx @escalay/kit feature recipes --fields "name:string minutes:int tags:string[]"   # a new feature folder, its own fields, listed and tested
 npx @escalay/kit sdk                             # a typed TypeScript client in sdk/, a method per operation
 npx @escalay/kit mcp size                        # each MCP toolset's tools and what a model reads of them
 gh repo create my-api --private --source . --push && npx @escalay/kit repo apply   # CI runs; the repository set up as §20 says
 npx @escalay/kit button --check && npx @escalay/kit button --write                 # the Deploy to Cloudflare button, ready and in the README
+pnpm add -D @resvg/resvg-js && npx @escalay/kit brand    # brand/ (a monogram to start) rendered: favicon, PNG icons, OG card
 ```
 
 Every new app is a git repository with CI (`.github/workflows/ci.yml`), monthly Dependabot, a secrets scan, a
 pre-push hook running `pnpm gate` (what CI runs), and Node and pnpm pinned; its `AGENTS.md` says how changes ship.
 
-`npm create escalay my-api -- --runtime node --title "My API"` passes flags on: `--runtime both|cloudflare|node`
-(default `both`), `--preset api`, `--bare` (no example feature), `--yes` (it never asks; accepted for scripts).
+`npm create escalay@latest my-api -- --runtime node --title "My API"` passes flags on: `--runtime both|cloudflare|node`
+(default `both`), `--preset api`, `--bare` (no example feature), `--no-git`, `--no-install` (leaves `pnpm install`,
+`format` and `migrations` to you), `--yes` (it never asks; accepted for scripts); `-- --help` lists them.
 `--preset selfhosted` is not built yet: it arrives with `escalay/selfhost-kit`.
 
 On Workers, `pnpm run deploy:env` deploys with the account id, database ids and settings taken from the environment
@@ -46,8 +49,8 @@ generated files are left out of both. What `init` and `feature` write is in the 
 ## Start an app with a browser side
 
 ```bash
-npm create escalay my-tool -- --preset app       # the API plus web/: React, TanStack Router and Query, Tailwind
-cd my-tool && pnpm install && pnpm format && pnpm migrations && pnpm test
+npm create escalay@latest my-tool -- --preset app  # the API plus web/: React, TanStack Router and Query, Tailwind
+cd my-tool && pnpm test
 pnpm dev                                         # Vite runs both sides: the app at /app/, the API everywhere else
 pnpm run deploy                                  # guide, migrations, vite build, wrangler deploy: one Worker
 ```
@@ -71,7 +74,7 @@ src/server.ts            Node: env → openDb → createApp → listen
 src/worker.ts            Workers: D1 → openDb → the same createApp (wrangler.jsonc, migrations/ for D1)
 src/app.ts               the wiring only: auth + OAuth, every feature, the guide, MCP
 src/features/index.ts    FEATURES, the one list (and the Feature shape)
-src/features/<name>/     schema.ts · repo.ts · routes.ts · handlers.ts · tools.ts · index.ts · <name>.test.ts
+src/features/<name>/     one feature, in the shape of docs/STANDARD.md §1, with its <name>.test.ts
 src/kit/                 the copied kit (kit.json + a README per part)
 guide/                   llms.txt and agents/*.md templates; {{api.endpoints}} and {{mcp.tools}} are generated
 guide/skills/<name>/     the skill the product ships to agents that use it: served, offered over MCP, installable
@@ -82,9 +85,8 @@ container/entrypoint.sh  the env allowlist: the API sees only the variables it r
 
 ## The practices it enforces
 
-1. **One shape per feature.** `schema.ts` (Drizzle tables + migration steps) · `repo.ts` (the only queries) ·
-   `routes.ts` (contracts) · `handlers.ts` (request → repo → HAL) · `tools.ts` (MCP tools) · `index.ts`. The kit's
-   own [`boards`](src/boards/README.md) is the reference.
+1. **One shape per feature**, the files and what each holds: [docs/STANDARD.md §1](docs/STANDARD.md#1-stack-and-layout).
+   The kit's own [`boards`](src/boards/README.md) is the reference.
 2. **Only repos touch the database.** Moving off the local SQLite file (Turso, D1) changes how `openDb` is called,
    not the queries. A migration step never changes once it has run; existing tables are adopted with step 1.
 3. **The API is the contract.** Every route documented (camelCase ids, descriptions an agent chooses by, examples,
@@ -100,24 +102,46 @@ The full standard: [docs/STANDARD.md](docs/STANDARD.md). Why the layout is what 
 
 ## Parts
 
+[docs/PARTS.md](docs/PARTS.md) maps them: what each needs, where the app imports it from, its STANDARD sections, how
+the parts depend on each other, and which parts a goal takes, in the order they go in.
+
+<!-- parts:start: generated by `pnpm parts` from registry.json; edit that, never this table -->
 | Part | What | README |
 |---|---|---|
-| `core` | `createAgentApi`: OpenAPI 3.1 + Scalar, HAL, problem+json, keys + Access, caching, Idempotency-Key, rate limits, discovery, a key-value store type; `newId`, `waitFor`, `Jobs` (a queue for later work) | [core](src/core/README.md) |
-| `db` | the app's database through Drizzle: `openDb`, `migrate` per feature, `testDb` | [db](src/db/README.md) |
-| `oauth` | the app as its own OAuth server (auth code + PKCE, device authorization for CLIs, agent registration via auth.md, rotating refresh tokens, ES256 tokens) | [oauth](src/oauth/README.md) |
-| `pagination` | cursor pages and sorting | [pagination](src/pagination/README.md) |
-| `guide` | the agent guide from templates and its generated parts | [guide](src/guide/README.md) |
-| `mcp` | an MCP server over the routes: tools (in toolsets a client selects with `/mcp?tools=core,flows`), resources, prompts, skills, its Server Card | [mcp](src/mcp/README.md) |
-| `a2a` | A2A 1.0 over the MCP tools | [a2a](src/a2a/README.md) |
-| `vectors` | Gemini Embedding 2 look and meaning vectors: ledgers that never pay twice, `nearest`, `standouts` | [vectors](src/vectors/README.md) |
-| `vector-search` | search by words, picture and likeness: three routes and their tools | [vector-search](src/vector-search/README.md) |
-| `web` | the front door: a public `/` or none, the browser app under `/app` | [web](src/web/README.md) |
-| `keys` | API keys made and revoked through the app's own API beside `API_KEYS`, `GET /api/me`, their MCP tools | [keys](src/keys/README.md) |
-| `boards` | the owner's collections of items with notes; `boardRef` / `parseBoardRef`; the reference feature shape | [boards](src/boards/README.md) |
-| `telemetry` | a daily anonymous usage report (coarse ranges only) to the product's collector, the owner's switch, `GET /api/telemetry` showing exactly what is sent | [telemetry](src/telemetry/README.md) |
-| `switches` | feature switches: one catalog of the app's additive features, each on or off for everyone, a person or an API key, from the database or any flag service (`fromSdk`); `gated` routes answer 403 `feature_disabled`; `GET`/`PATCH /api/features` | [switches](src/switches/README.md) |
-| `testing` | `lintOpenApi`, `guideRoutes`, `guideGaps`, `toolRoutes`, `toolsRun` | [testing](src/testing/README.md) |
-| `search-client`, `search-react`, `vector-search-ui`, `boards-client`, `boards-react` | the browser side: typed clients, headless hooks, an optional shadcn block | [browser](src/browser/README.md) |
+| `core` | createAgentApi: OpenAPI 3.1 + Scalar docs, HAL links, problem+json, API keys + Access, ETags and Cache-Control, Idempotency-Key and rate limits, discovery (api-catalog, Link headers, robots.txt, Markdown for agents), a key-value store type, sortable ids (`newId`), long-poll waits (`waitFor`) and later work through a queue (`Jobs`: `queueJobs`, `memoryJobs`); an OAuth server plugs in from the `oauth` part | [core](src/core/README.md) |
+| `db` | The app's database through Drizzle: `openDb` (node:sqlite, Turso/libSQL, or any async Drizzle SQLite database), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance) | [db](src/db/README.md) |
+| `oauth` | The app as its own OAuth server: metadata, `/oauth/*`, agent registration (auth.md), ES256 tokens; `createOAuth` (with `approve`, `onGrant`, `onRevoke`, `ticketOf`, `answeredOf`, `complete`: the app's own sign-in page), `dbOAuthStore`, `memoryOAuthStore`, `generateOAuthKey` | [oauth](src/oauth/README.md) |
+| `pagination` | Cursor pages and sorting: limitQuery, cursorQuery, sortQuery, pageOf, pageSchema | [pagination](src/pagination/README.md) |
+| `streams` | Long output followed by byte offset: one append-only log read as a cursor (Prefer: wait long-polls), as live Server-Sent Events that resume by Last-Event-ID, and as text with HTTP Range | [streams](src/streams/README.md) |
+| `events` | An event feed: what happened, in order, numbered by seq; read after the last seq a reader saw (a wait answers the moment one is stored), followed live as Server-Sent Events that resume by Last-Event-ID, heard in-process by listeners, and pruned by age and count | [events](src/events/README.md) |
+| `webhooks` | Events posted to a URL: Standard Webhooks signatures with Web Crypto, an outbox in the database retried with backoff over 8 attempts, a sweep for what was due after a restart, a webhook switched off after repeated failures, delivered through Jobs (a Queue on Workers, timerJobs on Node) | [webhooks](src/webhooks/README.md) |
+| `guide` | The agent guide from Markdown templates (llms.txt, agents/, skills/), its generated parts (endpoints, tools, playbooks, how to get unstuck) and the skills discovery index | [guide](src/guide/README.md) |
+| `mcp` | An MCP server (2026-07-28) over the app's own routes: tools, resources, prompts, skills, and its Server Card; each tool publishes its command-line name | [mcp](src/mcp/README.md) |
+| `a2a` | A2A 1.0 over the MCP tools: the Agent Card at /.well-known/agent-card.json and a JSON-RPC endpoint (SendMessage, GetTask, ListTasks, CancelTask) whose skills are tools | [a2a](src/a2a/README.md) |
+| `vectors` | Gemini Embedding 2 through OpenRouter: look (image) and meaning (text) vectors, append-only ledgers that never pay twice, budgets and spend caps, nearest and standouts search (sharp, for pictures only) | [vectors](src/vectors/README.md) |
+| `vector-search` | Search by words, by picture and by likeness over the vectors: three documented routes (rate-limited where they cost) and the MCP tools that call them | [vector-search](src/vector-search/README.md) |
+| `web` | The front door: a public landing page at /, the browser app under /app behind the sign-in, old addresses redirected, and the paths auth must leave open | [web](src/web/README.md) |
+| `brand` | One brand on every surface: defineBrand (the app's brand/brand.ts) and createBrand for createAgentApi({ brand }): the favicon, PNG and SVG icons, manifest and OG card rendered at build time by `kit brand`, and MCP serverInfo, the Server Card, OpenAPI x-logo, the A2A card, the guide and head tags read it | [brand](src/brand/README.md) |
+| `boards` | The owner's collections of the app's items: boards with notes in SQLite, their routes (idempotent saves, where an item is saved, optional suggestions) and MCP tools | [boards](src/boards/README.md) |
+| `keys` | API keys made and revoked through the app's own API beside `API_KEYS` (hashes only, first characters, maker, last use), `GET /api/me`, and the MCP tools; only deployment keys and signed-in people manage keys | [keys](src/keys/README.md) |
+| `people` | The owner and members of a deployment: passkey sign-in with an HttpOnly session cookie (hash stored), Access members matched to the team by email or domain, roles (owner, member), the team routes and MCP tools | [people](src/people/README.md) |
+| `setup` | Claiming a fresh deployment with the SETUP_CODE secret (fails closed, rate-limited), recovery by rotating it, and a self-checking setup checklist of the app's own steps | [setup](src/setup/README.md) |
+| `telemetry` | A daily anonymous usage report to the product's collector (`{ schema, instance, version, report }`, coarse ranges and booleans only), off with `DO_NOT_TRACK=1`, `TELEMETRY=off` or the owner's switch; `GET`/`PATCH /api/telemetry` and its MCP tool | [telemetry](src/telemetry/README.md) |
+| `switches` | One catalog of the app's additive features (`defineFeatures`, stable kebab-case keys), each on or off for everyone, one person or one API key; providers in order (`databaseProvider`, `memoryProvider`, `fromSdk` for any flag service), `FEATURES_OFF` locks, `needs`, `requires` and offline license keys (`licenseOf`, ES256, `kit license`) for paid features; `gated` routes answer 403 `feature_disabled`, `isOn` for background work; `GET`/`PATCH /api/features` and its MCP tools | [switches](src/switches/README.md) |
+| `sharing` | Invites to a space and the owner's approval at it, on the oauth part's hooks: single-use invites joined with a typed code, members mirrored from grants and held to their space (`sharing.oauth`), the sign-in pages, the owner's routes and MCP tools for invites and members, and `sweep` and `forget`; no page for an invite's link or asking to join yet | [sharing](src/sharing/README.md) |
+| `testing` | Checks for an app's tests: lintOpenApi, guideRoutes, guideGaps, toolRoutes, toolsRun, cliGaps and cliSnapshot (the command line), softAuthenticator (passkeys in CI) and approveSignIn (an OAuth approval as a browser makes it) | [testing](src/testing/README.md) |
+| `search-client` | Browser, no framework: a typed client for vector-search's routes, a controller for one search's state (debounced, cancelling), paste and drop of pictures | [browser](src/browser/README.md) |
+| `search-react` | Browser, React: useVectorSearch, usePictureInput, useSimilar over search-client; headless, each app draws its own UI | [browser](src/browser/README.md) |
+| `vector-search-ui` | Browser, React + shadcn: an optional search block (field with a picture chip, look/meaning switch, results grid) over search-react | [browser](src/browser/README.md) |
+| `switches-client` | Browser, no framework: the features for the person signed in from `GET /api/features` (createFeaturesClient: getState, subscribe, isOn, refresh on focus, switch with dryRun, onDisabled and watchFetch for every 403 feature_disabled), isFeatureDisabled, whyOff | [browser](src/browser/README.md) |
+| `switches-react` | Browser, React: FeaturesProvider, useFeature, `<Feature>` (children while on, `off` while not), useFeatures, useSwitchFeature (preview and apply), useFeatureDisabled, featureHooks typed by the app's keys; headless | [browser](src/browser/README.md) |
+| `switches-ui` | Browser, React + shadcn: FeatureSwitches (every feature with its switch, a confirm naming what else stops; read-only for members) and FeatureDisabledNotice ("This feature is disabled.", why, the app's own action) over switches-react | [browser](src/browser/README.md) |
+| `sharing-client` | Browser, no framework: a typed client for the owner's sharing routes at a space (createSharingClient: its sharing; invites made, listed a page at a time, read and revoked; members listed, read, invited again and removed); SharingError carries the problem, ShownOnceError a retry of an invite already shown | [browser](src/browser/README.md) |
+| `sharing-react` | Browser, React: useSharing over sharing-client (headless): one space's sharing, invites and members a page at a time, and every change to them | [browser](src/browser/README.md) |
+| `sharing-ui` | Browser, React + shadcn: SharePanel (one space's invite form with the owner page's choices, a new invite's code shown once, the invites out and the members), InvitesOut and Members over sharing-react | [browser](src/browser/README.md) |
+| `boards-client` | Browser, no framework: a typed client for the board routes | [browser](src/browser/README.md) |
+| `boards-react` | Browser, React: useBoards, useItemBoards over boards-client (headless) | [browser](src/browser/README.md) |
+<!-- parts:end -->
 
 ## Add parts to an existing app
 
@@ -125,12 +149,17 @@ The full standard: [docs/STANDARD.md](docs/STANDARD.md). Why the layout is what 
 npx @escalay/kit add core db oauth guide mcp testing --dir apps/api/src/kit --install
 npx @escalay/kit list                                # parts, what they need, what's installed
 npx @escalay/kit doctor --dir apps/api/src/kit       # missing, edited, behind: one line each with its fix; exits 1
+npx @escalay/kit doctor --keep core/guards.ts        # an edit the team keeps: noted, no longer failing
+npx @escalay/kit upgrading --dir apps/api/src/kit   # what changed for your parts since kit.json's version
 npx @escalay/kit diff --dir apps/api/src/kit --patch # before upgrading
 npx @escalay/kit update --dir apps/api/src/kit       # never overwrites your edits without --force
 ```
 
+What changes for an app between versions, part by part: [docs/upgrading.md](docs/upgrading.md). How `update` treats
+your edits, and what to do when it exits 1: [Taking a new version](docs/upgrading.md#taking-a-new-version).
+
 `--dir` defaults to `src/kit`. The app imports `./kit/index.js` and each entry part's folder (`./kit/mcp/index.js`,
-`./kit/boards/index.js`, `./kit/testing/index.js`). Its container build needs nothing from this repo.
+`./kit/testing/index.js`). Its container build needs nothing from this repo.
 
 The browser parts go into the frontend. Either a kit of their own, or, in a repo that has both, `--web-dir`
 (relative to `--dir`, remembered in `kit.json`) so one `kit.json` tracks the server and browser files:
@@ -161,18 +190,39 @@ and writes the generated `index.ts`. A file you already changed shows as edited.
 wrote it**. Comparing that hash with the file on disk and with the current kit is how `diff`, `update` and `doctor`
 tell "you changed it" from "the kit changed it".
 
+## Share part of an app
+
+People other than the owner, and their agents, into one part of an app (a **space**: a shelf, a board, a project) and
+nothing else: the `sharing` part. The owner, a deployment key or the owner's own agent makes a single-use invite; the
+person's app signs in at the space's own address with its typed code, and its token works there only. The
+owner can also approve an app at a space, list and remove members, and invite one again. Rules:
+[docs/STANDARD.md §23](docs/STANDARD.md#23-sharing); wiring: [its README](src/sharing/README.md).
+
+```bash
+npx @escalay/kit add sharing --dir src/kit --install
+```
+
 ## Using it with agents
 
 ```bash
-npx skills add escalay/api-kit
+npx skills add escalay/api-kit -y     # -y: every skill for apps, without the installer's questions
 ```
 
-| Skill | Use it to |
+`api-kit-part` is for this repository, so the installer skips it: `npx skills add escalay/api-kit --skill api-kit-part -y`
+installs it. `npm-release` is for a repository that publishes to npm, not an app as such, so it is skipped the same way:
+`npx skills add escalay/api-kit --skill npm-release -y` installs it.
+
+<!-- skills:start: generated by `pnpm parts` from each skill’s frontmatter; edit that, never this table -->
+| Skill | Use it when |
 |---|---|
-| [`api-kit-build`](skills/api-kit-build/SKILL.md) | start a new API, move an app onto the kit, take a newer kit |
-| [`api-kit-feature`](skills/api-kit-feature/SKILL.md) | add a feature folder: schema, repo, routes, handlers, tools, tests |
-| [`api-kit-review`](skills/api-kit-review/SKILL.md) | check an API is agent-ready: the commands to run and what a failure means |
-| [`npm-release`](skills/npm-release/SKILL.md) | set up or run releases of any npm package from GitHub Actions, or find out why one failed |
+| [`api-kit-build`](skills/api-kit-build/SKILL.md) | starting a new HTTP API that agents should use without help, moving an existing Hono app onto the Escalay api-kit, adding a kit part to an app (sign-in for a team and its owner, OAuth approval by invite, feature switches, boards, search by words or pictures, usage reports, a brand, a front page, the Deploy to Cloudflare button), deciding who may see what, or taking a newer kit version into an app. |
+| [`api-kit-cli`](skills/api-kit-cli/SKILL.md) | giving an API built on the Escalay api-kit its command line, naming its MCP tools as commands, writing a job (one command for a playbook step), or fixing what cliGaps reports. |
+| [`api-kit-feature`](skills/api-kit-feature/SKILL.md) | adding a feature (a resource with routes, data and MCP tools) to an API built on the Escalay api-kit, making a feature one the owner can switch off, removing a feature (the starter's notes sample), or reshaping existing routes into the kit's feature folder. |
+| [`api-kit-part`](skills/api-kit-part/SKILL.md) | working in the escalay/api-kit repository itself - adding a part, changing what a part ships, needs or exports, adding a browser layer (a client, React hooks, a shadcn block), or deciding whether new apps start with a part. |
+| [`api-kit-review`](skills/api-kit-review/SKILL.md) | checking whether an API built on the Escalay api-kit is ready for agents, before a release or a first deploy, after a refactor or a kit update, when an agent stalled on it, or when checking its sign-ins, invites, feature switches, usage report, repository settings, Deploy to Cloudflare button or brand. |
+| [`api-kit-skills`](skills/api-kit-skills/SKILL.md) | a product built on the Escalay api-kit needs its own skills - playbooks its users' agents load to do a job with it, or skills for the people developing it - or when its existing skills are stale, generic, or agents still stall on its API. |
+| [`npm-release`](skills/npm-release/SKILL.md) | setting up or running releases of an npm package from GitHub Actions with release-please and npm trusted publishing (no npm token, provenance, a release pull request), or when diagnosing a release that failed or a version that did not appear on npm. |
+<!-- skills:end -->
 
 ## Releases
 

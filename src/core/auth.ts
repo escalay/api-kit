@@ -9,7 +9,8 @@
  * @example
  * const { key, hash } = mintApiKey('cli')                  // once per client: key → the secret store, `laptop:<hash>` → API_KEYS
  * app.use('*', authenticate({ realm: 'cookbook', keys: parseApiKeys(process.env.API_KEYS), access: { team: 'example', audience: process.env.ACCESS_AUD }, open: ['/llms.txt', '/api/health'] }))
- * c.get('caller') // { kind: 'key', name: 'laptop' } or { kind: 'person', email: '…' }
+ * c.get('caller') // { kind: 'key', name: 'laptop', scopes: ['read', 'write', 'admin'] } or { kind: 'person', email: '…' }
+ * hasScope(c.get('caller'), 'admin') // may this caller change the service itself
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context, Hono, MiddlewareHandler } from 'hono'
@@ -17,8 +18,25 @@ import { getCookie } from 'hono/cookie'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { problemResponse } from './problem.js'
 
-/** What an OAuth token can do: `read` for safe methods, `write` for the rest. */
-export const SCOPES = ['read', 'write'] as const
+/**
+ * What a key or an OAuth token can do: `read` for safe methods, `write` for the rest, `admin` for what the app marks
+ * admin (the service itself: its settings, team, providers). The kit enforces `read` and `write` on every request; a
+ * route that needs `admin` asks `hasScope`.
+ */
+export const SCOPES = ['read', 'write', 'admin'] as const
+export type Scope = (typeof SCOPES)[number]
+
+/** What a key made through the API, or an OAuth request that names no scope, gets: never `admin` unless asked for. */
+export const DEFAULT_SCOPES = ['read', 'write'] as const satisfies readonly Scope[]
+
+/**
+ * The API reference's own OAuth client (the docs page's "Get a token"): a fixed, public id that is never registered or
+ * stored. Its one redirect is this deployment's own docs page, so a code can only come back to the origin that issued it.
+ *
+ * @example
+ * if (caller.client === DOCS_CLIENT) console.log('signed in from the API reference')
+ */
+export const DOCS_CLIENT = 'client_docs'
 
 /** The paths an app with an OAuth server must leave open to anonymous callers: discovery, registration, the token endpoints, auth.md. */
 export const OAUTH_OPEN_PATHS = ['/.well-known/*', '/auth.md', '/oauth/*', '/agent/identity', '/agent/identity/claim']
@@ -28,12 +46,36 @@ export type OAuthServer = {
   mount: (app: Hono<any>) => void
   verify: NonNullable<AuthOptions['tokens']>
   resourceMetadataFor: (c: Context) => string
+  /** The issuer's origin for a request (its `publicOrigin` when set): what publicly cached discovery documents name. Default the request's. */
+  issuerOf?: (c: Context) => string
+  /** Where MCP is mounted: a relay, so a `read` token may POST there. Default `/mcp`. */
+  mcpPath?: string
 }
 
 /** A person's role, when the app keeps a team (`people` part): the owner may do everything, a member everything but admin. */
 export type Role = 'owner' | 'member'
 
-export type Caller = { kind: 'key'; name: string } | { kind: 'person'; email: string; role?: Role } | { kind: 'agent'; name: string; scopes: string[]; owner: string }
+/**
+ * An OAuth agent's `resource` is the audience its token was issued for (none on tokens from before audiences). A key's
+ * `scopes`: every scope for a key from `API_KEYS`, what it was made with for a stored key (`read` and `write` when the
+ * store names none).
+ */
+export type Caller = { kind: 'key'; name: string; scopes?: string[] } | { kind: 'person'; email: string; role?: Role } | { kind: 'agent'; name: string; client?: string; grant?: string; scopes: string[]; owner: string; resource?: string }
+
+/**
+ * hasScope says whether a caller may do what the scope covers. A key or an agent has its scopes (a key without any
+ * recorded, from before scopes, has `read` and `write`); the owner has all; a member and a person with no role have
+ * `read` and `write`.
+ *
+ * @example
+ * if (!hasScope(c.get('caller'), 'admin')) throw new ProblemError('forbidden', { detail: 'Needs the admin scope: ask the owner.' })
+ */
+export const hasScope = (caller: Caller | undefined, scope: Scope): boolean => {
+  if (!caller) return false
+  if (caller.kind === 'person') return caller.role === 'owner' || scope !== 'admin'
+  const scopes: readonly string[] = caller.scopes ?? DEFAULT_SCOPES
+  return scopes.includes(scope)
+}
 
 export const hashApiKey = (key: string) => createHash('sha256').update(key).digest('hex')
 
@@ -88,9 +130,22 @@ export const accessOwner = (access: AccessOptions) => {
   }
 }
 
-// `/llms.txt` matches itself, `/skills/x.md` matches `/skills/*`, and a leading star matches a suffix (`/mcp/server-card`)
-const matches = (path: string, pattern: string) =>
-  pattern.endsWith('*') ? path.startsWith(pattern.slice(0, -1)) : pattern.startsWith('*') ? path.endsWith(pattern.slice(1)) : path === pattern
+/**
+ * Whether a path fits a pattern: `/llms.txt` matches itself, `/skills/x.md` matches `/skills/*`, a leading star
+ * matches a suffix (`/mcp/server-card`), and a star inside a pattern is one whole path segment (`/s/*\/mcp` matches
+ * `/s/alpha/mcp`, never `/s/alpha/mcp/x`).
+ *
+ * @example
+ * matches('/oauth/token', '/oauth/*') // true
+ * matches('/s/alpha/mcp', '/s/*\/mcp') // true
+ */
+export const matches = (path: string, pattern: string): boolean => {
+  if (pattern.slice(1, -1).includes('*')) {
+    const middle = pattern.replace(/^\*|\*$/g, '').split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')
+    return new RegExp(`^${pattern.startsWith('*') ? '.*' : ''}${middle}${pattern.endsWith('*') ? '.*' : ''}$`).test(path)
+  }
+  return pattern.endsWith('*') ? path.startsWith(pattern.slice(0, -1)) : pattern.startsWith('*') ? path.endsWith(pattern.slice(1)) : path === pattern
+}
 
 export type AccessOptions = {
   team: string
@@ -104,21 +159,34 @@ export type AccessOptions = {
 export type AuthOptions = {
   realm: string
   keys: Map<string, string>
-  /** Keys the service stores itself (made and revoked through its API): a key's hash → its name, or undefined. Asked after `keys`. */
-  storedKeys?: (hash: string) => Promise<string | undefined>
+  /** Keys the service stores itself (made and revoked through its API): a key's hash → its name (and scopes), or undefined. Asked after `keys`. */
+  storedKeys?: (hash: string) => Promise<string | { name: string; scopes: string[] } | undefined>
   access?: AccessOptions
   open?: string[]
-  /** OAuth access tokens (`oauth.ts`): a JWT → its caller, or null. Keys still work beside them. */
-  tokens?: (jwt: string, c: Context) => Promise<{ kind: 'agent'; name: string; scopes: string[]; owner: string } | null>
+  /**
+   * OAuth access tokens (`oauth.ts`): a JWT → its caller, a sentence when the token is valid but not for this request
+   * (another resource: a 401 `invalid_token` that says so), or null. Keys still work beside them. Set, the 401 challenge
+   * names the scopes.
+   */
+  tokens?: (jwt: string, c: Context) => Promise<{ kind: 'agent'; name: string; client?: string; grant?: string; scopes: string[]; owner: string; resource?: string } | { refused: string } | null>
   /** Where a 401 points (`WWW-Authenticate: … resource_metadata=`): a URL, or one per request. */
   resourceMetadata?: string | ((c: Context) => string)
-  /** Endpoints that POST but only relay to routes in-process (MCP, A2A): a token needs just `read` there, each route checks its own scope. */
+  /**
+   * Endpoints that POST but only relay to routes in-process (MCP, A2A): a token needs just `read` there, each route
+   * checks its own scope. The same patterns as `open` (`matches`). Passed to `createAgentApi`, it replaces the default
+   * (`[mcpPath, '/a2a']`), so list those too.
+   *
+   * @example
+   * relay: ['/mcp', '/a2a', '/s/*\/mcp']
+   */
   relay?: string[]
   /** A signed-in browser session (`people` part: a passkey, then a cookie): the request → its person, or null. Asked when no Bearer is sent, before Access. */
   session?: (c: Context) => Promise<{ email: string; role?: Role } | null>
 }
 
 const isJwt = (value: string) => /^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)
+/** A quoted-string parameter of a challenge (RFC 9110 §11.2): printable ASCII only, no quotes or backslashes. */
+const quoted = (value: string) => `"${value.replace(/[^\x20-\x7e]|["\\]/g, '')}"`
 
 export const authenticate = ({ realm, keys, storedKeys, access, open = [], tokens, resourceMetadata, relay = [], session }: AuthOptions): MiddlewareHandler => {
   const verifyAccess = access?.verify ?? (access?.audience ? accessVerifier(access) : null)
@@ -126,17 +194,40 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
     if (c.req.method === 'OPTIONS' || open.some((pattern) => matches(c.req.path, pattern))) return next()
     const key = bearerOf(c)
     const hash = key ? hashApiKey(key) : undefined
-    // An OAuth token is never a stored key: it skips the lookup
-    const name = hash ? (keys.get(hash) ?? (isJwt(key!) ? undefined : await storedKeys?.(hash))) : undefined
-    if (name) {
-      c.set('caller' as never, { kind: 'key', name } satisfies Caller as never)
+    const metadataOf = () => (typeof resourceMetadata === 'function' ? resourceMetadata(c) : resourceMetadata)
+    // read covers what a caller can look at; anything that changes state needs write
+    const neededOf = () => (SAFE.has(c.req.method) || relay.some((pattern) => matches(c.req.path, pattern)) ? 'read' : 'write')
+    const lacking = (needed: string, what: string) => {
+      const metadata = metadataOf()
+      const challenge = [`Bearer realm="${realm}"`, 'error="insufficient_scope"', `scope="${needed}"`, ...(metadata ? [`resource_metadata="${metadata}"`] : [])].join(', ')
+      return problemResponse(c, 'forbidden', { detail: `This ${what} lacks the ${needed} scope: ${what === 'token' ? 'authorize again asking for it' : 'ask the owner for a key that has it'}.`, headers: { 'www-authenticate': challenge } })
+    }
+    const fixed = hash ? keys.get(hash) : undefined
+    if (fixed) {
+      c.set('caller' as never, { kind: 'key', name: fixed, scopes: [...SCOPES] } satisfies Caller as never)
       return next()
     }
+    // An OAuth token is never a stored key: it skips the lookup
+    const stored = hash && !isJwt(key!) ? await storedKeys?.(hash) : undefined
+    if (stored) {
+      const caller = typeof stored === 'string' ? { kind: 'key' as const, name: stored } : { kind: 'key' as const, name: stored.name, scopes: stored.scopes }
+      const needed = neededOf()
+      if (!hasScope(caller, needed)) return lacking(needed, 'key')
+      c.set('caller' as never, caller satisfies Caller as never)
+      return next()
+    }
+    /** The Bearer challenge: the metadata pointer, and with OAuth on, the scopes to ask for. */
+    const challengeOf = (params: string[]) => {
+      const metadata = metadataOf()
+      return [`Bearer realm="${realm}"`, ...params, ...(metadata ? [`resource_metadata="${metadata}"`] : []), ...(tokens ? [`scope="${DEFAULT_SCOPES.join(' ')}"`] : [])].join(', ')
+    }
     const agent = key && tokens && isJwt(key) ? await tokens(key, c) : null
+    // A valid token for another resource: invalid_token with the reason, pointing at this request's metadata
+    if (agent && 'refused' in agent)
+      return problemResponse(c, 'unauthorized', { detail: agent.refused, headers: { 'www-authenticate': challengeOf(['error="invalid_token"', `error_description=${quoted(agent.refused)}`]) } })
     if (agent) {
-      // read covers what an agent can look at; anything that changes state needs write
-      const needed = SAFE.has(c.req.method) || relay.includes(c.req.path) ? 'read' : 'write'
-      if (!agent.scopes.includes(needed)) return problemResponse(c, 'forbidden', { detail: `This token lacks the ${needed} scope: authorize again asking for it.`, headers: { 'www-authenticate': `Bearer realm="${realm}", error="insufficient_scope", scope="${needed}"` } })
+      const needed = neededOf()
+      if (!agent.scopes.includes(needed)) return lacking(needed, 'token')
       c.set('caller' as never, agent satisfies Caller as never)
       return next()
     }
@@ -165,8 +256,7 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
         return next()
       }
     }
-    const metadata = typeof resourceMetadata === 'function' ? resourceMetadata(c) : resourceMetadata
-    const challenge = [`Bearer realm="${realm}"`, ...(key ? ['error="invalid_token"'] : []), ...(metadata ? [`resource_metadata="${metadata}"`] : [])].join(', ')
+    const challenge = challengeOf(key ? ['error="invalid_token"'] : [])
     const howToGetOne = tokens ? ' Or get a token yourself: OAuth from the resource metadata in WWW-Authenticate, or /auth.md.' : ''
     return problemResponse(c, 'unauthorized', {
       detail: key ? `This token or API key is not valid (expired, revoked, mistyped, or for another service).${howToGetOne}` : `Send an API key: \`Authorization: Bearer <key>\`. Keys are issued per client; ask the owner for one.${howToGetOne}`,

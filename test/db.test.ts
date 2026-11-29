@@ -6,7 +6,7 @@ import { z } from '@hono/zod-openapi'
 import { sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { boardsRepo, registerBoards } from '../src/boards/index.js'
-import { createAgentApi, dbOAuthStore, hashApiKey, LinksSchema, migrate, openDb, parseApiKeys, testDb } from '../src/index.js'
+import { createAgentApi, dbOAuthStore, hashApiKey, LinksSchema, migrate, nodeSqlite, openDb, parseApiKeys, testDb } from '../src/index.js'
 
 const stateFile = async () => join(await mkdtemp(join(tmpdir(), 'kit-db-')), 'state.sqlite')
 const later = () => Math.floor(Date.now() / 1000) + 3600
@@ -33,7 +33,7 @@ insert into oauth values ('client', 'c1', '{"name":"Claude"}', ${later()});`)
     const board = await (await app.request('/api/boards/b1', { headers: { authorization: 'Bearer k' } })).json()
     expect(board).toMatchObject({ id: 'b1', name: 'Saved', items: 1, _embedded: { items: [{ ref: 'logo:fox', note: 'the tail' }] } })
     expect(await store.get('client', 'c1')).toEqual({ name: 'Claude' })
-    expect(await db.all(sql`select feature, step from kit_migrations order by feature`)).toEqual([['boards', 1], ['oauth', 1]])
+    expect(await db.all(sql`select feature, step from kit_migrations order by feature`)).toEqual([['boards', 1], ['oauth', 1], ['oauth', 2]])
   })
 
   it('opens a file, memory or an open database, and names what it can’t open', async () => {
@@ -62,6 +62,62 @@ insert into oauth values ('client', 'c1', '{"name":"Claude"}', ${later()});`)
     await expect(migrate(db, 'broken', ['create table a (id text); create table a (id text)'])).rejects.toThrow()
     expect(await db.all(sql`select name from sqlite_master where name = 'a'`)).toEqual([])
     expect(await db.all(sql`select step from kit_migrations where feature = 'broken'`)).toEqual([])
+  })
+
+  // A database as one isolate opens it, counting the queries that reach SQLite (each one is a prepare)
+  const counted = (file: string) => {
+    const sqlite = new DatabaseSync(file)
+    const counter = { queries: 0 }
+    const prepare = sqlite.prepare.bind(sqlite)
+    sqlite.prepare = ((query: string) => (counter.queries++, prepare(query))) as typeof sqlite.prepare
+    return { db: nodeSqlite(sqlite), counter }
+  }
+  const FEATURES = Array.from({ length: 24 }, (_, index) => [`feature_${index}`, [`create table t${index} (id text primary key)`, `alter table t${index} add column note text`]] as const)
+
+  it('checks every feature in one read when nothing is behind, and only once per database', async () => {
+    const file = await stateFile()
+    const first = counted(file)
+    for (const [feature, steps] of FEATURES) await migrate(first.db, feature, steps)
+    // A new isolate over the same data: the table made if missing, the records read, nothing else
+    const next = counted(file)
+    for (const [feature, steps] of FEATURES) await migrate(next.db, feature, steps)
+    expect(next.counter.queries).toBeLessThanOrEqual(2)
+    for (const [feature, steps] of FEATURES) await migrate(next.db, feature, steps)
+    expect(next.counter.queries).toBeLessThanOrEqual(2)
+  })
+
+  it('still applies a step that is behind, and only that one', async () => {
+    const file = await stateFile()
+    for (const [feature, steps] of FEATURES) await migrate(counted(file).db, feature, steps)
+    const next = counted(file)
+    for (const [feature, steps] of FEATURES) await migrate(next.db, feature, feature === 'feature_3' ? [...steps, 'create index t3_note on t3(note)'] : steps)
+    // The read, then begin, the step, its record and commit
+    expect(next.counter.queries).toBeLessThanOrEqual(6)
+    expect(await next.db.all(sql`select step from kit_migrations where feature = 'feature_3' order by step`)).toEqual([[1], [2], [3]])
+    expect(await next.db.all(sql`select name from sqlite_master where name = 't3_note'`)).toEqual([['t3_note']])
+  })
+
+  it('goes on when another isolate applied a step after this one read the records', async () => {
+    const file = await stateFile()
+    const one = counted(file).db
+    const other = counted(file).db
+    await migrate(one, 'first', ['create table first_rows (id text)'])
+    await migrate(other, 'first', ['create table first_rows (id text)'])
+    // `other` applies both after `one` read the records: the plain step fails in `one`, the idempotent one hits the primary key
+    const steps = ['create table later_rows (id text)', 'create table if not exists more_rows (id text)']
+    await migrate(other, 'later', steps)
+    await migrate(one, 'later', steps)
+    expect(await one.all(sql`select step from kit_migrations where feature = 'later' order by step`)).toEqual([[1], [2]])
+    // and a step that fails for its own reason still fails
+    await expect(migrate(one, 'later', [...steps, 'create table later_rows (id text)'])).rejects.toThrow('create table later_rows')
+  })
+
+  it('applies a step once when callers on one database migrate together', async () => {
+    const db = await testDb()
+    const steps = ['create table together (id text primary key)', "insert into together (id) values ('a')"]
+    await Promise.all([migrate(db, 'together', steps), migrate(db, 'together', steps), migrate(db, 'together', steps)])
+    expect(await db.all(sql`select id from together`)).toEqual([['a']])
+    expect(await db.all(sql`select step from kit_migrations where feature = 'together'`)).toEqual([[1], [2]])
   })
 
   it('keeps columns with the same name apart in a join', async () => {

@@ -1,5 +1,6 @@
 /** The stored switches' queries, and the provider that reads them. */
 import { and, eq, inArray } from 'drizzle-orm'
+import { keptForIsolate } from '../core/cache.js'
 import { migrate, type Db } from '../db/index.js'
 import type { FlagAnswer, FlagProvider } from './providers.js'
 import { featureSwitches, SWITCH_MIGRATIONS, type FeatureSwitchRow } from './schema.js'
@@ -28,8 +29,9 @@ export type SwitchesRepo = ReturnType<typeof switchesRepo>
 export const databaseProvider = (db: Db, { cacheMs = 5000 }: { cacheMs?: number } = {}): FlagProvider => {
   const repo = switchesRepo(db)
   let kept: { at: number; rows: FeatureSwitchRow[] } | undefined
-  let migrated: Promise<void> | undefined
-  const ready = () => (migrated ??= migrate(db, 'switches', SWITCH_MIGRATIONS))
+  // Forgotten when it fails for a caller, so a request that ended mid-migration never blocks the next
+  const migrated = keptForIsolate<'switches', void>()
+  const ready = () => migrated('switches', () => migrate(db, 'switches', SWITCH_MIGRATIONS))
   const rows = async (fresh = false) => {
     await ready()
     if (fresh || !kept || Date.now() - kept.at >= cacheMs) kept = { at: Date.now(), rows: await repo.all() }

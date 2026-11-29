@@ -53,6 +53,17 @@ const distance = (a: string, b: string) => {
   }
   return row[b.length]!
 }
+/**
+ * What a command still working says: run it again, unless its run links a result, where a repeat would start the work over.
+ *
+ * @example
+ * stillWorkingLine({ run: 'run_1', result: true }) // '… running this command again would start the work over'
+ */
+export const stillWorkingLine = (pending: { run?: string; result?: boolean }) =>
+  pending.result
+    ? `Still working (run ${pending.run}): wait for it as the answer says; running this command again would start the work over`
+    : `Still working (run ${pending.run}): run the same command again to get the answer`
+
 const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 
 export const createCli = (options: CliOptions) => {
@@ -287,10 +298,10 @@ export const createCli = (options: CliOptions) => {
       const problem = problemOfResult(result)
       throw new CliError(cliWords(problemLine(problem), command), exitFor(problem.status), problem)
     }
-    const pending = result._meta?.[PENDING_META] as { run?: string } | undefined
+    const pending = result._meta?.[PENDING_META] as { run?: string; result?: boolean } | undefined
     if (globals.json) printJson(chosen(result.structuredContent ?? { text: textOf(result), ...(pending ? { pending } : {}) }, globals.json))
     else if (textOf(result)) print(cliWords(textOf(result), command))
-    if (pending) throw new CliError(`Still working (run ${pending.run}): run the same command again to get the answer`, EXIT.timeout)
+    if (pending) throw new CliError(stillWorkingLine(pending), EXIT.timeout)
     return EXIT.ok
   }
 

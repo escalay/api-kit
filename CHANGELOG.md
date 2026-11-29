@@ -1,5 +1,212 @@
 # Changelog
 
+## [1.40.1](https://github.com/escalay/api-kit/compare/v1.40.0...v1.40.1) (2026-11-29)
+
+
+### Fixed
+
+* **core:** say what came and where the body is described on a 415 ([#144](https://github.com/escalay/api-kit/issues/144)) ([e5853aa](https://github.com/escalay/api-kit/commit/e5853aa9b661abd3cad432bbb1acedbdffe38a67))
+
+## [1.40.0](https://github.com/escalay/api-kit/compare/v1.39.0...v1.40.0) (2026-11-29)
+
+
+### New
+
+* **mcp:** answer slow calls as tasks to clients that take the Tasks extension ([#143](https://github.com/escalay/api-kit/issues/143)) ([54ef016](https://github.com/escalay/api-kit/commit/54ef0164fda342d39854db665c6bd18750b40b7a))
+
+
+### Fixed
+
+* send no-store on a live log follow, and compare webhook signatures in constant time ([#141](https://github.com/escalay/api-kit/issues/141)) ([0c6fa87](https://github.com/escalay/api-kit/commit/0c6fa8762a7f701d41e1f9eb09acb04244465e0c))
+
+## [1.39.0](https://github.com/escalay/api-kit/compare/v1.38.3...v1.39.0) (2026-11-29)
+
+
+### New
+
+* **events:** an event feed read by seq, followed live, and signed webhooks over it ([#139](https://github.com/escalay/api-kit/issues/139)) ([7c218e7](https://github.com/escalay/api-kit/commit/7c218e7ff19dddb542b26c38ca91865f262990d2))
+
+## [1.38.3](https://github.com/escalay/api-kit/compare/v1.38.2...v1.38.3) (2026-11-29)
+
+
+### Fixed
+
+* **core:** keep the promise make returns in keptForIsolate ([#137](https://github.com/escalay/api-kit/issues/137)) ([418604d](https://github.com/escalay/api-kit/commit/418604de923562f4b6d7100d38a582ff789cb924))
+
+## [1.38.2](https://github.com/escalay/api-kit/compare/v1.38.1...v1.38.2) (2026-11-29)
+
+
+### Faster
+
+* build agent documents once per isolate ([#136](https://github.com/escalay/api-kit/issues/136)) ([9393df7](https://github.com/escalay/api-kit/commit/9393df772bc089c87b59ddf9f15dab31994aca5c))
+* **db:** check migrations in one round trip when nothing is behind ([#134](https://github.com/escalay/api-kit/issues/134)) ([649f301](https://github.com/escalay/api-kit/commit/649f3019b2026ba24ed1fc89647b7dccc2931b83))
+
+## [1.38.1](https://github.com/escalay/api-kit/compare/v1.38.0...v1.38.1) (2026-11-29)
+
+
+### Fixed
+
+* **mcp:** send a run that links its result to that link, in MCP and the CLI ([#132](https://github.com/escalay/api-kit/issues/132)) ([eae9fcf](https://github.com/escalay/api-kit/commit/eae9fcf30fbb48169597ee7bf7d5f7aaf1f813e0))
+
+## [1.38.0](https://github.com/escalay/api-kit/compare/v1.37.2...v1.38.0) (2026-11-29)
+
+
+### New
+
+* **streams:** follow long output by byte offset ([#130](https://github.com/escalay/api-kit/issues/130)) ([960d38d](https://github.com/escalay/api-kit/commit/960d38d7d4a61179969d5158cdd1d7f3cbbcf155))
+
+## [1.37.2](https://github.com/escalay/api-kit/compare/v1.37.1...v1.37.2) (2026-11-29)
+
+
+### Fixed
+
+* **oauth:** let the API reference sign in with a built-in client ([#127](https://github.com/escalay/api-kit/issues/127)) ([f894a6b](https://github.com/escalay/api-kit/commit/f894a6b887e7767f97d024a92b57f19da8bfc5d1))
+
+## [1.37.1](https://github.com/escalay/api-kit/compare/v1.37.0...v1.37.1) (2026-11-27)
+
+
+### Fixed
+
+* **mcp:** name the tool that polls a run in the still-working reply ([#125](https://github.com/escalay/api-kit/issues/125)) ([8f1551c](https://github.com/escalay/api-kit/commit/8f1551c704847fdcb4e4ec66b268d088e04b8e97))
+
+## [1.37.0](https://github.com/escalay/api-kit/compare/v1.36.1...v1.37.0) (2026-11-27)
+
+
+### New
+
+* scopes for keys, with an admin scope ([#123](https://github.com/escalay/api-kit/issues/123)) ([7abcefe](https://github.com/escalay/api-kit/commit/7abcefe7b5d6bada2ee092b3ec71d93328ef04dc))
+
+## [1.36.1](https://github.com/escalay/api-kit/compare/v1.36.0...v1.36.1) (2026-11-25)
+
+
+### Fixed
+
+* what fresh agents tripped on in the 1.36 trials ([#121](https://github.com/escalay/api-kit/issues/121)) ([6ce227c](https://github.com/escalay/api-kit/commit/6ce227cf1f4b33aa231f771cf62533912eca7b9f))
+
+## [1.36.0](https://github.com/escalay/api-kit/compare/v1.35.0...v1.36.0) (2026-11-25)
+
+
+### New
+
+* what fresh agents tripped on in the 1.35 trials ([#119](https://github.com/escalay/api-kit/issues/119)) ([15a9e22](https://github.com/escalay/api-kit/commit/15a9e2242a2eaa205dc55121be33fb4709ea724d))
+
+## [1.35.0](https://github.com/escalay/api-kit/compare/v1.34.0...v1.35.0) (2026-11-25)
+
+
+### New
+
+* what fresh agents tripped on in the 1.33 trials ([#117](https://github.com/escalay/api-kit/issues/117)) ([f34fbc1](https://github.com/escalay/api-kit/commit/f34fbc17fab1d9171ea3a8b4c5b9da439e0f1bc9))
+
+## [1.34.0](https://github.com/escalay/api-kit/compare/v1.33.0...v1.34.0) (2026-11-25)
+
+
+### New
+
+* **sharing-ui:** share a space from the browser ([#115](https://github.com/escalay/api-kit/issues/115)) ([0eb282a](https://github.com/escalay/api-kit/commit/0eb282a19fcb26f168047f7d5756867573dccf35))
+
+## [1.33.0](https://github.com/escalay/api-kit/compare/v1.32.0...v1.33.0) (2026-11-25)
+
+
+### New
+
+* what fresh agents tripped on in the 1.32 trials ([#113](https://github.com/escalay/api-kit/issues/113)) ([4948eaf](https://github.com/escalay/api-kit/commit/4948eaf8868b8899fe9d0155d23dabb73e7e234c))
+
+## [1.32.0](https://github.com/escalay/api-kit/compare/v1.31.0...v1.32.0) (2026-11-25)
+
+
+### New
+
+* **sharing:** share one space with other people's agents ([#112](https://github.com/escalay/api-kit/issues/112)) ([312576c](https://github.com/escalay/api-kit/commit/312576c5b0303aa1e3d23fcff3ded97d6c36979b))
+
+
+### Fixed
+
+* **core:** a forwarded host with a path never widens a token ([#109](https://github.com/escalay/api-kit/issues/109)) ([a5509d7](https://github.com/escalay/api-kit/commit/a5509d7fca8861c7469b21663b648822b2678003))
+* what fresh agents tripped on in the 1.30 trials ([#107](https://github.com/escalay/api-kit/issues/107)) ([8181e42](https://github.com/escalay/api-kit/commit/8181e42d658861c9386772ef793833e432543973))
+
+## [1.31.0](https://github.com/escalay/api-kit/compare/v1.30.1...v1.31.0) (2026-11-24)
+
+
+### New
+
+* **mcp:** a mount path's parameters reach each tool's call ([#106](https://github.com/escalay/api-kit/issues/106)) ([cf8a31d](https://github.com/escalay/api-kit/commit/cf8a31d5ffd4d2a7cea5ef9c20da2491b560de20))
+* **oauth, testing:** what an app's own sign-in page needs ([#103](https://github.com/escalay/api-kit/issues/103)) ([6e3883c](https://github.com/escalay/api-kit/commit/6e3883c965b192bb9c05e3ba350403a02e72b909))
+* **oauth:** hold a ticket for a decision made later ([#105](https://github.com/escalay/api-kit/issues/105)) ([c69220d](https://github.com/escalay/api-kit/commit/c69220d40ae241cdd7dc512403bd2549d39ed5ca))
+
+## [1.30.1](https://github.com/escalay/api-kit/compare/v1.30.0...v1.30.1) (2026-11-24)
+
+
+### Fixed
+
+* never keep a secret shown once for an idempotency replay ([#102](https://github.com/escalay/api-kit/issues/102)) ([3edc8a0](https://github.com/escalay/api-kit/commit/3edc8a009902c4a081c768d7db3ac758694ebac7))
+
+
+### Documentation
+
+* generated tables, guarded notes, and kit upgrading ([#101](https://github.com/escalay/api-kit/issues/101)) ([cc9735c](https://github.com/escalay/api-kit/commit/cc9735c274d205d70a94aa6e87c258103a92269b))
+* one source per fact, with tests that keep it so ([#99](https://github.com/escalay/api-kit/issues/99)) ([fce0a94](https://github.com/escalay/api-kit/commit/fce0a94910a2a97951f395b20e930d0a3c2cadfa))
+
+## [1.30.0](https://github.com/escalay/api-kit/compare/v1.29.0...v1.30.0) (2026-11-24)
+
+
+### New
+
+* **oauth:** what a sharing part needs, and fewer stored rows ([#95](https://github.com/escalay/api-kit/issues/95)) ([e12394f](https://github.com/escalay/api-kit/commit/e12394f3391c1150d05e7f813eafbeb291d85732))
+
+
+### Fixed
+
+* eleven bugs found in the 1.29 review ([#93](https://github.com/escalay/api-kit/issues/93)) ([ce19965](https://github.com/escalay/api-kit/commit/ce199657ae09525d7a79a83012de147069d84720))
+
+
+### Documentation
+
+* a map of every part and one README shape ([#96](https://github.com/escalay/api-kit/issues/96)) ([3fe166e](https://github.com/escalay/api-kit/commit/3fe166ee63440086f689ade86dcba86dc862ad6e))
+* name 1.30.0 in the upgrade notes ([#98](https://github.com/escalay/api-kit/issues/98)) ([96fb639](https://github.com/escalay/api-kit/commit/96fb639971c9ec9c5658ded81ac84e5161ad2f2f))
+* **skills:** cover every part, a maintainer skill, and sharing rules ([#97](https://github.com/escalay/api-kit/issues/97)) ([9c05c6d](https://github.com/escalay/api-kit/commit/9c05c6d3910e840b13ae378742691f2f02e2c85a))
+
+## [1.29.0](https://github.com/escalay/api-kit/compare/v1.28.0...v1.29.0) (2026-11-23)
+
+
+### New
+
+* **oauth:** bind each token to the resource it was asked for ([#87](https://github.com/escalay/api-kit/issues/87)) ([280b023](https://github.com/escalay/api-kit/commit/280b02396e622f26de6ec55d070977bed8c6832a))
+* **oauth:** let the app decide who approves a sign-in ([#89](https://github.com/escalay/api-kit/issues/89)) ([4c724de](https://github.com/escalay/api-kit/commit/4c724de4fe9562b2ff98533d260d9c410a727219))
+
+
+### Fixed
+
+* **oauth:** harden the open endpoints for sign-ins by non-owners ([#90](https://github.com/escalay/api-kit/issues/90)) ([887fb3d](https://github.com/escalay/api-kit/commit/887fb3dca80126b562c7c9e2f6cf7a55242a321a))
+
+## [1.28.0](https://github.com/escalay/api-kit/compare/v1.27.1...v1.28.0) (2026-11-22)
+
+
+### New
+
+* **brand:** one brand on every surface an app serves ([#85](https://github.com/escalay/api-kit/issues/85)) ([323e016](https://github.com/escalay/api-kit/commit/323e016018d6b7dee2a6c32c5b4dc2905aaded7c))
+
+## [1.27.1](https://github.com/escalay/api-kit/compare/v1.27.0...v1.27.1) (2026-11-22)
+
+
+### Fixed
+
+* **core:** keep only answers worth replaying, never token answers ([#83](https://github.com/escalay/api-kit/issues/83)) ([a9e96cd](https://github.com/escalay/api-kit/commit/a9e96cd13c10c17e9ea995b8b6e4019777e86f4d))
+* **core:** read the caller's address one way, chosen by the app ([#82](https://github.com/escalay/api-kit/issues/82)) ([91f1063](https://github.com/escalay/api-kit/commit/91f10630165de89408c6d25ecc9c46bc8d3ce090))
+
+## [1.27.0](https://github.com/escalay/api-kit/compare/v1.26.1...v1.27.0) (2026-11-22)
+
+
+### New
+
+* **mcp:** add a structured option for when structuredContent is sent ([#78](https://github.com/escalay/api-kit/issues/78)) ([58f82b9](https://github.com/escalay/api-kit/commit/58f82b9ed86e0885fd3eb3420739a6188887f9fb))
+
+
+### Fixed
+
+* **cli:** count an unchanged file as unchanged, and exit 1 when update keeps one the kit changed ([#79](https://github.com/escalay/api-kit/issues/79)) ([c5663e9](https://github.com/escalay/api-kit/commit/c5663e9c247ac6495a95546404a31ad5094416ba))
+* **core:** drop the example noun from the write scope's text ([#77](https://github.com/escalay/api-kit/issues/77)) ([5a7d033](https://github.com/escalay/api-kit/commit/5a7d03382c96d43b2562dd8fd896ebfff2d04e14))
+* **oauth:** know a caller by its client and sign-in, not its name ([#81](https://github.com/escalay/api-kit/issues/81)) ([ffd00b1](https://github.com/escalay/api-kit/commit/ffd00b1cf3da80a1dfc3121a8fe28e1429043341))
+
 ## [1.26.1](https://github.com/escalay/api-kit/compare/v1.26.0...v1.26.1) (2026-11-21)
 
 

@@ -1,6 +1,6 @@
 # 0004 MCP toolsets: a client loads the tools its job needs
 
-Status: accepted, 22 November 2026.
+Status: accepted (since v1.41.0).
 
 ## Context
 

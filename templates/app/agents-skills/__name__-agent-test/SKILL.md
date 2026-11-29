@@ -1,6 +1,6 @@
 ---
 name: __name__-agent-test
-description: Use when a __title__ route, MCP tool, guide page or skill was added or changed and needs proof that an agent can use it unaided, or when asked to run the agent test, a cold test, or to find what agents stall on. Covers pnpm dev, friction logs, planted instructions.
+description: "Use when a __title_quoted__ route, MCP tool, guide page or skill was added or changed and needs proof that an agent can use it unaided, or when asked to run the agent test, a cold test, or to find what agents stall on. Covers pnpm dev, friction logs, planted instructions."
 metadata:
   internal: true
 ---
@@ -19,8 +19,8 @@ REQUIRED:
 
 ## Steps
 
-1. **Start it:** `pnpm dev` with a test key in `.dev.vars` (`API_KEYS="me:<sha256 of the key>"`, from
-   `printf 'my-key' | shasum -a 256`), or point at a real deployment through a wrapper that injects the key
+1. **Start it:** `pnpm dev` with a test key: `npx @escalay/kit key` prints one and its `API_KEYS=` line (`AGENTS.md`
+   › Try it), or point at a real deployment through a wrapper that injects the key
    (`infisical run … -- bash -c 'curl -H "Authorization: Bearer $KEY" "$URL/llms.txt"'`), so the key never shows.
 2. **Set the scene** the job needs (data to find, something already broken) through the API.
 3. **Brief a fresh subagent, one per door:**

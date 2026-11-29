@@ -1,7 +1,8 @@
 /** The browser session: a random token in an HttpOnly cookie, only its SHA-256 in the database. Also who counts as an admin, and enrolments. */
 import type { Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { hashApiKey, type Caller, type Role } from '../core/auth.js'
+import { hashApiKey, hasScope, type Caller, type Role } from '../core/auth.js'
+import { showOnce } from '../core/guards.js'
 import type { Db } from '../db/index.js'
 import { peopleRepo } from './repo.js'
 
@@ -13,12 +14,13 @@ const randomToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new
 /** `__Host-` makes the browser refuse the cookie unless it is Secure, host-only and for `/`; plain http (local dev) can't carry it. */
 const cookieName = (c: Context, base: string) => (new URL(c.req.url).protocol === 'https:' ? `__Host-${base}` : base)
 
-/** Starts a session for a person and sets its cookie on the answer. */
+/** Starts a session for a person and sets its cookie on the answer, which Idempotency-Key never keeps to replay. */
 export const startSession = async (c: Context, db: Db, personId: string, base = 'session') => {
   const token = randomToken()
   const expires = new Date(Date.now() + SESSION_DAYS * DAY_MS)
   await peopleRepo(db).addSession(hashApiKey(token), personId, expires.toISOString(), c.req.header('user-agent')?.slice(0, 200) ?? null)
   setCookie(c, cookieName(c, base), token, { httpOnly: true, secure: new URL(c.req.url).protocol === 'https:', sameSite: 'Lax', path: '/', expires })
+  showOnce(c, 'This Idempotency-Key already signed in: its answer set a session cookie, shown once and never shown again. Not signed in on this browser? Sign in again, with new options.')
 }
 
 /** Ends this browser's session and clears its cookie. */
@@ -57,9 +59,12 @@ export const roleOf = (db: Db) => async (email: string): Promise<Role | null> =>
   return domain && (await repo.hasDomain(domain)) ? 'member' : null
 }
 
-/** isAdmin: the owner, or a key from the deployment's `API_KEYS`. Members, keys made through the API and agents are not. */
+/**
+ * isAdmin: the owner, a key from the deployment's `API_KEYS`, or a key or agent holding the `admin` scope. Members,
+ * other keys made through the API and other agents are not.
+ */
 export const isAdmin = (caller: Caller | undefined, fixedKeys: string[] = []) =>
-  (caller?.kind === 'person' && caller.role === 'owner') || (caller?.kind === 'key' && fixedKeys.includes(caller.name))
+  (caller?.kind === 'person' && caller.role === 'owner') || (caller?.kind === 'key' && fixedKeys.includes(caller.name)) || (caller?.kind !== 'person' && hasScope(caller, 'admin'))
 
 /** Why an enrolment was given: the deployment was claimed, or an owner is recovering it. */
 export type EnrolmentPurpose = 'claim' | 'recovery'
@@ -84,20 +89,8 @@ export const enrolmentPurposeOf = (row: { challenge: string }): EnrolmentPurpose
 /** What `setup` is told when a recovery's enrolment made its passkey: whose, and which passkey. */
 export type RecoveryListener = (done: { who: string; passkey: { id: string; name: string } }, c: Context) => void | Promise<void>
 
-/**
- * tellApp calls one of the app's hooks after the change it reports is made; a throw is logged, never answered, so
- * a failing log can't undo a passkey or spend a recovery for nothing.
- *
- * @example
- * await tellApp('onRecovery', () => onRecovery?.({ stage: 'started', who }, c))
- */
-export const tellApp = async (hook: string, call: () => void | Promise<void>) => {
-  try {
-    await call()
-  } catch (error) {
-    console.error(`${hook} failed: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+/** Moved to core, so every part's hooks are told the same way; still exported here for older imports. */
+export { tellApp } from '../core/hooks.js'
 
 /** Per app, the setup part's listener for a finished recovery: `registerSetup` sets it, the people routes call it. */
 export const recoveryListeners = new WeakMap<object, RecoveryListener>()

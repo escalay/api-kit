@@ -77,11 +77,31 @@
           "target": "~/src/kit/core/cli.ts"
         },
         {
+          "path": "src/core/hooks.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/core/hooks.ts"
+        },
+        {
           "path": "src/core/README.md",
           "type": "registry:file",
           "target": "~/src/kit/core/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          12,
+          14
+        ]
+      }
     },
     {
       "name": "db",
@@ -110,13 +130,18 @@
           "type": "registry:file",
           "target": "~/src/kit/db/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          1
+        ]
+      }
     },
     {
       "name": "oauth",
       "type": "registry:item",
       "title": "OAuth server",
-      "description": "The app as its own OAuth server: metadata, `/oauth/*`, agent registration (auth.md), ES256 tokens; `createOAuth`, `dbOAuthStore`, `memoryOAuthStore`, `generateOAuthKey`",
+      "description": "The app as its own OAuth server: metadata, `/oauth/*`, agent registration (auth.md), ES256 tokens; `createOAuth` (with `approve`, `onGrant`, `onRevoke`, `ticketOf`, `answeredOf`, `complete`: the app's own sign-in page), `dbOAuthStore`, `memoryOAuthStore`, `generateOAuthKey`",
       "registryDependencies": [
         "escalay/api-kit/core",
         "escalay/api-kit/db"
@@ -126,6 +151,11 @@
           "path": "src/oauth/index.ts",
           "type": "registry:file",
           "target": "~/src/kit/oauth/index.ts"
+        },
+        {
+          "path": "src/oauth/approval.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/oauth/approval.ts"
         },
         {
           "path": "src/oauth/schema.ts",
@@ -142,7 +172,18 @@
           "type": "registry:file",
           "target": "~/src/kit/oauth/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          7,
+          11
+        ],
+        "wiring": {
+          "settings": [
+            { "name": "OAUTH_SIGNING_KEY", "local": "es256", "what": "the OAuth server's ES256 key, a secret: `npx @escalay/kit env --write` makes one (or `generateOAuthKey()` from ./kit/index.js); without it OAuth is off", "test": "await generateOAuthKey()", "testImport": "import { generateOAuthKey } from './src/kit/index.js'" }
+          ]
+        }
+      }
     },
     {
       "name": "pagination",
@@ -163,7 +204,146 @@
           "type": "registry:file",
           "target": "~/src/kit/pagination/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          4
+        ]
+      }
+    },
+    {
+      "name": "streams",
+      "type": "registry:item",
+      "title": "Streams",
+      "description": "Long output followed by byte offset: one append-only log read as a cursor (Prefer: wait long-polls), as live Server-Sent Events that resume by Last-Event-ID, and as text with HTTP Range",
+      "registryDependencies": [
+        "escalay/api-kit/core"
+      ],
+      "files": [
+        {
+          "path": "src/streams/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/index.ts"
+        },
+        {
+          "path": "src/streams/log.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/log.ts"
+        },
+        {
+          "path": "src/streams/read.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/read.ts"
+        },
+        {
+          "path": "src/streams/sse.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/sse.ts"
+        },
+        {
+          "path": "src/streams/prefer.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/prefer.ts"
+        },
+        {
+          "path": "src/streams/node-file.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/node-file.ts"
+        },
+        {
+          "path": "src/streams/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/streams/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          24
+        ]
+      }
+    },
+    {
+      "name": "events",
+      "type": "registry:item",
+      "title": "Events",
+      "description": "An event feed: what happened, in order, numbered by seq; read after the last seq a reader saw (a wait answers the moment one is stored), followed live as Server-Sent Events that resume by Last-Event-ID, heard in-process by listeners, and pruned by age and count",
+      "registryDependencies": [
+        "escalay/api-kit/core",
+        "escalay/api-kit/db"
+      ],
+      "files": [
+        {
+          "path": "src/events/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/events/index.ts"
+        },
+        {
+          "path": "src/events/store.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/events/store.ts"
+        },
+        {
+          "path": "src/events/follow.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/events/follow.ts"
+        },
+        {
+          "path": "src/events/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/events/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          25
+        ]
+      }
+    },
+    {
+      "name": "webhooks",
+      "type": "registry:item",
+      "title": "Webhooks",
+      "description": "Events posted to a URL: Standard Webhooks signatures with Web Crypto, an outbox in the database retried with backoff over 8 attempts, a sweep for what was due after a restart, a webhook switched off after repeated failures, delivered through Jobs (a Queue on Workers, timerJobs on Node)",
+      "registryDependencies": [
+        "escalay/api-kit/core",
+        "escalay/api-kit/db",
+        "escalay/api-kit/events"
+      ],
+      "files": [
+        {
+          "path": "src/webhooks/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/index.ts"
+        },
+        {
+          "path": "src/webhooks/store.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/store.ts"
+        },
+        {
+          "path": "src/webhooks/sign.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/sign.ts"
+        },
+        {
+          "path": "src/webhooks/jobs.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/jobs.ts"
+        },
+        {
+          "path": "src/webhooks/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          25
+        ]
+      }
     },
     {
       "name": "guide",
@@ -189,7 +369,12 @@
           "type": "registry:file",
           "target": "~/src/kit/guide/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          10
+        ]
+      }
     },
     {
       "name": "mcp",
@@ -225,7 +410,11 @@
         }
       ],
       "meta": {
-        "entry": true
+        "entry": true,
+        "standard": [
+          11,
+          19
+        ]
       }
     },
     {
@@ -249,7 +438,10 @@
         }
       ],
       "meta": {
-        "entry": true
+        "entry": true,
+        "standard": [
+          11
+        ]
       }
     },
     {
@@ -272,7 +464,10 @@
       "meta": {
         "optionalDependencies": {
           "sharp": "^0.34.5"
-        }
+        },
+        "standard": [
+          15
+        ]
       }
     },
     {
@@ -297,7 +492,10 @@
         }
       ],
       "meta": {
-        "entry": true
+        "entry": true,
+        "standard": [
+          15
+        ]
       }
     },
     {
@@ -322,7 +520,38 @@
           "type": "registry:file",
           "target": "~/src/kit/web/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          16
+        ]
+      }
+    },
+    {
+      "name": "brand",
+      "type": "registry:item",
+      "title": "Brand",
+      "description": "One brand on every surface: defineBrand (the app's brand/brand.ts) and createBrand for createAgentApi({ brand }): the favicon, PNG and SVG icons, manifest and OG card rendered at build time by `kit brand`, and MCP serverInfo, the Server Card, OpenAPI x-logo, the A2A card, the guide and head tags read it",
+      "registryDependencies": [
+        "escalay/api-kit/core"
+      ],
+      "files": [
+        {
+          "path": "src/brand/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/brand/index.ts"
+        },
+        {
+          "path": "src/brand/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/brand/README.md"
+        }
+      ],
+      "meta": {
+        "standard": [
+          22
+        ]
+      }
     },
     {
       "name": "boards",
@@ -376,7 +605,17 @@
         }
       ],
       "meta": {
-        "entry": true
+        "standard": [
+          17
+        ],
+        "wiring": {
+          "wire": {
+            "over": {"flag": "--items", "what": "the feature whose rows go on boards", "example": "kit feature recipes --fields \"name:string\""},
+            "files": ["src/features/boards/index.ts"],
+            "features": [{"name": "boards"}],
+            "edits": []
+          }
+        }
       }
     },
     {
@@ -424,7 +663,12 @@
           "type": "registry:file",
           "target": "~/src/kit/keys/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          7
+        ]
+      }
     },
     {
       "name": "people",
@@ -484,7 +728,25 @@
           "type": "registry:file",
           "target": "~/src/kit/people/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          7
+        ],
+        "wiring": {
+          "uses": ["oauth"],
+          "wire": {
+            "files": ["src/features/people/index.ts"],
+            "features": [{"name": "people", "before": "setup"}],
+            "edits": [
+              {"file": "src/app.ts", "import": "hono", "names": ["type Context"]},
+              {"file": "src/app.ts", "import": "./kit/index.js", "names": ["PEOPLE_OPEN_PATHS", "personOf", "roleOf", "sessionOf"]},
+              {"file": "src/app.ts", "statement": "const owner =", "was": "const owner = access ? accessOwner(access) : async () => null", "to": ["  const owner = async (c: Context) => {", "    const person = await personOf(c, db)", "    return person?.role === 'owner' ? person.email : access ? accessOwner(access)(c) : null", "  }"]},
+              {"file": "src/app.ts", "statement": "auth:", "object": "auth:", "entries": [{"key": "access", "was": "access", "value": "access && { ...access, roleOf: roleOf(db) }"}, {"key": "open", "append": ["...PEOPLE_OPEN_PATHS"]}, {"key": "session", "value": "sessionOf(db)"}]}
+            ]
+          }
+        }
+      }
     },
     {
       "name": "setup",
@@ -515,7 +777,26 @@
           "type": "registry:file",
           "target": "~/src/kit/setup/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          7
+        ],
+        "wiring": {
+          "uses": ["oauth"],
+          "settings": [
+            { "name": "SETUP_CODE", "local": "random:18", "what": "the code the first person types to claim the deployment, a secret: `openssl rand -base64 18`" }
+          ],
+          "wire": {
+            "files": ["src/features/setup/index.ts"],
+            "features": [{"name": "setup"}],
+            "edits": [
+              {"file": "src/app.ts", "import": "./kit/index.js", "names": ["SETUP_OPEN_PATHS"]},
+              {"file": "src/app.ts", "statement": "auth:", "object": "auth:", "entries": [{"key": "open", "append": ["...SETUP_OPEN_PATHS"]}]}
+            ]
+          }
+        }
+      }
     },
     {
       "name": "telemetry",
@@ -557,7 +838,12 @@
           "type": "registry:file",
           "target": "~/src/kit/telemetry/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          18
+        ]
+      }
     },
     {
       "name": "switches",
@@ -614,13 +900,158 @@
           "type": "registry:file",
           "target": "~/src/kit/switches/README.md"
         }
-      ]
+      ],
+      "meta": {
+        "standard": [
+          21
+        ]
+      }
+    },
+    {
+      "name": "sharing",
+      "type": "registry:item",
+      "title": "Sharing",
+      "description": "Invites to a space and the owner's approval at it, on the oauth part's hooks: single-use invites joined with a typed code, members mirrored from grants and held to their space (`sharing.oauth`), the sign-in pages, the owner's routes and MCP tools for invites and members, and `sweep` and `forget`; no page for an invite's link or asking to join yet",
+      "registryDependencies": [
+        "escalay/api-kit/db",
+        "escalay/api-kit/mcp",
+        "escalay/api-kit/oauth",
+        "escalay/api-kit/pagination"
+      ],
+      "files": [
+        {
+          "path": "src/sharing/grants.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/grants.ts"
+        },
+        {
+          "path": "src/sharing/handlers.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/handlers.ts"
+        },
+        {
+          "path": "src/sharing/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/index.ts"
+        },
+        {
+          "path": "src/sharing/limits.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/limits.ts"
+        },
+        {
+          "path": "src/sharing/owner.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/owner.ts"
+        },
+        {
+          "path": "src/sharing/pages.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/pages.ts"
+        },
+        {
+          "path": "src/sharing/repo.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/repo.ts"
+        },
+        {
+          "path": "src/sharing/routes.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/routes.ts"
+        },
+        {
+          "path": "src/sharing/schema.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/schema.ts"
+        },
+        {
+          "path": "src/sharing/secrets.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/secrets.ts"
+        },
+        {
+          "path": "src/sharing/signin.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/signin.ts"
+        },
+        {
+          "path": "src/sharing/states.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/states.ts"
+        },
+        {
+          "path": "src/sharing/sweep.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/sweep.ts"
+        },
+        {
+          "path": "src/sharing/tools.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/tools.ts"
+        },
+        {
+          "path": "src/sharing/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/README.md"
+        },
+        {
+          "path": "src/sharing/REFERENCE.md",
+          "type": "registry:file",
+          "target": "~/src/kit/sharing/REFERENCE.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          7,
+          23
+        ],
+        "wiring": {
+          "code": "Wire it",
+          "uses": ["oauth"],
+          "settings": [
+            { "name": "SHARING_SECRET", "local": "random:32", "what": "32 random bytes or more, a secret of its own: `openssl rand -base64 32`", "test": "'a sharing secret of thirty-two bytes or more, for tests only'" },
+            { "name": "PUBLIC_ORIGIN", "local": "origin", "what": "the origin people and agents reach the app at, createOAuth's publicOrigin", "test": "'https://api.test'" }
+          ],
+          "cron": { "schedule": "17 * * * *", "calls": "sweep()" },
+          "wire": {
+            "over": {"flag": "--spaces", "what": "the feature whose rows are the spaces", "example": "kit feature shelves --singular shelf --fields \"name:string\""},
+            "after": "Owner routes: /api/spaces/{__over_label__ id}/invites (POST answers 201 with code, shown once, address and message) and /api/spaces/{__over_label__ id}/members ({ count, _embedded: { members } }); a friend's agent, as a test: src/kit/sharing/REFERENCE.md",
+            "files": ["src/features/__over_name__/spaces.ts"],
+            "children": [
+              {"file": "src/app.ts", "at": "kit:module", "lines": ["// The __child_labels__ in it, read at the same address (`kit feature __child_name__ --under __over_name__`); one by its id stays the owner's", "SPACE_TOOLS.push(mcpTool({ name: 'list___over_snake_singular_____child_snake__', title: '__child_Labels__ in this __over_label__', description: 'The __child_labels__ in the __over_label__ this address shares, the newest first, a page at a time.', input: z.object({ limit: z.number().int().min(1).max(100).optional().describe('At most this many (default 50).'), cursor: z.string().optional().describe('Where the next page starts: the cursor the last page ended with.') }), call: (args, at) => ({ path: `/api/__over_name__/${encodeURIComponent(at?.params.space ?? '')}/__child_name__`, query: args }), summarize: (page: { _embedded: { __child_camel__: { __child_first__: unknown }[] } }) => page._embedded.__child_camel__.map((row) => String(row.__child_first__)).join('\\n') || 'None yet.' }))"]}
+            ],
+            "edits": [
+              {"file": "src/features/__over_name__/index.ts", "line": "register: async (app, { db }) => {", "to": ["  register: async (app, { db, parts }) => {"], "if": "routes.remove"},
+              {"file": "src/features/__over_name__/index.ts", "line": "const handle = __over_camel__Handlers(__over_camel__Repo(db))", "to": ["    const repo = __over_camel__Repo(db)", "    // A deleted __over_label__ ends its members", "    const handle = __over_camel__Handlers({ ...repo, remove: async (id) => { await repo.remove(id); if (parts.sharing) await parts.sharing.forget(id) } })"], "if": "routes.remove"},
+              {"file": "src/app.ts", "import": "@hono/zod-openapi", "names": ["z"]},
+              {"file": "src/app.ts", "import": "./features/__over_name__/spaces.js", "names": ["spacesOf"]},
+              {"file": "src/app.ts", "import": "./kit/mcp/index.js", "names": ["mcpTool"]},
+              {"file": "src/app.ts", "import": "./kit/sharing/index.js", "names": ["createSharing", "registerSharing", "SHARING_OPEN_PATHS", "SHARING_TAG", "sharingTools", "type Sharing"]},
+              {"file": "src/app.ts", "statement": "export type Parts =", "was": "export type Parts = Record<string, never>", "to": ["export type Parts = { sharing?: Sharing }"]},
+              {"file": "src/app.ts", "at": "kit:module", "lines": ["// A __over_label__'s own MCP, at the address its invites name", "const SPACE_TOOLS = [mcpTool({ name: 'view___over_snake_singular__', title: 'This __over_label__', description: 'The __over_label__ this address shares.', input: z.object({}), call: (_, at) => ({ path: `/api/__over_name__/${encodeURIComponent(at?.params.space ?? '')}` }), summarize: (row: { __over_first__: unknown }) => String(row.__over_first__) })]"]},
+              {"file": "src/app.ts", "at": "kit:setup", "lines": ["  // Sharing is on once its settings are, so createApp({ db, env: {} }) stays plain", "  const sharing = env.OAUTH_SIGNING_KEY && env.SHARING_SECRET && env.PUBLIC_ORIGIN ? await createSharing({ db, secret: env.SHARING_SECRET, spaces: spacesOf(db), spaceOfPath: (path) => /^\\/api\\/__over_name__\\/([^/]+)/.exec(path)?.[1] ?? null, owner, fixedKeys: [...parseApiKeys(env.API_KEYS).values()] }) : undefined"]},
+              {"file": "src/app.ts", "statement": "const oauth =", "object": "createOAuth(", "entries": [{"spread": "...(sharing && { publicOrigin: env.PUBLIC_ORIGIN, limits: { store: await dbGuardStore(db) }, ...sharing.oauth })"}]},
+              {"file": "src/app.ts", "statement": "tags:", "was": "tags: FEATURES.map((feature) => feature.tag),", "to": ["    tags: [...FEATURES.map((feature) => feature.tag), ...(sharing ? [SHARING_TAG] : [])],"]},
+              {"file": "src/app.ts", "statement": "auth:", "object": "auth:", "entries": [{"key": "open", "append": ["...(sharing ? SHARING_OPEN_PATHS : [])"]}, {"spread": "...(sharing && { relay: ['/mcp', '/a2a', sharing.relay] })"}]},
+              {"file": "src/app.ts", "statement": "guards:", "object": "guards:", "entries": [{"spread": "...(sharing && { skip: sharing.neverKept })"}]},
+              {"file": "src/app.ts", "statement": "const parts: Parts =", "object": "const parts: Parts =", "entries": [{"key": "sharing", "value": "sharing"}]},
+              {"file": "src/app.ts", "statement": "const factory =", "object": "mcpServerFactory(", "entries": [{"key": "tools", "append": ["...(sharing ? sharingTools({ noun: '__over_label__' }) : [])"]}]},
+              {"file": "src/app.ts", "at": "kit:mounts", "lines": ["  if (sharing && oauth) await registerSharing(app, sharing, { oauth })", "  if (sharing) mountMcp(app, { path: sharing.mcpPath, factory: mcpServerFactory({ info: { name: '__name__', version: VERSION }, instructions: 'One __over_label__, shared with you.', tools: SPACE_TOOLS, callApi: inProcess(app) }), allowedHostnames: [env.PUBLIC_HOST ?? 'localhost', 'localhost', '127.0.0.1'] })"]},
+              {"file": "src/worker.ts", "import": "./kit/sharing/index.js", "names": ["sharingOf"]},
+              {"file": "src/worker.ts", "at": "kit:handlers", "lines": ["  scheduled: (_event, env, ctx) => ctx.waitUntil(appOf(env).then(async (app) => { const sharing = sharingOf(app); if (sharing) await sharing.sweep() })),"]},
+              {"file": "src/server.ts", "import": "./kit/sharing/index.js", "names": ["sharingOf"]},
+              {"file": "src/server.ts", "at": "kit:schedule", "lines": ["setInterval(() => void sharingOf(app)?.sweep().catch((error) => console.error('sharing sweep failed', error)), 3_600_000)"]}
+            ]
+          }
+        }
+      }
     },
     {
       "name": "testing",
       "type": "registry:item",
       "title": "Testing",
-      "description": "Checks for an app's tests: lintOpenApi, guideRoutes, guideGaps, toolRoutes, toolsRun, cliGaps and cliSnapshot (the command line), and softAuthenticator (passkeys in CI)",
+      "description": "Checks for an app's tests: lintOpenApi, guideRoutes, guideGaps, toolRoutes, toolsRun, cliGaps and cliSnapshot (the command line), softAuthenticator (passkeys in CI) and approveSignIn (an OAuth approval as a browser makes it)",
       "registryDependencies": [
         "escalay/api-kit/guide"
       ],
@@ -647,7 +1078,10 @@
         }
       ],
       "meta": {
-        "entry": true
+        "entry": true,
+        "standard": [
+          13
+        ]
       }
     },
     {
@@ -669,7 +1103,11 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          16
+        ],
+        "layerOf": "vector-search"
       }
     },
     {
@@ -697,7 +1135,11 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          16
+        ],
+        "layerOf": "vector-search"
       }
     },
     {
@@ -727,7 +1169,11 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          16
+        ],
+        "layerOf": "vector-search"
       }
     },
     {
@@ -749,14 +1195,18 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          21
+        ],
+        "layerOf": "switches"
       }
     },
     {
       "name": "switches-react",
       "type": "registry:item",
       "title": "Feature hooks",
-      "description": "Browser, React: FeaturesProvider, useFeature, <Feature> (children while on, `off` while not), useFeatures, useSwitchFeature (preview and apply), useFeatureDisabled, featureHooks typed by the app's keys; headless",
+      "description": "Browser, React: FeaturesProvider, useFeature, `<Feature>` (children while on, `off` while not), useFeatures, useSwitchFeature (preview and apply), useFeatureDisabled, featureHooks typed by the app's keys; headless",
       "dependencies": [
         "react"
       ],
@@ -777,7 +1227,11 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          21
+        ],
+        "layerOf": "switches"
       }
     },
     {
@@ -807,7 +1261,104 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          21
+        ],
+        "layerOf": "switches"
+      }
+    },
+    {
+      "name": "sharing-client",
+      "type": "registry:item",
+      "title": "Sharing client",
+      "description": "Browser, no framework: a typed client for the owner's sharing routes at a space (createSharingClient: its sharing; invites made, listed a page at a time, read and revoked; members listed, read, invited again and removed); SharingError carries the problem, ShownOnceError a retry of an invite already shown",
+      "files": [
+        {
+          "path": "src/browser/sharing-client.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/sharing-client.ts"
+        },
+        {
+          "path": "src/browser/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "web": true,
+        "standard": [
+          23
+        ],
+        "layerOf": "sharing"
+      }
+    },
+    {
+      "name": "sharing-react",
+      "type": "registry:item",
+      "title": "Sharing hooks",
+      "description": "Browser, React: useSharing over sharing-client (headless): one space's sharing, invites and members a page at a time, and every change to them",
+      "dependencies": [
+        "react"
+      ],
+      "registryDependencies": [
+        "escalay/api-kit/sharing-client"
+      ],
+      "files": [
+        {
+          "path": "src/browser/sharing-react.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/sharing-react.ts"
+        },
+        {
+          "path": "src/browser/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "web": true,
+        "standard": [
+          23
+        ],
+        "layerOf": "sharing"
+      }
+    },
+    {
+      "name": "sharing-ui",
+      "type": "registry:item",
+      "title": "Share panel",
+      "description": "Browser, React + shadcn: SharePanel (one space's invite form with the owner page's choices, a new invite's code shown once, the invites out and the members), InvitesOut and Members over sharing-react",
+      "dependencies": [
+        "react"
+      ],
+      "registryDependencies": [
+        "button",
+        "input",
+        "switch",
+        "escalay/api-kit/sharing-react"
+      ],
+      "files": [
+        {
+          "path": "src/browser/sharing-block.tsx",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/sharing-block.tsx"
+        },
+        {
+          "path": "src/browser/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "web": true,
+        "standard": [
+          23
+        ],
+        "layerOf": "sharing"
       }
     },
     {
@@ -834,7 +1385,11 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          17
+        ],
+        "layerOf": "boards"
       }
     },
     {
@@ -862,7 +1417,11 @@
       ],
       "meta": {
         "entry": true,
-        "web": true
+        "web": true,
+        "standard": [
+          17
+        ],
+        "layerOf": "boards"
       }
     },
     {

@@ -1,6 +1,6 @@
 {
   "name": "@escalay/kit",
-  "version": "1.26.1",
+  "version": "1.40.1",
   "type": "module",
   "description": "Agent-ready HTTP APIs as parts an app copies in (shadcn-style): Hono + zod OpenAPI 3.1, HAL links, problem+json, cursors, ETags, API keys, discovery, a generated agent guide with skills, an MCP server over the same routes, vector search by words, picture and likeness, and its headless browser side.",
   "license": "MIT",
@@ -25,10 +25,11 @@
     "node": ">=22.16.0"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p test/workers/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p test/tsconfig.ui.json && tsc --noEmit -p test/workers/tsconfig.json",
     "test": "vitest run",
     "test:starter": "node scripts/starter-check.mjs",
     "release:check": "node scripts/release-check.mjs",
+    "parts": "node scripts/parts.mjs",
     "kit": "node cli.mjs"
   },
   "devDependencies": {
@@ -38,6 +39,7 @@
     "@hono/node-server": "^2.1.8",
     "@hono/zod-openapi": "^1.6.3",
     "@modelcontextprotocol/server": "^2.4.0",
+    "@resvg/resvg-js": "2.6.2",
     "@scalar/hono-api-reference": "^0.12.20",
     "@simplewebauthn/server": "14.1.0",
     "@tailwindcss/vite": "^4.3.5",

@@ -22,6 +22,15 @@ describe('the kit in workerd', () => {
       expect((await exports.default.fetch(`https://kit.test${path}`)).status, path).toBe(200)
   })
 
+  it('serves the brand from its committed bytes: favicon, icons and head tags', async () => {
+    const favicon = await exports.default.fetch('https://kit.test/favicon.ico')
+    expect([favicon.status, favicon.headers.get('content-type')]).toEqual([200, 'image/x-icon'])
+    expect([...new Uint8Array(await favicon.arrayBuffer()).subarray(0, 6)]).toEqual([0, 0, 1, 0, 3, 0])
+    const icon = await exports.default.fetch('https://kit.test/icon-192.png')
+    expect([...new Uint8Array(await icon.arrayBuffer()).subarray(0, 4)]).toEqual([137, 80, 78, 71])
+    expect(await (await exports.default.fetch('https://kit.test/docs')).text()).toContain('<meta property="og:image" content="https://kit.test/og.png">')
+  })
+
   it('replays an Idempotency-Key and limits calls, with the guards in D1', async () => {
     const post = (body: string, key?: string) => exports.default.fetch('https://kit.test/probe/notes', { method: 'POST', body, headers: key ? { 'idempotency-key': key } : {} })
     const first = await post('a', 'k1')
@@ -38,6 +47,11 @@ describe('the kit in workerd', () => {
     expect(refused.headers.get('ratelimit-policy')).toBe('"probe";q=3;w=60')
   })
 
+  it('reads the address from cf-connecting-ip as the app names it, and the socket as local', async () => {
+    const answer = await exports.default.fetch('https://kit.test/probe/address', { headers: { 'cf-connecting-ip': '2001:db8:1:2::7', 'x-forwarded-for': '203.0.113.9' } })
+    expect(await answer.json()).toEqual({ named: '2001:db8:1:2::/64', socket: 'local' })
+  })
+
   it('applies each migration step once, atomically, on D1', async () => {
     const db = await openDb(drizzle(env.DB) as unknown as Db)
     const steps = ['create table once (id integer primary key)', 'insert into once (id) values (1); insert into once (id) values (2)']
@@ -48,6 +62,67 @@ describe('the kit in workerd', () => {
     // A failing step leaves nothing behind: neither its statements nor its record
     await expect(migrate(db, 'broken', ['create table half (id integer); insert into missing values (1)'])).rejects.toThrow()
     expect((await env.DB.prepare("select count(*) as n from sqlite_master where name = 'half'").all<{ n: number }>()).results[0]?.n).toBe(0)
+  })
+
+  // D1 as one isolate sees it, counting the calls that go to the database: a batch, or one statement run alone
+  const countedD1 = () => {
+    const counter = { trips: 0 }
+    const real = new WeakMap<object, D1PreparedStatement>()
+    const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+      const proxy = new Proxy(statement, {
+        get: (target, key) => {
+          const value = Reflect.get(target, key) as unknown
+          if (typeof value !== 'function') return value
+          if (key === 'bind') return (...values: unknown[]) => wrap(value.apply(target, values))
+          return (...args: unknown[]) => {
+            if (['all', 'run', 'raw', 'first'].includes(String(key))) counter.trips++
+            return value.apply(target, args)
+          }
+        },
+      })
+      real.set(proxy, statement)
+      return proxy
+    }
+    const client = {
+      prepare: (query: string) => wrap(env.DB.prepare(query)),
+      batch: (statements: D1PreparedStatement[]) => {
+        counter.trips++
+        return env.DB.batch(statements.map((statement) => real.get(statement) ?? statement))
+      },
+    }
+    return { db: drizzle(client as unknown as D1Database) as unknown as Db, counter }
+  }
+  const FEATURES = Array.from({ length: 24 }, (_, index) => [`d1_feature_${index}`, [`create table d1_t${index} (id text primary key)`, `alter table d1_t${index} add column note text`]] as const)
+
+  it('checks every feature in one round trip when nothing is behind, on D1', async () => {
+    for (const [feature, steps] of FEATURES) await migrate(countedD1().db, feature, steps)
+    const next = countedD1()
+    for (const [feature, steps] of FEATURES) await migrate(next.db, feature, steps)
+    expect(next.counter.trips).toBe(1)
+    // a step behind costs its own batch, nothing more
+    await migrate(next.db, 'd1_feature_0', [...FEATURES[0]![1], 'create index d1_t0_note on d1_t0(note)'])
+    expect(next.counter.trips).toBe(2)
+  })
+
+  it('applies a step once when callers or isolates migrate together, on D1', async () => {
+    const one = countedD1().db
+    const other = countedD1().db
+    const steps = ['create table d1_together (id text primary key)', "insert into d1_together (id) values ('a')"]
+    await migrate(one, 'd1_first', ['create table d1_first_rows (id text)'])
+    await Promise.all([migrate(other, 'd1_together', steps), migrate(other, 'd1_together', steps)])
+    // `one` read the records before `other` applied them: its batch fails, it reads again and goes on
+    await migrate(one, 'd1_together', steps)
+    expect((await env.DB.prepare('select id from d1_together').all<{ id: string }>()).results).toEqual([{ id: 'a' }])
+    expect((await env.DB.prepare("select step from kit_migrations where feature = 'd1_together' order by step").all<{ step: number }>()).results).toEqual([{ step: 1 }, { step: 2 }])
+  })
+
+  it('deletes a parent’s rows with it, as `kit feature --under` writes the column, on D1', async () => {
+    const db = await openDb(drizzle(env.DB) as unknown as Db)
+    await migrate(db, 'shelves', ['create table if not exists shelves (id text primary key, "name" text not null)'])
+    await migrate(db, 'recipes', ['create table if not exists recipes (id text primary key, "shelf_id" text not null references shelves(id) on delete cascade, "name" text not null)'])
+    await env.DB.batch([env.DB.prepare("insert into shelves values ('soups', 'Soups'), ('cakes', 'Cakes')"), env.DB.prepare("insert into recipes values ('r1', 'soups', 'Leek'), ('r2', 'cakes', 'Lemon')")])
+    await env.DB.prepare("delete from shelves where id = 'soups'").run()
+    expect((await env.DB.prepare('select id from recipes').all<{ id: string }>()).results).toEqual([{ id: 'r2' }])
   })
 })
 
@@ -112,5 +187,17 @@ describe('testDb in workerd', () => {
     await migrate(db, 'testdb', ['create table testdb_rows (id text primary key)', "insert into testdb_rows (id) values ('a')"])
     const { results } = await env.DB.prepare('select id from testdb_rows').all<{ id: string }>()
     expect(results).toEqual([{ id: 'a' }])
+  })
+})
+
+describe('streams in workerd', () => {
+  it('reads a log by offset, follows it as events and serves a range, with the same offsets', async () => {
+    const slice = await (await exports.default.fetch('https://kit.test/probe/log/json?offset=5')).json()
+    expect(slice).toMatchObject({ text: '1 ok\nstep ', offset: 5, nextOffset: 15, size: 20, skipped: 0, eof: false })
+    const events = await (await exports.default.fetch('https://kit.test/probe/log/events?offset=15')).text()
+    expect(events).toContain('event: output\ndata: {"text":"2 ok\\n","offset":15,"skipped":0}\nid: 20\n')
+    expect(events).toContain('event: end\ndata: {"status":"done"}\nid: 20\n')
+    const range = await exports.default.fetch('https://kit.test/probe/log/text', { headers: { range: 'bytes=15-' } })
+    expect([range.status, range.headers.get('content-range'), await range.text()]).toEqual([206, 'bytes 15-19/20', '2 ok\n'])
   })
 })

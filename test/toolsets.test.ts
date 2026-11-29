@@ -22,7 +22,7 @@ const TOOLS = [
   ...inToolset('notes', [tool('who_am_i', '/api/v1/me', { toolset: ['core', 'notes'] })]),
 ]
 
-const sampleApi = async (tools: McpTool[] = TOOLS) => {
+const sampleApi = async (tools: McpTool[] = TOOLS, mcpPath = '/mcp') => {
   const dir = await mkdtemp(join(tmpdir(), 'toolsets-'))
   await mkdir(join(dir, 'agents'))
   await writeFile(join(dir, 'agents/mcp.md'), '# MCP\n\n{{mcp.toolsets}}\n')
@@ -30,7 +30,7 @@ const sampleApi = async (tools: McpTool[] = TOOLS) => {
   for (const path of ['/api/v1/apps/a1', '/api/v1/apps', '/api/v1/notes', '/api/v1/me']) app.get(path, (c) => c.json({ path }))
   serveGuide(app, { dir, vars: () => ({}), full: ['agents/*'] })
   const factory = mcpServerFactory({ info: { name: 'sample', version: '1.0.0', title: 'Sample' }, instructions: 'Find apps.', tools, callApi: inProcess(app) })
-  mountMcp(app, { factory, allowedHostnames: ['localhost'] })
+  mountMcp(app, { path: mcpPath, factory, allowedHostnames: ['localhost'] })
   const rpc = async (path: string, method: string, params: Record<string, unknown> = {}) =>
     (
       await app.request(path, {
@@ -139,6 +139,14 @@ describe('toolsets', () => {
     expect((await rpc('/mcp', 'tools/call', { name: 'add_note', arguments: {} })).result.isError).toBeUndefined()
     // A name no set has is the SDK's own answer
     expect((await rpc('/mcp?tools=core', 'tools/call', { name: 'nothing', arguments: {} })).error).toMatchObject({ code: -32602, message: expect.stringContaining('Tool nothing not found') })
+  })
+
+  it('selects toolsets on an MCP mounted per space, naming that space’s endpoint', async () => {
+    const { rpc, listed } = await sampleApi(TOOLS, '/s/:space/mcp')
+    expect((await listed('/s/soups/mcp?tools=notes')).map((one) => one.name)).toEqual(['add_note', 'who_am_i'])
+    expect((await listed('/s/soups/mcp')).map((one) => one.name)).toEqual(TOOLS.map((one) => one.name))
+    const refused = (await rpc('/s/soups/mcp?tools=notes', 'tools/call', { name: 'get_app', arguments: {} })).result
+    expect(refused.content[0].text).toContain('Reconnect to /s/soups/mcp?tools=notes,core, or to /s/soups/mcp for every tool.')
   })
 
   it('lists the sets in the Server Card and the guide', async () => {

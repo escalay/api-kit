@@ -4,7 +4,7 @@
  * that says what to do next. Validation errors list each bad field in `errors`.
  *
  * @example
- * throw new ProblemError(404, 'not_found', { detail: 'No item 42. Search with GET /api/v1/search/recipes.' })
+ * throw new ProblemError('not_found', { detail: 'No item 42. Search with GET /api/v1/search/recipes.' })
  * createRoute({ …, responses: { 200: …, ...problemResponses(400, 404) } })
  */
 import { z } from '@hono/zod-openapi'
@@ -24,6 +24,7 @@ export const PROBLEMS = {
   not_found: { status: 404, title: 'Not found', description: 'Nothing at this path or with this id in the current snapshot. Find ids through search or a list, then follow `_links`.' },
   method_not_allowed: { status: 405, title: 'Method not allowed', description: 'This path exists but not with this method.' },
   conflict: { status: 409, title: 'Conflict', description: 'The change clashes with the current state (a name already taken, a stale If-Match).' },
+  shown_once: { status: 409, title: 'Shown once', description: 'A retry with the Idempotency-Key of a request that was done and answered a secret once (a new key, an enrolment, a session). The secret is never kept, so it is not shown again: `detail` says what was made and what to do if the first answer was lost. Send a new key only to make another.' },
   gone: { status: 410, title: 'Gone', description: 'This existed in an earlier snapshot and was removed.' },
   payload_too_large: { status: 413, title: 'Payload too large', description: 'The body is over the limit given in `detail`.' },
   unsupported_media_type: { status: 415, title: 'Unsupported media type', description: 'Send the content type the operation lists.' },
@@ -111,6 +112,11 @@ export const errorHandler = (error: Error, c: Context) => {
   if (error instanceof HTTPException) {
     // A bare 503 says the service can't answer now, not that something behind it failed: `upstream` is only ever named
     const code = (error.status === 503 ? 'unavailable' : (Object.entries(PROBLEMS).find(([, problem]) => problem.status === error.status)?.[0] ?? 'internal')) as ProblemCode
+    // Hono's own 415 says only "Unsupported Media Type": say what came, and where the operation's body is described
+    if (error.status === 415) {
+      const given = c.req.header('content-type')?.split(';')[0]?.trim()
+      return problemResponse(c, code, { detail: `${c.req.method} ${c.req.path} doesn't take ${given ? `a ${given} body` : 'a body without a Content-Type'}. Most operations take Content-Type: application/json with a JSON object; GET /openapi.json (or /docs) shows this one's body and content types.` })
+    }
     return problemResponse(c, code, { detail: error.message })
   }
   console.error(`${c.req.method} ${c.req.path}`, error)

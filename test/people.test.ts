@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { sql } from 'drizzle-orm'
 import {
   createAgentApi,
   hashApiKey,
   KEYS_TAG,
   memoryGuardStore,
+  migrate,
   parseApiKeys,
   passkeyBaseName,
+  peopleRepo,
+  PEOPLE_MIGRATIONS,
   PEOPLE_OPEN_PATHS,
   PEOPLE_TAG,
   registerKeys,
@@ -18,7 +22,10 @@ import {
   storedKeysOf,
   teamTools,
   testDb,
+  type AddressTrust,
+  type PeopleOptions,
   type SetupStep,
+  type StoredAnswer,
 } from '../src/index.js'
 import { lintOpenApi, softAuthenticator, toolRoutes, toolsRun } from '../src/testing/index.js'
 
@@ -27,12 +34,15 @@ const CODE = 'K7Q2-9XMD'
 const ORIGIN = 'http://app.test'
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
 
-const setup = async (options: { code?: string | undefined; steps?: SetupStep[] } = {}) => {
+const setup = async (options: { code?: string | undefined; steps?: SetupStep[]; address?: AddressTrust; limits?: PeopleOptions['limits'] } = {}) => {
   const code = 'code' in options ? options.code : CODE
   const steps = options.steps ?? []
   const db = await testDb()
   const keys = parseApiKeys(`owner-key:${hashApiKey(KEY)}`)
   const fixedKeys = [...keys.values()]
+  // Every answer the idempotency guard keeps, as it handed it to the store
+  const kept: StoredAnswer[] = []
+  const guards = memoryGuardStore()
   const app = createAgentApi({
     title: 'Sample',
     version: '1.0.0',
@@ -46,11 +56,13 @@ const setup = async (options: { code?: string | undefined; steps?: SetupStep[] }
       session: sessionOf(db),
       access: { team: 'example', audience: 'aud', verify: async (token) => (token.startsWith('ok:') ? token.slice(3) : null), roleOf: roleOf(db) },
     },
+    address: options.address,
+    guards: { store: { ...guards, save: (id, answer, expiresAt) => (kept.push(answer), guards.save(id, answer, expiresAt)) } },
   })
   const teamChanges: unknown[] = []
   const passkeyChanges: unknown[] = []
   const recoveries: unknown[] = []
-  await registerPeople(app, { db, rpName: 'Sample', fixedKeys, onTeamChange: (change) => void teamChanges.push(change), onPasskeyChange: (change) => void passkeyChanges.push(change) })
+  await registerPeople(app, { db, rpName: 'Sample', fixedKeys, onTeamChange: (change) => void teamChanges.push(change), onPasskeyChange: (change) => void passkeyChanges.push(change), limits: options.limits })
   await registerSetup(app, { db, code, steps, guards: memoryGuardStore(), fixedKeys, onRecovery: (recovery) => void recoveries.push(recovery) })
   await registerKeys(app, { db, fixedKeys })
   app.get('/api/v1/me', (c) => c.json(c.get('caller' as never)))
@@ -82,8 +94,10 @@ const setup = async (options: { code?: string | undefined; steps?: SetupStep[] }
     const session = await owner.json('POST', '/api/session/passkeys/register/verify', { challengeId, enrolment, response: await authenticator.register(options, ORIGIN), name: 'Laptop' })
     return { owner, authenticator, session }
   }
-  return { app, db, browser, asKey, claimAsOwner, teamChanges, passkeyChanges, recoveries }
+  return { app, db, browser, asKey, claimAsOwner, teamChanges, passkeyChanges, recoveries, kept }
 }
+
+afterEach(() => vi.useRealTimers())
 
 describe('claiming a deployment', () => {
   it('refuses every claim when no setup code is set', async () => {
@@ -116,6 +130,24 @@ describe('claiming a deployment', () => {
     const guesser = browser('198.51.100.7')
     for (let attempt = 0; attempt < 5; attempt++) expect((await guesser.call('POST', '/api/setup/claim', { code: `GUESS-${attempt}`, email: 'g@example.com' })).status).toBe(403)
     expect((await guesser.call('POST', '/api/setup/claim', { code: CODE, email: 'g@example.com' })).status).toBe(429)
+  })
+
+  it('counts only wrong codes against the day\'s 20, so guesses from many addresses never lock out the right code', async () => {
+    const { browser } = await setup()
+    const claim = (address: string, code: string) => browser(address).call('POST', '/api/setup/claim', { code, email: 'owner@example.com' })
+    for (let guess = 0; guess < 20; guess++) expect((await claim(`198.51.100.${guess}`, `GUESS-${guess}`)).status).toBe(403)
+    expect((await claim('198.51.100.20', 'GUESS-20')).status).toBe(429)
+    expect((await claim('203.0.113.9', CODE)).status).toBe(200)
+  })
+
+  it('the setup claim counts by the trusted address', async () => {
+    const { browser } = await setup({ address: { header: 'x-forwarded-for' } })
+    // A new cf-connecting-ip or a value put in front of x-forwarded-for each time: still one address
+    for (let attempt = 0; attempt < 5; attempt++)
+      expect((await browser(`192.0.2.${attempt}`).call('POST', '/api/setup/claim', { code: `GUESS-${attempt}`, email: 'g@example.com' }, { 'x-forwarded-for': `forged-${attempt}, 198.51.100.7` })).status).toBe(403)
+    expect((await browser('192.0.2.9').call('POST', '/api/setup/claim', { code: CODE, email: 'g@example.com' }, { 'x-forwarded-for': 'forged-9, 198.51.100.7' })).status).toBe(429)
+    // Another address the proxy wrote has its own count
+    expect((await browser('192.0.2.9').call('POST', '/api/setup/claim', { code: 'GUESS-X', email: 'g@example.com' }, { 'x-forwarded-for': '198.51.100.8' })).status).toBe(403)
   })
 
   it('lets the owner back in after the setup code is changed, once, and tells the app when it starts and completes', async () => {
@@ -202,6 +234,23 @@ describe('recovering with a session still open, and hooks that fail', () => {
     expect(claimed).toMatchObject({ mode: 'recover', enrolment: expect.any(String) })
     expect(made).toMatchObject({ status: 200, body: { signedIn: true, passkeys: 2 } })
   })
+
+  it('changes the team when the app\'s hook throws, and logs the throw', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const db = await testDb()
+      const keys = parseApiKeys(`owner-key:${hashApiKey(KEY)}`)
+      const app = createAgentApi({ title: 'Sample', version: '1.0.0', description: 'A sample.', tags: [PEOPLE_TAG], auth: { realm: 'sample', keys, open: [...PEOPLE_OPEN_PATHS] } })
+      await registerPeople(app, { db, rpName: 'Sample', fixedKeys: [...keys.values()], onTeamChange: () => { throw new Error('the log is down') } })
+      const asKey = (path: string, method: string, body?: unknown) => app.request(`${ORIGIN}${path}`, { method, headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+      expect((await asKey('/api/team', 'POST', { email: 'ana@example.com' })).status).toBe(201)
+      const [ana] = (await (await asKey('/api/team', 'GET')).json()).people
+      expect((await asKey(`/api/team/people/${ana.id}`, 'PATCH', { role: 'owner' })).status).toBe(200)
+      expect(logged.mock.calls.map(([line]) => line)).toEqual(['onTeamChange failed: the log is down', 'onTeamChange failed: the log is down'])
+    } finally {
+      logged.mockRestore()
+    }
+  })
 })
 
 describe('passkeys and the session', () => {
@@ -276,6 +325,58 @@ describe('passkeys and the session', () => {
     expect((await browser().call('POST', '/api/session/passkeys/register/options', { enrolment })).status).toBe(401)
   })
 
+  it('takes a challenge once when two verifies of it arrive together', async () => {
+    const { browser, claimAsOwner, db } = await setup()
+    const { authenticator } = await claimAsOwner()
+    const again = browser()
+    const { challengeId, options } = await again.json('POST', '/api/session/passkeys/login/options')
+    const response = await authenticator.login(options, ORIGIN)
+    const answers = await Promise.all([again.call('POST', '/api/session/passkeys/login/verify', { challengeId, response }), browser().call('POST', '/api/session/passkeys/login/verify', { challengeId, response })])
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 400])
+
+    const repo = peopleRepo(db)
+    await repo.addChallenge({ id: 'wch_twice', kind: 'enrol', challenge: 'c', personId: 'prs_1', expiresAt: new Date(Date.now() + 60_000).toISOString() })
+    const taken = await Promise.all([repo.takeChallenge('wch_twice', 'enrol'), repo.takeChallenge('wch_twice', 'enrol')])
+    expect(taken.filter(Boolean)).toHaveLength(1)
+    // An expired one is taken out, never handed back
+    await repo.addChallenge({ id: 'wch_old', kind: 'login', challenge: 'c', personId: null, expiresAt: new Date(Date.now() - 1000).toISOString() })
+    expect(await repo.takeChallenge('wch_old', 'login')).toBeUndefined()
+    expect(await repo.peekChallenge('wch_old', 'login')).toBeUndefined()
+  })
+
+  it('sweeps expired challenges and sessions from its writes, at most once a minute', async () => {
+    let at = Date.parse('2026-11-10T09:00:00Z')
+    vi.useFakeTimers({ toFake: ['Date'], now: at })
+    const db = await testDb()
+    await migrate(db, 'people', PEOPLE_MIGRATIONS)
+    const repo = peopleRepo(db)
+    const rows = async () => Number((await db.all<[number]>(sql`select (select count(*) from webauthn_challenges) + (select count(*) from sessions)`))[0]![0])
+    const inSeconds = (seconds: number) => new Date(at + seconds * 1000).toISOString()
+    await repo.addChallenge({ id: 'wch_soon', kind: 'login', challenge: 'c', personId: null, expiresAt: inSeconds(10) })
+    await repo.addSession('session-soon', 'prs_1', inSeconds(10), null)
+    vi.setSystemTime((at += 30_000))
+    // Both lapsed, but the last sweep was under a minute ago
+    await repo.addChallenge({ id: 'wch_later', kind: 'login', challenge: 'c', personId: null, expiresAt: inSeconds(300) })
+    expect(await rows()).toBe(3)
+    vi.setSystemTime((at += 31_000))
+    await repo.addSession('session-later', 'prs_1', inSeconds(3600), null)
+    expect(await rows()).toBe(2)
+    expect(await db.all(sql`select name from sqlite_master where type = 'index' and name = 'sessions_by_person'`)).toHaveLength(1)
+  })
+
+  it('limits the anonymous options routes per address when given limits, and not without', async () => {
+    const limited = await setup({ limits: { store: memoryGuardStore() } })
+    const caller = limited.browser('198.51.100.7')
+    for (let call = 0; call < 30; call++) expect((await caller.call('POST', '/api/session/passkeys/login/options')).status).toBe(200)
+    const refused = await caller.call('POST', '/api/session/passkeys/register/options', {})
+    expect(refused.status).toBe(429)
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect((await limited.browser('198.51.100.8').call('POST', '/api/session/passkeys/login/options')).status).toBe(200)
+
+    const open = (await setup()).browser('198.51.100.7')
+    for (let call = 0; call < 31; call++) expect((await open.call('POST', '/api/session/passkeys/login/options')).status).toBe(200)
+  })
+
   it('refuses a passkey nobody registered, and an enrolment used twice', async () => {
     const { browser, claimAsOwner } = await setup()
     await claimAsOwner()
@@ -284,6 +385,48 @@ describe('passkeys and the session', () => {
     const answer = await stranger.call('POST', '/api/session/passkeys/login/verify', { challengeId, response: await (await softAuthenticator()).login(options, ORIGIN) })
     expect(answer.status).toBe(401)
     expect((await stranger.call('POST', '/api/session/passkeys/register/options', { enrolment: 'not-an-enrolment' })).status).toBe(401)
+  })
+})
+
+describe('Idempotency-Key on the routes that answer a secret once', () => {
+  it('never keeps an enrolment or a session to replay: the same key answers 409 shown_once', async () => {
+    const { browser, kept } = await setup()
+    const owner = browser()
+    const authenticator = await softAuthenticator()
+    const once = (key: string) => ({ 'idempotency-key': key })
+    const sessionTokenOf = (answer: Response) => answer.headers.get('set-cookie')?.split(';')[0]?.split('=')[1]
+
+    const claimed = await owner.call('POST', '/api/setup/claim', { code: CODE, email: 'owner@example.com' }, once('claim'))
+    const { enrolment } = await claimed.json()
+    const claimAgain = await owner.call('POST', '/api/setup/claim', { code: CODE, email: 'owner@example.com' }, once('claim'))
+    expect(claimAgain.status).toBe(409)
+    const claimProblem = await claimAgain.text()
+    expect(claimProblem).not.toContain(enrolment)
+    expect(JSON.parse(claimProblem)).toMatchObject({ code: 'shown_once', detail: expect.stringMatching(/SETUP_CODE/) })
+
+    const registering = await owner.json('POST', '/api/session/passkeys/register/options', { enrolment })
+    const registerBody = { challengeId: registering.challengeId, enrolment, response: await authenticator.register(registering.options, ORIGIN), name: 'Laptop' }
+    const registered = await owner.call('POST', '/api/session/passkeys/register/verify', registerBody, once('register'))
+    expect(registered.status).toBe(200)
+    const firstSession = sessionTokenOf(registered)
+    expect(firstSession).toBeTruthy()
+    const registerAgain = await owner.call('POST', '/api/session/passkeys/register/verify', registerBody, once('register'))
+    expect([registerAgain.status, registerAgain.headers.get('set-cookie')]).toEqual([409, null])
+    expect((await registerAgain.json()).code).toBe('shown_once')
+
+    const visitor = browser()
+    const login = await visitor.json('POST', '/api/session/passkeys/login/options')
+    const loginBody = { challengeId: login.challengeId, response: await authenticator.login(login.options, ORIGIN) }
+    const signedIn = await visitor.call('POST', '/api/session/passkeys/login/verify', loginBody, once('login'))
+    const secondSession = sessionTokenOf(signedIn)
+    expect(secondSession).toBeTruthy()
+    const loginAgain = await visitor.call('POST', '/api/session/passkeys/login/verify', loginBody, once('login'))
+    expect([loginAgain.status, loginAgain.headers.get('set-cookie')]).toEqual([409, null])
+    expect((await loginAgain.json()).code).toBe('shown_once')
+
+    // The guard kept that each was made, never the enrolment or a session
+    expect(kept).toEqual([0, 1, 2].map(() => ({ version: 2, bodyHash: expect.any(String), shownOnce: expect.any(String) })))
+    for (const secret of [enrolment, firstSession!, secondSession!]) expect(JSON.stringify(kept)).not.toContain(secret)
   })
 })
 

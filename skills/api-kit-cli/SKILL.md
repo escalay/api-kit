@@ -1,6 +1,6 @@
 ---
 name: api-kit-cli
-description: Use when giving an API built on the Escalay api-kit its command line, naming its MCP tools as commands, writing a job (one command for a playbook step), or fixing what cliGaps reports. Covers kit sdk / kit cli, names, examples, jobs, the snapshot and sign-in.
+description: Use when giving an API built on the Escalay api-kit its command line, naming its MCP tools as commands, writing a job (one command for a playbook step), or fixing what cliGaps reports. Covers kit sdk / kit cli, names, examples, jobs, the snapshot and sign-in; and every command of the kit's own CLI (npx @escalay/kit - init and its presets, add, update, upgrading, doctor, feature, guide, repo, button, brand, license), what each does and when to run it.
 ---
 
 # The app's command line
@@ -107,6 +107,36 @@ export APP_URL=http://localhost:8787 APP_API_KEY=…   # the bin's prefix: POSTB
 pnpm exec tsx sdk/cli/bin.ts                          # jobs, then nouns
 pnpm exec tsx sdk/cli/bin.ts help agents
 ```
+
+## The kit's own commands
+
+`npx @escalay/kit <command>` (`npx @escalay/kit help` prints the flags). `--dir` is the kit's folder, `src/kit` by
+default; `--app` is the app's folder, `.` by default.
+
+| Command | What it does |
+|---|---|
+| `kit init <dir>` | a new app (`npm create escalay@latest <dir>` runs it): `--preset`, `--runtime both\|cloudflare\|node`, `--title`, `--bare` (no `notes`), `--no-git`; then `pnpm install`, `format` and `migrations` (`--no-install` leaves them out) |
+| `kit add <part…>` | copies parts and the parts they need; `--install`, `--web-dir` for browser parts; `--wire` also wires `people`, `setup`, `boards` (`--items <feature>`) and `sharing` (`--spaces <feature>`) into an app made by `init` and installs their dependencies (`--no-install` leaves that to Next; twice changes nothing; an older app is told the edits) |
+| `kit list` | every part, what it needs, which are installed |
+| `kit diff [--patch]` | per file: unchanged, you edited, the kit changed, both; `--patch` shows only the changed ones, from the app's (`app/`, -) to the kit's (`kit/`, +) |
+| `kit update [part…]` | takes the kit's changes, keeps your edits (`--force` takes the kit's in the parts named, `kit` for the generated `index.ts`, and names each edit it overwrites; naming no part it refuses while an edit would go, and `--force --all` takes every part's) |
+| `kit upgrading` | what changed for the parts in `kit.json` since its version (or `--from`) and what to do: their notes from the kit's `docs/upgrading.md`; `doctor` and `update` print it when the app is behind |
+| `kit doctor` | missing, edited and behind files, `cliGaps`, notes (exits 1 with a fix per line; the count names where they are, and a first line says when the copy is another kit version's); `--keep <file…>` records edits the team keeps, so they no longer fail it |
+| `kit adopt` | writes `kit.json` for parts the shadcn CLI copied |
+| `kit feature <plural-name>` | a feature folder with a paged list; `--fields "name:string minutes:int status:enum(open|done)"` gives its own fields, `--singular shelf` names one, `--no-remove` leaves out delete, `--under shelves` nests its list and making under a shelf, `--switch` lists it in the catalog so the owner can switch it off; `--remove <name>` takes one out (folder, lines, catalog entry) |
+| `kit guide` | `guide/` as `src/guide.gen.ts`, for Workers (an app made by `init` runs `pnpm guide`, which writes the same) |
+| `kit sdk`, `kit cli` | the client and the command line (above) |
+| `kit repo check\|apply` | the GitHub repository's settings and rules for `main` (§20), through `gh` |
+| `kit mcp size [--set <toolset>]` | each MCP toolset's tools and the bytes a model reads of them, measured by the app's own kit; a note when `core` passes its budget |
+| `kit button` | the Deploy to Cloudflare button: `--check` what would stop a stranger's deploy, `--write` into the README, `--smoke` a real deploy |
+| `kit brand` | `brand/` rendered into `src/brand.gen.ts` (needs `@resvg/resvg-js`); `--check` when it is stale |
+| `kit key [name]` | a key to try the app with and its `API_KEYS=` line (`API_KEYS=… pnpm dev`, or `.dev.vars`); kept nowhere, so keep both from one run |
+| `kit env [--write]` | a local value for every setting in `.env.example` (Node) and `.dev.vars.example` (Workers), and a key; `--write` makes `.env` and `.dev.vars`, never over one, adding each to `.gitignore` first when git would commit it |
+| `kit license keys\|mint\|verify` | a product's signing pair and the license keys `licenseOf` accepts for paid features |
+
+Presets (`kit init --preset`): `--preset api` (the default: an API on Node and Workers, or `--runtime`),
+`--preset app` (that API with a browser app in `web/`; Cloudflare only, so `--runtime node` is refused), and
+`--preset selfhosted`, which is not available yet (it arrives with escalay/selfhost-kit; `init` refuses it).
 
 ## Done when
 

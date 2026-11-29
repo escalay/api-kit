@@ -42,6 +42,60 @@ export const snapshotEtag = (versionOf: () => string | undefined, { skip = () =>
     if (c.res.status === 200 && !c.res.headers.has('etag')) c.res.headers.set('etag', tag)
   }
 
+/**
+ * A map that keeps the `max` entries used last: a new one past it lets go of the one unused longest. A cache keyed by
+ * something a caller chooses (an origin without `publicOrigin`) stays this small.
+ */
+export const recentlyUsed = <Key, Value>(max = Number.POSITIVE_INFINITY) => {
+  const entries = new Map<Key, Value>()
+  return {
+    get: (key: Key) => {
+      if (!entries.has(key)) return undefined
+      const value = entries.get(key)!
+      entries.delete(key)
+      entries.set(key, value)
+      return value
+    },
+    set: (key: Key, value: Value) => {
+      entries.delete(key)
+      entries.set(key, value)
+      if (entries.size > max) entries.delete(entries.keys().next().value!)
+    },
+    delete: (key: Key) => void entries.delete(key),
+  }
+}
+
+/**
+ * keptForIsolate keeps one promise per key for the isolate's life (module scope is per deploy, so never across one)
+ * and forgets it as soon as awaiting it fails for any caller: a `make` that threw, or a promise Workers dropped because
+ * the request that made it ended before it settled, which then never settles and fails every later request awaiting
+ * it. The next caller makes it again. `max` bounds the keys kept, the ones used last.
+ *
+ * @example
+ * const built = keptForIsolate<'app', App>()
+ * const appOf = (env: Env) => built('app', () => createApp(env))
+ */
+export const keptForIsolate = <Key, Value>({ max }: { max?: number } = {}) => {
+  const kept = recentlyUsed<Key, Promise<Value>>(max)
+  return (key: Key, make: () => Promise<Value>): Promise<Value> => {
+    let found = kept.get(key)
+    if (!found) {
+      // The promise `make` returns, as it is: wrapped in another, a dropped one would never fail for its waiters
+      try {
+        found = make()
+      } catch (error) {
+        return Promise.reject(error)
+      }
+      kept.set(key, found)
+    }
+    const mine = found
+    return mine.catch((error: unknown) => {
+      if (kept.get(key) === mine) kept.delete(key)
+      throw error
+    })
+  }
+}
+
 /** The first matching path prefix sets `Cache-Control` on success; any error is `no-store`. */
 export const cacheControl = (byPrefix: Record<string, string>): MiddlewareHandler => async (c, next) => {
   await next()

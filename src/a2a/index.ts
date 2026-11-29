@@ -16,9 +16,10 @@
 import { randomUUID } from 'node:crypto'
 import type { AuthInfo } from '@modelcontextprotocol/server'
 import type { Context, Hono } from 'hono'
-import { sendPublic, WELL_KNOWN } from '../core/discovery.js'
+import { mountedOf, publicOriginOf, sendPublic, WELL_KNOWN, type AgentBrand } from '../core/discovery.js'
+import { neverKeep, SHOWN_ONCE_HEADER } from '../core/guards.js'
 import { originOf } from '../core/hal.js'
-import { callWaiting, FORWARDED, problemText, type CallApi, type McpTool } from '../mcp/index.js'
+import { callWaiting, FORWARDED, pollRun, problemText, type CallApi, type McpTool } from '../mcp/index.js'
 import { memoryStore, type KeyValueStore } from '../core/kv.js'
 
 export const A2A_VERSION = '1.0'
@@ -46,13 +47,23 @@ export type A2AConfig = {
   oauth?: boolean
   /** How long `SendMessage` waits for a slow route before answering with a working task. */
   waitMs?: number
+  /** The card's `iconUrl`; `mountA2A` takes the app's (`createAgentApi({ brand })`) when this is left out. */
+  brand?: AgentBrand
 }
 
 type Part = { text?: string; data?: unknown; url?: string; raw?: string; mediaType?: string; filename?: string; metadata?: Record<string, unknown> }
 type Message = { messageId: string; role: string; parts: Part[]; contextId?: string; taskId?: string; metadata?: Record<string, unknown> }
 type TaskState = 'TASK_STATE_WORKING' | 'TASK_STATE_COMPLETED' | 'TASK_STATE_FAILED' | 'TASK_STATE_CANCELED' | 'TASK_STATE_AUTH_REQUIRED'
 type Task = { id: string; contextId: string; status: { state: TaskState; message?: Message; timestamp: string }; artifacts?: unknown[]; history?: Message[]; metadata: Record<string, unknown> }
-type Stored = { owner: string; task: Task; skill: string; args: Record<string, unknown>; created: number }
+type Stored = {
+  owner: string
+  task: Task
+  skill: string
+  args: Record<string, unknown>
+  created: number
+  /** The run a slow call answered with (its `Location`), polled until it ends; absent on tasks stored by 1.29.0. */
+  location?: string
+}
 
 const TERMINAL = new Set<TaskState>(['TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED'])
 const DAY = 86_400_000
@@ -86,14 +97,21 @@ const rpcError = (id: unknown, [code, message, reason]: readonly [number, string
 
 const agentMessage = (text: string, task: Pick<Task, 'id' | 'contextId'>): Message => ({ messageId: randomUUID(), role: 'ROLE_AGENT', parts: [{ text }], taskId: task.id, contextId: task.contextId })
 
+/** A finished task as it is kept when its answer showed a secret once: no artifacts, and a message saying why. */
+const withoutArtifacts = (stored: Stored): Stored => {
+  const message = agentMessage('Done. Its answer held a secret, shown once in the reply that finished this task (SendMessage, or the first GetTask of a slow one) and never kept, so it is not shown again.', stored.task)
+  return { ...stored, task: { ...stored.task, artifacts: undefined, status: { ...stored.task.status, message }, history: [...(stored.task.history ?? []), message] } }
+}
+
 /** The Agent Card (spec §4.4.1) for this origin. */
-export const agentCard = (origin: string, { path = '/a2a', info, skills, oauth }: A2AConfig) => ({
+export const agentCard = (origin: string, { path = '/a2a', info, skills, oauth, brand }: A2AConfig) => ({
   name: info.name,
   description: info.description,
   supportedInterfaces: [{ url: origin + path, protocolBinding: 'JSONRPC', protocolVersion: A2A_VERSION }],
   provider: { organization: info.organization ?? info.name, url: origin },
   version: info.version,
   documentationUrl: origin + WELL_KNOWN.guide,
+  ...(brand ? { iconUrl: origin + brand.logo } : {}),
   capabilities: { streaming: false, pushNotifications: false, extendedAgentCard: false },
   securitySchemes: {
     ...(oauth
@@ -122,10 +140,12 @@ export const mountA2A = (app: Hono<any, any, any>, config: A2AConfig) => {
   if (!config.store && globalThis.navigator?.userAgent === 'Cloudflare-Workers') console.warn('mountA2A: tasks are kept in memory; on Workers pass a store in the database (dbOAuthStore(db) fits)')
   const byId = new Map(skills.map((skill) => [skill.tool.name, skill]))
 
-  app.get(WELL_KNOWN.agentCard, (c: Context) => sendPublic(c, JSON.stringify(agentCard(originOf(c), config), null, 2), 'application/json'))
+  app.get(WELL_KNOWN.agentCard, (c: Context) => sendPublic(c, JSON.stringify(agentCard(publicOriginOf(app, c), { ...config, brand: config.brand ?? mountedOf(app).brand }), null, 2), 'application/json'))
 
+  /** Whose tasks these are: an OAuth agent by its client and grant (as the guards key it), never by its display name. */
   const ownerOf = (c: Context) => {
-    const caller = c.get('caller' as never) as { kind: string; name?: string; email?: string } | undefined
+    const caller = c.get('caller' as never) as { kind: string; name?: string; email?: string; client?: string; grant?: string } | undefined
+    if (caller?.kind === 'agent' && caller.client) return `agent:${caller.client}/${caller.grant ?? '-'}`
     return `${caller?.kind ?? 'anonymous'}:${caller?.name ?? caller?.email ?? ''}`
   }
   const authOf = (c: Context): AuthInfo => ({
@@ -141,26 +161,36 @@ export const mountA2A = (app: Hono<any, any, any>, config: A2AConfig) => {
     },
   })
 
-  const save = async (owner: string, stored: Stored) => {
+  /** Saves a task, unless it ended meanwhile (canceled while a run was in flight): then the ended one is what stands. */
+  const save = async (owner: string, stored: Stored): Promise<Stored> => {
+    const current = (await store.get(KIND, stored.task.id)) as Stored | null
+    if (current && TERMINAL.has(current.task.status.state)) return current
     // The store takes epoch seconds
     await store.put(KIND, stored.task.id, stored as never, Math.floor((stored.created + DAY) / 1000))
     const index = ((await store.get(INDEX, owner))?.ids as string[] | undefined) ?? []
     if (!index.includes(stored.task.id)) await store.put(INDEX, owner, { ids: [stored.task.id, ...index].slice(0, 500) }, Math.floor((Date.now() + DAY) / 1000))
+    return stored
   }
   const load = async (owner: string, id: unknown) => {
     const stored = typeof id === 'string' ? ((await store.get(KIND, id)) as Stored | null) : null
     if (!stored || stored.owner !== owner) throw new RpcError(ERRORS.taskNotFound, `No task ${String(id)} for this caller (tasks are kept for a day).`)
-    return stored
+    // Each request changes its own copy: a memory store hands out the stored object itself
+    return structuredClone(stored)
   }
   const shown = (stored: Stored, historyLength?: number) => {
     const { history = [], ...task } = stored.task
     return historyLength === 0 ? task : { ...task, history: historyLength ? history.slice(-historyLength) : history }
   }
 
-  /** Runs (or asks again for) the task's tool call and records the outcome on the task. */
+  /**
+   * Runs the task's tool call, or polls the run it is waiting on, and records the outcome on the task. A task waiting on
+   * a run never calls its tool again until the run is done: the tool may have side effects.
+   */
   const run = async (c: Context, stored: Stored, wait: number) => {
     const skill = byId.get(stored.skill)!
-    const { response, pending } = await callWaiting(callApi, skill.tool.call(stored.args as never), authOf(c), wait)
+    const call = skill.tool.call(stored.args as never)
+    const { response, pending, location } = stored.location ? await pollRun(callApi, call, stored.location, authOf(c), wait) : await callWaiting(callApi, call, authOf(c), wait)
+    stored.location = location ?? undefined
     const json = await response.json().catch(() => null)
     const at = new Date().toISOString()
     const task = stored.task
@@ -173,8 +203,11 @@ export const mountA2A = (app: Hono<any, any, any>, config: A2AConfig) => {
       task.status = { state, message: agentMessage(problemText(json, response.status), task), timestamp: at }
     }
     if (task.status.message) task.history = [...(task.history ?? []), task.status.message]
-    await save(stored.owner, stored)
-    return stored
+    if (!response.headers.has(SHOWN_ONCE_HEADER)) return save(stored.owner, stored)
+    // The answer showed a secret once (a new key): this caller gets it now, and the task is kept without it
+    const secretless = withoutArtifacts(stored)
+    const kept = await save(stored.owner, secretless)
+    return kept === secretless ? stored : kept
   }
 
   const argsOf = (skill: A2ASkill, message: Message) => {
@@ -240,6 +273,8 @@ export const mountA2A = (app: Hono<any, any, any>, config: A2AConfig) => {
   const push = ['CreateTaskPushNotificationConfig', 'GetTaskPushNotificationConfig', 'ListTaskPushNotificationConfigs', 'DeleteTaskPushNotificationConfig']
 
   app.post(path, async (c: Context) => {
+    // A tool's route keeps its own answer under the same Idempotency-Key; this one, holding it, is never kept
+    neverKeep(c)
     const reply = (body: unknown) => c.json(body as never, 200)
     const body = await c.req.json().catch(() => undefined)
     if (body === undefined) return reply(rpcError(null, ERRORS.parse, 'The body is not JSON.'))
