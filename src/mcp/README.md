@@ -92,7 +92,8 @@ mountMcp(app, { path: '/s/:space/mcp', factory: mcpServerFactory({ info, instruc
 | `tools`, `resources`, `prompts` | arrays | resources and prompts none | what it serves |
 | `skills` | `SkillCatalog` | none | the guide's skill folders (`guideSkills`) |
 | `callApi` | `CallApi` | required | how tools reach the routes: `inProcess(app)`, or `overHttp(origin, key)` for a stdio entry |
-| `waitMs` | number | 60 000 | how long a tool follows a slow route's run (202) before it answers "still working" |
+| `waitMs` | number | 60 000 | how long a tool follows a slow route's run (202) before it answers "still working" (a client that takes tasks gets a task at once instead) |
+| `tasks` | `false` \| `{ store?, ttlMs? }` | on, in memory, a day | the MCP Tasks extension (`io.modelcontextprotocol/tasks`): a slow call answers a task to a client that declares it, polled with `tasks/get`. Several instances or Workers: pass a `store` they share (`dbOAuthStore(db)` fits); `false` turns it off |
 | `toolsTtlMs` | number | an hour | how long clients may cache `tools/list`; shorter when the tools change without a deploy |
 | `structured` | `'always'` \| `'withOutput'` | `'always'` | when a tool's JSON rides as `structuredContent`: always, or only for a tool with an `output` schema (the others answer text only, so the app's CLI prints `{ text }` for their `--json`) |
 | `brand` | `AgentBrand` | the app's | the brand, for a factory not mounted on the app (stdio) |
@@ -117,6 +118,7 @@ schema, when fixed), `annotations`, `call` (args, and `at` with the mount path's
 | `CallAt` | the second argument of a tool's `call` and a resource's `read`: `{ params }`, the mount path's parameters (`{}` at `/mcp`) |
 | `routeOf`, `ROUTE_META` | a tool's route (`GET /api/v1/recipes/{id}`), published in `tools/list` as `_meta["api-kit/route"]`; set `route` on a tool whose path is built in steps |
 | `cli` on a tool or resource, `cliOf`, `CLI_META` | its command on the app's CLI, noun then verb (`cli: { name: 'note view', examples: [{ run: 'note view n_1', about: 'One note' }] }`), published with its positional arguments (the route's path parameters) as `_meta["api-kit/cli"]` |
+| `TASKS_EXTENSION` | `io.modelcontextprotocol/tasks`, the Tasks extension's name, as discover lists it and a client declares it |
 | `PROBLEM_META`, `PENDING_META` | a failed call carries its problem (with `status`) in `_meta["api-kit/problem"]`; one still working names its run and the path to poll (`{ run, location }`, plus `result: true` when the run links `_links.result`) in `_meta["api-kit/pending"]`, and its text says to `GET` that path until the run is done, then call the tool again (or, when the run links `_links.result`, to follow that link for the answer and not call the tool again: that would start the work over) |
 | `mountedMcp(app)` | the tools and resources `mountMcp` serves at the path without parameters, for `cliGaps` and `cliSnapshot` |
 | `guideSkills({ files, fill })` | the guide's skill folders as the factory's `skills` and `prompts` (one prompt per playbook); `fill` renders a file first when a skill uses placeholders |
@@ -159,6 +161,28 @@ sequenceDiagram
     Tool-->>Agent: "Still working: run …", _meta["api-kit/pending"] { run, location }
     Agent->>Run: GET location until status is done
     Agent->>Tool: the same tool, the same arguments, unless the run links _links.result
+  end
+```
+
+With the Tasks extension (a client that declares `io.modelcontextprotocol/tasks` in its request's client capabilities):
+
+```mermaid
+sequenceDiagram
+  participant Agent
+  participant Tool as MCP tool
+  participant Store as task store
+  participant Run as GET location
+  Agent->>Tool: tools/call (declares the extension)
+  Tool->>Run: the route call, one look at its run
+  Tool->>Store: taskId → { location, tool, args, caller }
+  Tool-->>Agent: resultType task, status working, pollIntervalMs (the run's Retry-After)
+  loop every pollIntervalMs
+    Agent->>Tool: tasks/get { taskId }
+    Tool->>Run: one look (never the tool call again)
+    Tool-->>Agent: working, or completed with the tool's own result (isError for a run that failed)
+  end
+  opt
+    Agent->>Tool: tasks/cancel → POST the run's _links.cancel, then the task reads cancelled once the run ends
   end
 ```
 

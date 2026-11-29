@@ -380,6 +380,12 @@ fact, steps with checkable done-when criteria.
 - A tool whose slow route is still working past `waitMs` answers "Still working", naming the run and how to poll it
   (`_meta["api-kit/pending"]`). It says to call the tool again only when the run links no `_links.result`: a run that
   links its result is read there, and the same call again would start the work over.
+- The server takes the Tasks extension (`io.modelcontextprotocol/tasks`, SEP-2663) and says so on discover: to a
+  client that declares it, a slow call answers a task at once (`resultType: "task"`, `pollIntervalMs` from the run's
+  `Retry-After`), and `tasks/get` answers the tool's own result once the run ends. A run that failed is `completed`
+  with an error result (`failed` is for protocol errors). A task is its caller's alone: another caller's, or an expired
+  one, is unknown (`-32602`); a client that didn't declare the extension gets `-32021`. `tasks/cancel` posts to the
+  run's `_links.cancel`. A route whose run can be stopped links `cancel` (a `POST` that takes `{}`).
 - `instructions` on discover: what the server is for and the order to use tools in (not a repeat of descriptions).
   Cache hints: lists and discover cached an hour, `private`.
 - Skills through the Skills extension (SEP-2640) and as prompts, findable by a client that knows neither:
