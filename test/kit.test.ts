@@ -2616,6 +2616,64 @@ describe('the guide under many origins', () => {
   })
 })
 
+describe('agent documents, built once per isolate', () => {
+  it('builds the OpenAPI document once per origin', async () => {
+    const { app } = await sampleApi()
+    const builds = vi.spyOn(app, 'getOpenAPI31Document')
+    const spec = async (host = 'localhost') => (await app.request('/openapi.json', { headers: { ...auth, 'x-forwarded-host': host } })).text()
+    const first = await spec()
+    expect(await spec()).toBe(first)
+    expect(builds).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(await spec('other.example.test')).servers[0].url).toBe('http://other.example.test')
+    expect(await spec()).toBe(first)
+    expect(builds).toHaveBeenCalledTimes(2)
+  })
+
+  it('fetches the spec once for every page of the guide, and again after a fetch failed for a caller', async () => {
+    const { app } = await sampleApi()
+    const requests = vi.spyOn(app, 'request')
+    const specFetches = () => requests.mock.calls.filter(([path]) => path === '/openapi.json').length
+    const page = async (path: string) => app.fetch(new Request(`http://localhost${path}`, { headers: auth }))
+    // What Workers does to a fetch whose request ended before it settled: the caller awaiting it fails
+    requests.mockImplementationOnce(() => Promise.reject(new Error('This promise was created by a request that has since ended')))
+    expect((await page('/llms.txt')).status).toBe(500)
+    const llms = await (await page('/llms.txt')).text()
+    expect(llms).toContain('http://localhost')
+    for (const path of ['/llms.txt', '/llms-full.txt', '/agents/endpoints.md', '/.well-known/agent-skills/index.json', '/.well-known/ai-catalog.json']) expect((await page(path)).status, path).toBe(200)
+    expect(await (await page('/llms.txt')).text()).toBe(llms)
+    expect(specFetches()).toBe(2)
+  })
+
+  it('lists a skill archive with the digest of the bytes it serves, taken once', async () => {
+    const { app } = await sampleApi()
+    const index = await (await app.request('/.well-known/agent-skills/index.json')).json()
+    const catalog = await (await app.request('/.well-known/ai-catalog.json')).json()
+    for (const skill of index.skills) {
+      const bytes = new Uint8Array(await (await app.request(new URL(skill.url).pathname)).arrayBuffer())
+      expect(skill.digest).toBe(`sha256:${createHash('sha256').update(bytes).digest('hex')}`)
+      expect(catalog.entries.find((entry: { url: string }) => entry.url === skill.url).digest).toBe(skill.digest)
+    }
+  })
+
+  it('converts each tool\'s schemas once, not for every tools/list or every server, and still validates with them', async () => {
+    const input = z.object({ id: z.string().describe('The app id') })
+    const standard = input['~standard'] as unknown as { jsonSchema: Record<'input' | 'output', (options: unknown) => unknown> }
+    let conversions = 0
+    Object.assign(input, { '~standard': { ...standard, jsonSchema: { input: (options: unknown) => (conversions++, standard.jsonSchema.input(options)), output: (options: unknown) => (conversions++, standard.jsonSchema.output(options)) } } })
+    const app = createAgentApi({ title: 'Apps', version: '1.0.0', description: 'Apps.', tags: [], auth: { realm: 'apps', keys: parseApiKeys(`agent:${createHash('sha256').update(key).digest('hex')}`) } })
+    app.get('/api/v1/apps/:id', (c) => c.json({ id: c.req.param('id') }))
+    const tool = mcpTool({ name: 'get_app', title: 'Get an app', description: 'One app by id.', input, call: ({ id }) => ({ path: `/api/v1/apps/${id}` }), summarize: (json) => json.id })
+    mountMcp(app, { factory: mcpServerFactory({ info: { name: 'apps', version: '1.0.0' }, instructions: 'Apps.', tools: [tool], callApi: inProcess(app) }), allowedHostnames: ['localhost'] })
+    const lists = await Promise.all([1, 2, 3].map(() => callMcp(app, 'tools/list', { bearer: key })))
+    expect(lists.map((list) => JSON.stringify(list.result))).toEqual(Array(3).fill(JSON.stringify(lists[0]!.result)))
+    expect((lists[0]!.result!.tools as { inputSchema: unknown }[])[0]!.inputSchema).toMatchObject({ type: 'object', properties: { id: { type: 'string', description: 'The app id' } }, required: ['id'] })
+    expect(conversions).toBe(1)
+    expect((await callMcp(app, 'tools/call', { bearer: key, params: { name: 'get_app', arguments: { id: 'a1' } } })).result).toMatchObject({ content: [{ text: 'a1' }] })
+    expect((await callMcp(app, 'tools/call', { bearer: key, params: { name: 'get_app', arguments: { id: 7 } } })).result).toMatchObject({ isError: true })
+    expect(conversions).toBe(1)
+  })
+})
+
 describe('a guide\'s skills over MCP', () => {
   it('offers each skill folder as a skill and each playbook as a prompt, from a folder or a module', async () => {
     const files = {

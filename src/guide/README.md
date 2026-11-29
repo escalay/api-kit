@@ -88,7 +88,8 @@ sequenceDiagram
   participant Spec as /openapi.json (in-process)
   Agent->>Guide: GET /llms.txt
   Guide->>Spec: once per origin, with the caller's credentials
-  Spec-->>Guide: the OpenAPI document (kept while good)
+  Spec-->>Guide: the OpenAPI document
+  Guide->>Guide: the generated parts, made once per origin (forgotten if it fails for a caller)
   Guide->>Guide: fill the template: origin, generated parts, brand, vars()
   Guide-->>Agent: Markdown, a placeholder nothing fills left visible
 ```
@@ -102,10 +103,12 @@ sequenceDiagram
 - `{{origin}}` is the app's `publicOrigin` (the OAuth server's, `publicOriginOf`) when it has one, on every page and
   skill, so a forged `X-Forwarded-Host` names nothing; without it, the request's origin. Set `publicOrigin` on an app
   open to anyone.
-- The OpenAPI document is fetched once per origin, and the skills discovery files (`/.well-known/agent-skills/*`) are
-  rendered once per origin and built again only when `vars()` gives other values (compared as JSON: values JSON can't
-  spell out whole, a Map, a class instance or a BigInt, are rendered again on every request); a failed fetch or render
-  is never kept.
+- The OpenAPI document is fetched, and the parts generated from it (`{{api.*}}`, `{{mcp.*}}`, `{{cli.commands}}`,
+  `{{skills.*}}`) made, once per origin for the isolate (`keptForIsolate`, 8 origins): every page then only fills its
+  template with `vars()`. The skills discovery files (`/.well-known/agent-skills/*`) are rendered once per origin, with
+  each digest taken once, and built again only when `vars()` gives other values (compared as JSON: values JSON can't
+  spell out whole, a Map, a class instance or a BigInt, are rendered again on every request); a fetch or render that
+  failed for a caller is never kept.
 - Each skill folder is published for discovery: `/.well-known/agent-skills/index.json`, and a deterministic archive
   per skill with references, or its `SKILL.md` alone.
 - Standard: `docs/STANDARD.md` §10

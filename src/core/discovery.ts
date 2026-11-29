@@ -55,10 +55,10 @@ export const sha256 = (bytes: string | Uint8Array) => createHash('sha256').updat
 
 /**
  * A public metadata document: open CORS, an hour of caching, a strong ETag and `304` on `If-None-Match` (what the
- * Server Card and skills specs ask for; harmless for the rest).
+ * Server Card and skills specs ask for; harmless for the rest). `digest`: the body's `sha256`, when already taken.
  */
-export const sendPublic = (c: Context, body: string | Uint8Array, type: string) => {
-  const etag = `"${sha256(body).slice(0, 32)}"`
+export const sendPublic = (c: Context, body: string | Uint8Array, type: string, digest?: string) => {
+  const etag = `"${(digest ?? sha256(body)).slice(0, 32)}"`
   const headers = { 'content-type': type, 'cache-control': PUBLIC_CACHE, etag, ...CORS }
   // RFC 9110: If-None-Match compares weakly (W/ dropped), and * matches any
   const sent = c.req.header('if-none-match')?.split(',').map((value) => value.trim().replace(/^W\//, ''))
@@ -204,12 +204,13 @@ export const tarGz = (files: [string, string][]) => {
   return new Uint8Array(gzipSync(Buffer.concat(blocks), { level: 9 }))
 }
 
-export type SkillArtifact = { name: string; description: string; type: 'skill-md' | 'archive'; url: string; bytes: Uint8Array | string; mediaType: string }
+/** `digest`: `sha256` of `bytes`, when the maker took it once; otherwise each document that lists it takes it again. */
+export type SkillArtifact = { name: string; description: string; type: 'skill-md' | 'archive'; url: string; bytes: Uint8Array | string; digest?: string; mediaType: string }
 
 /** The index entry for each skill, its digest taken over the exact bytes its `url` serves. */
 export const skillsIndex = (origin: string, skills: SkillArtifact[]) => ({
   $schema: SKILLS_INDEX_SCHEMA,
-  skills: skills.map((skill) => ({ name: skill.name, type: skill.type, description: skill.description, url: origin + skill.url, digest: `sha256:${sha256(skill.bytes)}` })),
+  skills: skills.map((skill) => ({ name: skill.name, type: skill.type, description: skill.description, url: origin + skill.url, digest: `sha256:${skill.digest ?? sha256(skill.bytes)}` })),
 })
 
 // ---- MCP Server Card (SEP-2127) ----
@@ -338,7 +339,7 @@ export const aiCatalog = (origin: string, config: AiCatalogConfig, mounted: Moun
         description: skill.description,
         type: skill.type === 'archive' ? 'application/agent-skills+gzip' : 'application/agent-skills+md',
         url: origin + skill.url,
-        digest: `sha256:${sha256(skill.bytes)}`,
+        digest: `sha256:${skill.digest ?? sha256(skill.bytes)}`,
         representativeQueries: config.queries.skills?.[skill.name] ?? config.queries.api,
       })),
     ],
