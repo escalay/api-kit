@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.38.3](https://github.com/escalay/api-kit/compare/v1.38.2...v1.38.3) (2026-11-29)
+
+
+### Fixed
+
+* **core:** keep the promise make returns in keptForIsolate ([#137](https://github.com/escalay/api-kit/issues/137)) ([418604d](https://github.com/escalay/api-kit/commit/418604de923562f4b6d7100d38a582ff789cb924))
+
 ## [1.38.2](https://github.com/escalay/api-kit/compare/v1.38.1...v1.38.2) (2026-11-29)
 
 
