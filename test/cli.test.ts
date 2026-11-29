@@ -15,7 +15,7 @@ import { GLOBAL_FLAGS, RESOURCE_FLAGS } from '../templates/sdk/sdk/cli/engine/ar
 import { cliWordsOf } from '../templates/sdk/sdk/cli/engine/commands.js'
 import { commandHelp, paintFor } from '../templates/sdk/sdk/cli/engine/help.js'
 import { cliGaps, cliSnapshot, guideGaps } from '../src/testing/index.js'
-import { createCli } from '../templates/sdk/sdk/cli/engine/index.js'
+import { createCli, EXIT } from '../templates/sdk/sdk/cli/engine/index.js'
 import { configDirOf } from '../templates/sdk/sdk/cli/engine/auth.js'
 import { defineJob } from '../templates/sdk/sdk/cli/engine/job.js'
 
@@ -122,6 +122,31 @@ const sampleCli = async () => {
 }
 
 describe('the command line', () => {
+  it('never tells a user to run a command again when its run links its result: that would start the work over', async () => {
+    const app = createAgentApi({ title: 'Jobs', version: '1.0.0', description: 'Slow jobs.', tags: [{ name: 'Jobs', description: 'The jobs.' }], auth: { realm: 'jobs', keys: parseApiKeys(`tester:${hash}`) } })
+    let started = 0
+    app.post('/api/v1/jobs', (c) => (started++, c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r1' })))
+    app.post('/api/v1/reports', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r2' }))
+    app.get('/api/v1/runs/r1', (c) => c.json({ status: 'running', _links: { self: { href: '/api/v1/runs/r1' }, result: { href: '/api/v1/jobs/j1' } } }))
+    app.get('/api/v1/runs/r2', (c) => c.json({ status: 'running' }))
+    const tools = [
+      mcpTool({ name: 'start_job', title: 'Start a job', description: 'A slow job.', input: z.object({}), annotations: { readOnlyHint: false }, cli: { name: 'job start', examples: [{ run: 'job start', about: 'Starts one' }] }, call: () => ({ method: 'POST', path: '/api/v1/jobs' }), summarize: () => 'done' }),
+      mcpTool({ name: 'make_report', title: 'Make a report', description: 'A slow report.', input: z.object({}), annotations: { readOnlyHint: false }, cli: { name: 'report make', examples: [{ run: 'report make', about: 'Makes one' }] }, call: () => ({ method: 'POST', path: '/api/v1/reports' }), summarize: () => 'done' }),
+    ]
+    mountMcp(app, { factory: mcpServerFactory({ info: { name: 'jobs', version: '1.0.0' }, instructions: 'Jobs.', tools, callApi: inProcess(app), waitMs: 0 }), allowedHostnames: ['localhost'] })
+    const run = async (argv: string[]) => {
+      let err = ''
+      const cli = createCli({ name: 'jobs', envPrefix: 'JOBS', version: '1.0.0', snapshot: cliSnapshot({ app: 'jobs', version: '1.0.0', tools }), fetch: (input, init) => Promise.resolve(app.request(String(input), init)), io: { stdout: { write: () => true, isTTY: false }, stderr: { write: (text: string) => ((err += text), true), isTTY: false }, stdin: Readable.from(['']) as never, env: { JOBS_URL: 'http://localhost', JOBS_API_KEY: key }, configDir: await mkdtemp(join(tmpdir(), 'cli-')), interactive: false } })
+      return { code: await cli.run(argv), err }
+    }
+    const linked = await run(['job', 'start'])
+    expect(linked.code).toBe(EXIT.timeout)
+    expect(linked.err).toContain('running this command again would start the work over')
+    expect(linked.err).not.toContain('run the same command again')
+    expect(started).toBe(1)
+    expect((await run(['report', 'make'])).err).toContain('run the same command again to get the answer')
+  })
+
   it('gives the same commands from the snapshot and from the live tools/list', async () => {
     const { run, snapshot } = await sampleCli()
     const live = JSON.parse((await run(['commands', '--json'])).out)

@@ -386,6 +386,13 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### Unreleased (after 1.38.0)
+
+- **Fixed:** a tool still working on a run that links `_links.result` now says to follow that link for the answer
+  (it said "that answer is the result"), and `_meta["api-kit/pending"]` carries `result: true` for such a run. The
+  generated CLI reads it: such a command no longer says to run it again, which started the work over. Take mcp and
+  the CLI (`kit sdk`) together; nothing else to change in an app.
+
 ### 1.37.1
 
 - **Fixed:** a tool still working names the tool that polls its run when one reads the run's address
