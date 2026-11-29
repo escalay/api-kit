@@ -49,7 +49,7 @@ const db = await testDb()                                               // tests
 | Export | What |
 |---|---|
 | `openDb(source)` | a path or `file:` URL or `:memory:` or `DatabaseSync` → Drizzle over node:sqlite (the `sqlite-proxy` driver, rows as arrays so same-named columns in a join stay apart); a Drizzle database → used as it is; any other URL → an error naming what to do |
-| `migrate(db, feature, steps)` | applies the steps not yet applied, in order, each in a transaction, recorded in `kit_migrations (feature, step)`; on D1 (which refuses `begin`) each step and its record go as one atomic batch |
+| `migrate(db, feature, steps)` | applies the steps not yet applied, in order, each in a transaction, recorded in `kit_migrations (feature, step)`; on D1 (which refuses `begin`) each step and its record go as one atomic batch. The records are read once per `Db` (one batch on D1) and kept for the isolate's life, so a start with every feature applied costs one round trip, and a later call for a feature with nothing behind none. A step another isolate or caller recorded meanwhile fails here, is read again and skipped |
 | `dbGuardStore(db)` | the guards' state (`core/guards.ts`) in table `kit_guards`, each check one atomic statement: rate windows and Idempotency-Key answers shared by every instance; expired rows go as it runs, at most once a minute per store. On Workers pass it to `createAgentApi({ guards: { store } })` and every `rateLimit` |
 | `testDb()` | Node: an empty in-memory database; workerd: the test Worker's `DB` binding (storage is kept apart per test file, not per test) |
 | `Db` | the type every repo takes |
@@ -67,10 +67,14 @@ sequenceDiagram
   participant migrate
   participant DB as SQLite / D1
   App->>migrate: migrate(db, 'notes', steps)
-  migrate->>DB: create table if not exists kit_migrations
-  migrate->>DB: select step from kit_migrations where feature = 'notes'
-  loop each step not yet applied, in order
+  opt first call on this Db
+    migrate->>DB: create table if not exists kit_migrations + select feature, step (one batch on D1)
+  end
+  loop each step not recorded, in order
     migrate->>DB: its statements and its record, in one transaction (a batch on D1)
+    opt it failed
+      migrate->>DB: read the records again: recorded by another isolate → go on, else throw
+    end
   end
 ```
 

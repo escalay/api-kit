@@ -64,6 +64,58 @@ describe('the kit in workerd', () => {
     expect((await env.DB.prepare("select count(*) as n from sqlite_master where name = 'half'").all<{ n: number }>()).results[0]?.n).toBe(0)
   })
 
+  // D1 as one isolate sees it, counting the calls that go to the database: a batch, or one statement run alone
+  const countedD1 = () => {
+    const counter = { trips: 0 }
+    const real = new WeakMap<object, D1PreparedStatement>()
+    const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+      const proxy = new Proxy(statement, {
+        get: (target, key) => {
+          const value = Reflect.get(target, key) as unknown
+          if (typeof value !== 'function') return value
+          if (key === 'bind') return (...values: unknown[]) => wrap(value.apply(target, values))
+          return (...args: unknown[]) => {
+            if (['all', 'run', 'raw', 'first'].includes(String(key))) counter.trips++
+            return value.apply(target, args)
+          }
+        },
+      })
+      real.set(proxy, statement)
+      return proxy
+    }
+    const client = {
+      prepare: (query: string) => wrap(env.DB.prepare(query)),
+      batch: (statements: D1PreparedStatement[]) => {
+        counter.trips++
+        return env.DB.batch(statements.map((statement) => real.get(statement) ?? statement))
+      },
+    }
+    return { db: drizzle(client as unknown as D1Database) as unknown as Db, counter }
+  }
+  const FEATURES = Array.from({ length: 24 }, (_, index) => [`d1_feature_${index}`, [`create table d1_t${index} (id text primary key)`, `alter table d1_t${index} add column note text`]] as const)
+
+  it('checks every feature in one round trip when nothing is behind, on D1', async () => {
+    for (const [feature, steps] of FEATURES) await migrate(countedD1().db, feature, steps)
+    const next = countedD1()
+    for (const [feature, steps] of FEATURES) await migrate(next.db, feature, steps)
+    expect(next.counter.trips).toBe(1)
+    // a step behind costs its own batch, nothing more
+    await migrate(next.db, 'd1_feature_0', [...FEATURES[0]![1], 'create index d1_t0_note on d1_t0(note)'])
+    expect(next.counter.trips).toBe(2)
+  })
+
+  it('applies a step once when callers or isolates migrate together, on D1', async () => {
+    const one = countedD1().db
+    const other = countedD1().db
+    const steps = ['create table d1_together (id text primary key)', "insert into d1_together (id) values ('a')"]
+    await migrate(one, 'd1_first', ['create table d1_first_rows (id text)'])
+    await Promise.all([migrate(other, 'd1_together', steps), migrate(other, 'd1_together', steps)])
+    // `one` read the records before `other` applied them: its batch fails, it reads again and goes on
+    await migrate(one, 'd1_together', steps)
+    expect((await env.DB.prepare('select id from d1_together').all<{ id: string }>()).results).toEqual([{ id: 'a' }])
+    expect((await env.DB.prepare("select step from kit_migrations where feature = 'd1_together' order by step").all<{ step: number }>()).results).toEqual([{ step: 1 }, { step: 2 }])
+  })
+
   it('deletes a parent’s rows with it, as `kit feature --under` writes the column, on D1', async () => {
     const db = await openDb(drizzle(env.DB) as unknown as Db)
     await migrate(db, 'shelves', ['create table if not exists shelves (id text primary key, "name" text not null)'])
