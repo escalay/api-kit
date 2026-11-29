@@ -22,6 +22,12 @@ describe('core parts', () => {
     expect(calls).toBe(1)
     expect(await kept('spec', async () => (calls++, 'built'))).toBe('built')
     expect(await kept('spec', dropped)).toBe('built')
+    // A promise only its waiters see fail, as Workers' is: kept as `make` returned it, it is forgotten all the same
+    const pending = new Promise<string>(() => {})
+    const ended = Object.assign(pending, { catch: (onRejected: (error: unknown) => unknown) => Promise.reject(new Error('This promise was created by a request that has since ended')).catch(onRejected) })
+    const app = keptForIsolate<string, string>()
+    await expect(app('app', () => ended)).rejects.toThrow('has since ended')
+    expect(await app('app', async () => 'built again')).toBe('built again')
     // A make that throws before it returns a promise is a failure like any other
     const throws = keptForIsolate<string, string>()
     await expect(throws('x', () => { throw new Error('no') })).rejects.toThrow('no')

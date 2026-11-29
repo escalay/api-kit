@@ -36,6 +36,12 @@ nothing to change there either.
 
 ## core
 
+### Unreleased (after 1.38.2)
+
+- **Fixed: `keptForIsolate` kept a wrapper around the promise `make` returned**, so a promise that fails only for the
+  requests awaiting it, as Workers' does once the request that made it ended, left the wrapper pending: it was never
+  forgotten. It keeps `make`'s own promise now. Take core.
+
 ### 1.38.2
 
 - **Faster: `/openapi.json` is built once per origin** (and the docs client's redirect origin, 8 kept) for the isolate,
