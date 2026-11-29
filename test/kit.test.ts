@@ -3048,8 +3048,8 @@ describe('MCP (2026-07-28)', () => {
     const app = new Hono()
     mountMcp(app, { factory: mcpServerFactory({ info: { name: 'sample', version: '1.0.0' }, instructions: 'Jobs.', tools: [job], callApi: inProcess(api), waitMs: 0 }), allowedHostnames: ['localhost'] })
     const result = (await (await rpc(app as never, 'tools/call', { name: 'start_job', arguments: {} })).json()).result
-    expect(result.content[0].text).toBe('Still working: run r1. GET /api/v1/runs/r1 until its status is done (the run is also in _meta["api-kit/pending"]); that answer is the result. Do not call start_job again for it: that would start the work over.')
-    expect(result._meta['api-kit/pending']).toEqual({ run: 'r1', location: '/api/v1/runs/r1' })
+    expect(result.content[0].text).toBe('Still working: run r1. GET /api/v1/runs/r1 until its status is done (the run is also in _meta["api-kit/pending"]), then follow its _links.result for the answer. Do not call start_job again for it: that would start the work over.')
+    expect(result._meta['api-kit/pending']).toEqual({ run: 'r1', location: '/api/v1/runs/r1', result: true })
   })
 
   it('names the tool that polls the run, when one reads its address, so an agent with only the tools can follow', async () => {
