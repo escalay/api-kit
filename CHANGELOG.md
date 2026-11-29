@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.40.1](https://github.com/escalay/api-kit/compare/v1.40.0...v1.40.1) (2026-11-29)
+
+
+### Fixed
+
+* **core:** say what came and where the body is described on a 415 ([#144](https://github.com/escalay/api-kit/issues/144)) ([e5853aa](https://github.com/escalay/api-kit/commit/e5853aa9b661abd3cad432bbb1acedbdffe38a67))
+
 ## [1.40.0](https://github.com/escalay/api-kit/compare/v1.39.0...v1.40.0) (2026-11-29)
 
 
