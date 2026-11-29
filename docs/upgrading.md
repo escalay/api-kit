@@ -386,7 +386,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.38.0)
+### 1.38.1
 
 - **Fixed:** a tool still working on a run that links `_links.result` now says to follow that link for the answer
   (it said "that answer is the result"), and `_meta["api-kit/pending"]` carries `result: true` for such a run. The
