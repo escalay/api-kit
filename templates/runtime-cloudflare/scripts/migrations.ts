@@ -19,7 +19,7 @@ const dir = fileURLToPath(new URL('../migrations', import.meta.url))
 // The kit's parts that keep tables, by the name each migrates under: those copied into src/kit (`kit add people`) count
 const PARTS = { oauth: 'OAUTH_MIGRATIONS', guards: 'GUARD_MIGRATIONS', keys: 'KEYS_MIGRATIONS', people: 'PEOPLE_MIGRATIONS', setup: 'SETUP_MIGRATIONS', boards: 'BOARDS_MIGRATIONS', telemetry: 'TELEMETRY_MIGRATIONS' }
 // And those an app imports from their own folder (`kit add sharing`), when copied in
-const ENTRY_PARTS = { sharing: 'SHARING_MIGRATIONS' }
+const ENTRY_PARTS = { sharing: 'SHARING_MIGRATIONS', events: 'EVENTS_MIGRATIONS', webhooks: 'WEBHOOKS_MIGRATIONS' }
 const entries = await Promise.all(
   Object.entries(ENTRY_PARTS).map(async ([name, key]): Promise<[string, unknown]> => {
     const path = `../src/kit/${name}/index.js`

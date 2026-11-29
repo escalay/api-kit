@@ -12,6 +12,8 @@ import '../../src/boards/index.js'
 import '../../src/sharing/index.js'
 import '../../src/vector-search/index.js'
 import { createLog, followLog, readSlice, serveText } from '../../src/streams/index.js'
+import '../../src/events/index.js'
+import '../../src/webhooks/index.js'
 import { probeTelemetry } from './probe-telemetry.js'
 
 type Env = { DB: D1Database }

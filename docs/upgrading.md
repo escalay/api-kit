@@ -396,6 +396,14 @@ Tokens, codes, refresh rows and claims from before grants keep working.
 
 Nothing to do in any version recorded here.
 
+## events
+
+Nothing to do in any version recorded here.
+
+## webhooks
+
+Nothing to do in any version recorded here.
+
 ## guide
 
 ### 1.38.2

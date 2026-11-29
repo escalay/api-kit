@@ -264,6 +264,88 @@
       }
     },
     {
+      "name": "events",
+      "type": "registry:item",
+      "title": "Events",
+      "description": "An event feed: what happened, in order, numbered by seq; read after the last seq a reader saw (a wait answers the moment one is stored), followed live as Server-Sent Events that resume by Last-Event-ID, heard in-process by listeners, and pruned by age and count",
+      "registryDependencies": [
+        "escalay/api-kit/core",
+        "escalay/api-kit/db"
+      ],
+      "files": [
+        {
+          "path": "src/events/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/events/index.ts"
+        },
+        {
+          "path": "src/events/store.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/events/store.ts"
+        },
+        {
+          "path": "src/events/follow.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/events/follow.ts"
+        },
+        {
+          "path": "src/events/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/events/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          25
+        ]
+      }
+    },
+    {
+      "name": "webhooks",
+      "type": "registry:item",
+      "title": "Webhooks",
+      "description": "Events posted to a URL: Standard Webhooks signatures with Web Crypto, an outbox in the database retried with backoff over 8 attempts, a sweep for what was due after a restart, a webhook switched off after repeated failures, delivered through Jobs (a Queue on Workers, timerJobs on Node)",
+      "registryDependencies": [
+        "escalay/api-kit/core",
+        "escalay/api-kit/db",
+        "escalay/api-kit/events"
+      ],
+      "files": [
+        {
+          "path": "src/webhooks/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/index.ts"
+        },
+        {
+          "path": "src/webhooks/store.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/store.ts"
+        },
+        {
+          "path": "src/webhooks/sign.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/sign.ts"
+        },
+        {
+          "path": "src/webhooks/jobs.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/jobs.ts"
+        },
+        {
+          "path": "src/webhooks/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/webhooks/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          25
+        ]
+      }
+    },
+    {
       "name": "guide",
       "type": "registry:item",
       "title": "Agent guide",

@@ -16,6 +16,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | Put an existing API on the standard | `core` → `db` → `pagination` → `guide` → `mcp` → `testing` | `npx @escalay/kit add core db pagination guide mcp testing` |
 | Lists that page | `core` → `pagination` | `npx @escalay/kit add pagination` |
 | Follow a long job’s output: by offset, live, or as a download | `core` → `streams` | `npx @escalay/kit add streams` |
+| Tell agents and services what happened: a feed read after a seq, and signed webhooks | `core` → `db` → `events` → `webhooks` | `npx @escalay/kit add events webhooks` |
 | Agents and MCP clients sign in without a pasted key | `core` → `db` → `oauth` | `npx @escalay/kit add oauth`: the owner approves each one on the kit’s page |
 | The owner signs in with a passkey and claims a fresh deployment | `core` → `db` → `mcp` → `people` → `setup` | `npx @escalay/kit add people setup` |
 | A team: members through Cloudflare Access, with roles | `core` → `db` → `mcp` → `people` | `npx @escalay/kit add people` |
@@ -38,6 +39,8 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | `oauth` | The app as its own OAuth server: metadata, `/oauth/*`, agent registration (auth.md), ES256 tokens; `createOAuth` (with `approve`, `onGrant`, `onRevoke`, `ticketOf`, `answeredOf`, `complete`: the app's own sign-in page), `dbOAuthStore`, `memoryOAuthStore`, `generateOAuthKey` | `core`, `db` | `./kit/index.js` | §7, §11 | — | [README](../src/oauth/README.md) |
 | `pagination` | Cursor pages and sorting: limitQuery, cursorQuery, sortQuery, pageOf, pageSchema | `core` | `./kit/index.js` | §4 | — | [README](../src/pagination/README.md) |
 | `streams` | Long output followed by byte offset: one append-only log read as a cursor (Prefer: wait long-polls), as live Server-Sent Events that resume by Last-Event-ID, and as text with HTTP Range | `core` | `./kit/streams/index.js` | §24 | — | [README](../src/streams/README.md) |
+| `events` | An event feed: what happened, in order, numbered by seq; read after the last seq a reader saw (a wait answers the moment one is stored), followed live as Server-Sent Events that resume by Last-Event-ID, heard in-process by listeners, and pruned by age and count | `core`, `db` | `./kit/events/index.js` | §25 | — | [README](../src/events/README.md) |
+| `webhooks` | Events posted to a URL: Standard Webhooks signatures with Web Crypto, an outbox in the database retried with backoff over 8 attempts, a sweep for what was due after a restart, a webhook switched off after repeated failures, delivered through Jobs (a Queue on Workers, timerJobs on Node) | `core`, `db`, `events` | `./kit/webhooks/index.js` | §25 | — | [README](../src/webhooks/README.md) |
 | `guide` | The agent guide from Markdown templates (llms.txt, agents/, skills/), its generated parts (endpoints, tools, playbooks, how to get unstuck) and the skills discovery index | `core` | `./kit/index.js` | §10 | — | [README](../src/guide/README.md) |
 | `mcp` | An MCP server (2026-07-28) over the app's own routes: tools, resources, prompts, skills, and its Server Card; each tool publishes its command-line name | `core`, `@modelcontextprotocol/server` | `./kit/mcp/index.js` | §11, §19 | — | [README](../src/mcp/README.md) |
 | `a2a` | A2A 1.0 over the MCP tools: the Agent Card at /.well-known/agent-card.json and a JSON-RPC endpoint (SendMessage, GetTask, ListTasks, CancelTask) whose skills are tools | `mcp` | `./kit/a2a/index.js` | §11 | — | [README](../src/a2a/README.md) |
@@ -90,6 +93,8 @@ flowchart LR
   oauth[oauth]
   pagination[pagination]
   streams[streams]
+  events[events]
+  webhooks[webhooks]
   guide[guide]
   mcp[mcp]
   a2a[a2a]
@@ -121,6 +126,11 @@ flowchart LR
   oauth --> db
   pagination --> core
   streams --> core
+  events --> core
+  events --> db
+  webhooks --> core
+  webhooks --> db
+  webhooks --> events
   guide --> core
   mcp --> core
   a2a --> mcp
