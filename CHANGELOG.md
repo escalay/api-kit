@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.2](https://github.com/escalay/api-kit/compare/v1.37.1...v1.37.2) (2026-11-29)
+
+
+### Fixed
+
+* **oauth:** let the API reference sign in with a built-in client ([#127](https://github.com/escalay/api-kit/issues/127)) ([f894a6b](https://github.com/escalay/api-kit/commit/f894a6b887e7767f97d024a92b57f19da8bfc5d1))
+
 ## [1.37.1](https://github.com/escalay/api-kit/compare/v1.37.0...v1.37.1) (2026-11-27)
 
 
