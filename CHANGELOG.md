@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.0](https://github.com/escalay/api-kit/compare/v1.38.3...v1.39.0) (2026-11-29)
+
+
+### New
+
+* **events:** an event feed read by seq, followed live, and signed webhooks over it ([#139](https://github.com/escalay/api-kit/issues/139)) ([7c218e7](https://github.com/escalay/api-kit/commit/7c218e7ff19dddb542b26c38ca91865f262990d2))
+
 ## [1.38.3](https://github.com/escalay/api-kit/compare/v1.38.2...v1.38.3) (2026-11-29)
 
 
