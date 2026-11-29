@@ -476,6 +476,9 @@ fact, steps with checkable done-when criteria.
     tools on the owner's MCP only, and the same 404 for a space that exists and one that does not.
 15. Long output (§24): one log per job, addressed by byte offset, read as a cursor with `wait`, as live events that
     resume by `Last-Event-ID` and as text with `Range`, all with the same offsets (the `streams` part).
+16. What happened (§25): one feed numbered by `seq`, read after `?after=` with `nextAfter` and `wait`, followed live with
+    `id` = `seq`, each read held to the caller's `owner`; webhooks signed as Standard Webhooks, their secret shown once,
+    retried and switched off after repeated failures (the `events` and `webhooks` parts).
 
 ## 14. Discovery
 
@@ -833,3 +836,31 @@ reading it uses the same byte offsets, so a client can switch between them witho
   kept byte. Never pretend the log is whole.
 - The text and the live follow are `no-store`, and a snapshot ETag (§8) skips the log's routes: a growing log is
   not a snapshot.
+
+## 25. Events and webhooks
+
+What happened in the app (a build ended, an order shipped) is one feed, so a reader that looks again later misses
+nothing and sees nothing twice.
+
+- **A feed numbered by `seq`.** `GET …/events?after=N` answers the events after `N`, oldest first, and `nextAfter`:
+  the `seq` to read after next, the same as `N` when there was none. `seq` only grows. `_links.next` is the next read
+  with `wait=25`.
+- **Wait, don't poll.** `?wait=N` or `Prefer: wait=N` holds the read until an event matches or the time is up, capped
+  at 25 s, with `Preference-Applied` (as §24).
+- **Follow live.** `Accept: text/event-stream` streams each event as `event: <type>`, `id: <seq>`, the event as
+  data, so a reconnect with `Last-Event-ID` (which wins over `?after=`) resumes after the last one it got; a heartbeat
+  comment keeps a quiet stream open. The feed is `no-store`.
+- **Name and place each event.** `type` is `<noun>.<past-tense verb>` (`build.ended`); `subject` is the id it is
+  about, `scope` what it belongs to (one filter reads a resource's whole story); `data` says what changed, never the
+  whole resource. `owner` says who may see it (none: everyone), and every read a caller makes is held to theirs.
+- **Kept for a while.** A feed keeps a bounded window (days and rows) and its guide says how long; it is not an
+  archive.
+- **Webhooks, signed.** A post carries Standard Webhooks' headers, `webhook-id` (the event's id, the same on every
+  attempt, for the receiver to dedupe on), `webhook-timestamp` and `webhook-signature` (`v1,` HMAC-SHA256 over
+  `id.timestamp.body`), and the envelope `{ type, timestamp, data }`. The secret (`whsec_…`) is in the answer that
+  makes the webhook and nowhere else (`showOnce`, §9); a list or a get never shows it.
+- **Retried, then switched off.** A 2xx delivers; anything else (a redirect too, never followed) is retried with
+  backoff from an outbox in the database, swept at start and on a schedule, so a restart loses nothing; deliveries
+  are at least once. A webhook whose
+  deliveries keep failing is switched off, with an event saying so, until its owner turns it back on.
+- **Agents read the feed.** A webhook is for a service with a URL; an agent waits on the feed. A guide names both.

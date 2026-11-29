@@ -25,6 +25,7 @@ export const GOALS = [
   { goal: 'Put an existing API on the standard', parts: ['core', 'db', 'pagination', 'guide', 'mcp', 'testing'] },
   { goal: 'Lists that page', parts: ['pagination'] },
   { goal: 'Follow a long job’s output: by offset, live, or as a download', parts: ['streams'] },
+  { goal: 'Tell agents and services what happened: a feed read after a seq, and signed webhooks', parts: ['events', 'webhooks'] },
   { goal: 'Agents and MCP clients sign in without a pasted key', parts: ['oauth'], note: 'the owner approves each one on the kit’s page' },
   { goal: 'The owner signs in with a passkey and claims a fresh deployment', parts: ['people', 'setup'] },
   { goal: 'A team: members through Cloudflare Access, with roles', parts: ['people'] },
