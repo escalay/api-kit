@@ -36,7 +36,7 @@ nothing to change there either.
 
 ## core
 
-### Unreleased (after 1.38.2)
+### 1.38.3
 
 - **Fixed: `keptForIsolate` kept a wrapper around the promise `make` returned**, so a promise that fails only for the
   requests awaiting it, as Workers' does once the request that made it ended, left the wrapper pending: it was never
