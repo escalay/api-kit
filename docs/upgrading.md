@@ -394,7 +394,7 @@ Tokens, codes, refresh rows and claims from before grants keep working.
 
 ## streams
 
-### Unreleased (after 1.39.0)
+### 1.40.0
 
 - **Fixed: a live follow (`followLog`) sent `cache-control: no-cache`**, not the `no-store` STANDARD §24 asks for:
   Hono's `streamSSE` replaced the header the part set. It now sends `no-store`. Take streams.
@@ -405,7 +405,7 @@ Nothing to do in any version recorded here.
 
 ## webhooks
 
-### Unreleased (after 1.39.0)
+### 1.40.0
 
 - **Fixed: `verifySignature` compared signatures with `includes`**, in time that depended on where they first
   differed. It now compares each one in full, in time that depends only on its length. A receiver that copied the
@@ -435,7 +435,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.39.0)
+### 1.40.0
 
 - **New: the MCP Tasks extension** (`io.modelcontextprotocol/tasks`, protocol 2026-07-28). A client that declares it
   in its request's client capabilities gets a task at once for a slow call instead of a held request and "Still
