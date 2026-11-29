@@ -36,7 +36,7 @@ nothing to change there either.
 
 ## core
 
-### Unreleased (after 1.40.0)
+### 1.40.1
 
 - **Clearer: a body of the wrong content type** (a raw body sent to a JSON operation) answered `415` with Hono's
   bare "Unsupported Media Type". The detail now names the method, the path and the type that came, and where the
