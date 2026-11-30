@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.44.1](https://github.com/escalay/api-kit/compare/v1.44.0...v1.44.1) (2026-11-30)
+
+
+### Fixed
+
+* **testing:** never take a static route's last word for a sibling's id ([#153](https://github.com/escalay/api-kit/issues/153)) ([d7fc79f](https://github.com/escalay/api-kit/commit/d7fc79fc9e09b678a81e1bc6558fa4fe3ba12406))
+
 ## [1.44.0](https://github.com/escalay/api-kit/compare/v1.43.0...v1.44.0) (2026-11-30)
 
 
