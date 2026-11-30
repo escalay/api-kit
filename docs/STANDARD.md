@@ -105,6 +105,16 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
 - `info.description` says what the API is and where to start; `externalDocs` points at `/llms.txt`; `x-tagGroups`
   orders the sidebar; `security` is global with `security: []` on open routes.
 - `lintOpenApi(doc)` in the app's tests must return `[]`.
+- Every operation works tried as the document shows it. Every JSON request body and every JSON 2xx answer has an
+  `example` (on the route's media, on its named schema, or through `createAgentApi({ examples })`), and each fits its
+  own schema; sent as it is, with its parameters' examples (or ids a test made), every operation answers 2xx with an
+  answer that fits the schema documented for that status. Without examples a docs client (Scalar at `/docs`) makes a
+  body up from the schema, `""` for every string and `{ "additionalProperty": "" }` for a record, and the API refuses
+  what it made up. A request example is small and real: what a person would send first, safe to send twice where it
+  can be (`ifExists: "return"`, `?dryRun=true`). Answers are best captured from a real run (`examplesRun`'s
+  `onAnswer`), with links on `https://api.example.com`. `examplesCheck(doc)` and `examplesRun(app, doc)` in the app's
+  tests (`test/examples.test.ts`) must return `[]`; an operation that cannot succeed from an example (a WebAuthn answer
+  to a fresh challenge) is named in `expect` with the status it gives, so the exception is written down.
 - With OAuth on, the reference signs in by itself: "Get a token" on `/docs` uses the built-in client `client_docs`
   (`DOCS_CLIENT`), which is never registered or stored. Its only redirect is the deployment's own `/docs`, PKCE is
   required as for any client, and it asks for every scope, so each route in the reference answers after one approval;
@@ -491,13 +501,13 @@ fact, steps with checkable done-when criteria.
 ## 13. Checklist for a new API
 
 1. `createAgentApi({ title, version, description, tags, tagGroups, auth })`.
-2. Routes with `createRoute`: HAL responses, `problemResponses`, cursor pages, real `example`s; every accepted query
-   parameter in the route's query schema (anything else is a `400`).
+2. Routes with `createRoute`: HAL responses, `problemResponses`, cursor pages, real `example`s on every body and
+   answer; every accepted query parameter in the route's query schema (anything else is a `400`).
 3. `GET /api` root with links and counts.
 4. `guide/` with `llms.txt`, `agents/` and a skill folder, the code-derived parts as generated placeholders;
    `serveGuide`.
 5. MCP tools over the routes; `mountMcp`; a stdio entry; `serveAiCatalog` last.
-6. Tests: `lintOpenApi`, `guideRoutes`, `guideGaps` (with the doc and tools), `toolRoutes`, `toolsRun` (every tool, run), contract tests per route,
+6. Tests: `lintOpenApi`, `examplesCheck` and `examplesRun` (every operation, tried as `/docs` shows it), `guideRoutes`, `guideGaps` (with the doc and tools), `toolRoutes`, `toolsRun` (every tool, run), contract tests per route,
    an MCP round trip, and one agent given only `/llms.txt` and a key doing a real task (note where it stalls).
 7. Keys minted per client into your secret store; hashes into `API_KEYS`; Access app with the bypass paths, `/.well-known`
    and `/robots.txt` included.

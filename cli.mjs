@@ -608,6 +608,7 @@ const fieldVarsOf = (fields) => {
     __line_fields__: fields.slice(1).filter((field) => field.type !== 'string[]' && field.input !== FIELD_TYPES.text.input).map((field) => ` · ${snakeOf(field.name).replaceAll('_', ' ')} \${row.${field.name}${field.optional ? " ?? '–'" : ''}}`).join(''),
     __sample__: `{ ${fields.map((field) => `${field.name}: ${literal(field.made)}`).join(', ')} }`,
     __sample_entries__: fields.map((field) => `${field.name}: ${literal(field.made)}`).join(', '),
+    __card_example_entries__: fields.map((field) => `${field.name}: ${literal(field.made)}`).join(', '),
     __patch_entries__: `${last.name}: ${literal(last.changed)}`,
     __create_flags__: fields.filter((field) => !field.optional).map((field) => flagOf(field)).join(' '),
     __edit_flags__: flagOf(last, last.changed),
@@ -638,6 +639,7 @@ const underVarsOf = (root, parent, name, fieldVars) => {
     // Deleting the parent deletes its rows here: node:sqlite and D1 both keep foreign keys
     __sql_columns__: `"${snakeOf(field)}" text not null references ${names.__table__}(id) on delete cascade, ${fieldVars.__sql_columns__}`,
     __out_fields__: `${field}: z.string(), ${fieldVars.__out_fields__}`,
+    __card_example_entries__: `${field}: '0d9e8f7a-6b5c-4d3e-9f21-0a1b2c3d4e5f', ${fieldVars.__card_example_entries__}`,
     __card_fields__: `${field}: string; ${fieldVars.__card_fields__}`,
   }
 }

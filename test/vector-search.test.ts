@@ -1,7 +1,7 @@
 import { z } from '@hono/zod-openapi'
 import { describe, expect, it } from 'vitest'
 import { inProcess } from '../src/mcp/index.js'
-import { lintOpenApi, toolRoutes } from '../src/testing/index.js'
+import { examplesCheck, examplesRun, lintOpenApi, toolRoutes } from '../src/testing/index.js'
 import { registerVectorSearch, vectorSearchTools } from '../src/vector-search/index.js'
 import { createAgentApi, hashApiKey, parseApiKeys } from '../src/index.js'
 import { createEmbedder } from '../src/vectors/index.js'
@@ -142,5 +142,14 @@ describe('vector search', () => {
     const similar = tools.find((tool) => tool.name === 'similar_logos')!
     expect((await colonIds(similar.call(similar.input.parse({ slug: 'logo:fox', limit: 1 }) as never), { token: KEY, clientId: 'agent', scopes: [], extra: { headers: auth } })).status).toBe(200)
     expect(tools[1]!.description).toContain('assets.example.com')
+  })
+})
+
+describe('the vector search examples', () => {
+  it('give every operation an example that works as it is', async () => {
+    const app = sampleApi()
+    const doc = await (await app.request('/openapi.json', { headers: auth })).json()
+    expect(examplesCheck(doc)).toEqual([])
+    expect(await examplesRun(app, doc, { headers: auth, params: { slug: 'fox' } })).toEqual([])
   })
 })

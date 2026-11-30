@@ -51,7 +51,7 @@ Routes:
 
 ```
 GET   /api/features         every feature for you: on, own, source, reason, blockedBy, needs, alsoOff, unavailable, overrides; providers, writable, locked, unknownOff
-GET   /api/features/{key}   one feature
+GET   /api/features/{key}   one feature (both {key} routes only once the catalog has a feature)
 PATCH /api/features/{key}   { on: true | false | null, scope? } (owner only) → { dryRun, changes, feature }; ?dryRun=true changes nothing
 ```
 

@@ -1,6 +1,6 @@
 /** The owner's sharing routes as OpenAPI contracts: a space's sharing, its invites made, listed, read and revoked, and its members listed, read, removed and invited again. */
 import { createRoute, z } from '@hono/zod-openapi'
-import { HAL_JSON, LinksSchema } from '../core/hal.js'
+import { EXAMPLE_ORIGIN, HAL_JSON, LinksSchema } from '../core/hal.js'
 import { problemResponses } from '../core/problem.js'
 import { cursorQuery, limitQuery, pageSchema } from '../pagination/index.js'
 import { ENDED_REASONS, LIFETIMES, SCOPES, VIAS } from './schema.js'
@@ -13,6 +13,10 @@ export const sharingRoutes = ({ path, tag }: { path: string; tag: string }) => {
   const space = z.string().min(1).max(200).openapi({ description: 'The space’s name, as in its address.', example: 'soups' })
   const id = z.string().min(1).max(80).openapi({ description: 'The invite’s id, from the list.', example: 'inv_0mh2k1x9zabcdefghjk' })
   const ok = <Schema extends z.ZodTypeAny>(description: string, schema: Schema) => ({ content: { [HAL_JSON]: { schema } }, description })
+  const spaceAt = `${path}/soups`
+  const invite = { id: 'inv_0mh2k1x9zabcdefghjk', label: 'Sam', invitedBy: 'owner@example.com', scope: 'read' as const, lifetime: '30d' as const, state: 'open' as const, createdAt: '2026-11-30T09:00:00.000Z', redeemBy: '2026-12-01T09:00:00.000Z', revokedAt: null, _links: { self: { href: `${EXAMPLE_ORIGIN}${spaceAt}/invites/inv_0mh2k1x9zabcdefghjk` } } }
+  const member = { id: 'mem_0mh2k1x9zabcdefghjk', label: 'Sam', appName: 'Claude', returnsTo: 'claude.ai', via: 'invite' as const, scope: 'read' as const, lifetime: '30d' as const, state: 'active' as const, joinedAt: '2026-11-30T09:10:00.000Z', expiresAt: '2026-12-30T09:10:00.000Z', lastSeenAt: '2026-11-30T10:00:00.000Z', endedAt: null, endedReason: null, _links: { self: { href: `${EXAMPLE_ORIGIN}${spaceAt}/members/mem_0mh2k1x9zabcdefghjk` } } }
+  const newInvite = { ...invite, address: `${EXAMPLE_ORIGIN}/s/soups/mcp`, code: 'BDKM-QXTW', message: `Connect your app to ${EXAMPLE_ORIGIN}/s/soups/mcp, then type BDKM-QXTW on the page it opens. It works once, within a day.` }
 
   const SharingSchema = z
     .object({
@@ -21,7 +25,7 @@ export const sharingRoutes = ({ path, tag }: { path: string; tag: string }) => {
       openInvites: z.number().int().openapi({ description: 'Invites not yet used, revoked or expired.' }),
       _links: LinksSchema,
     })
-    .openapi('Sharing', { description: 'How a space is shared: how many invites are open.' })
+    .openapi('Sharing', { description: 'How a space is shared: how many invites are open.', example: { space: 'soups', title: 'Soups', openInvites: 1, _links: { self: { href: `${EXAMPLE_ORIGIN}${spaceAt}/sharing` } } } })
   const InviteSchema = z
     .object({
       id: z.string().openapi({ example: 'inv_0mh2k1x9zabcdefghjk' }),
@@ -35,20 +39,20 @@ export const sharingRoutes = ({ path, tag }: { path: string; tag: string }) => {
       revokedAt: z.string().nullable(),
       _links: LinksSchema,
     })
-    .openapi('Invite', { description: 'An invite to one space for one person: single use, within a day. Its code is never shown again.' })
+    .openapi('Invite', { description: 'An invite to one space for one person: single use, within a day. Its code is never shown again.', example: invite })
   const NewInviteSchema = InviteSchema.extend({
     address: z.string().openapi({ description: 'The space’s address: the invitee connects their app here, then types the code on the page it opens.', example: 'https://sample.example.test/s/soups/mcp' }),
     code: z.string().openapi({ description: 'The code the invitee types on the sign-in page, shown only in this answer.', example: 'BDKM-QXTW' }),
     message: z.string().openapi({ description: 'The address and code in words, ready for the owner to send. Never sent by the app.' }),
-  }).openapi('NewInvite', { description: 'An invite just made, with its code, shown this once.' })
+  }).openapi('NewInvite', { description: 'An invite just made, with its code, shown this once.', example: newInvite })
   const InviteInputSchema = z
     .object({
       label: z.string().trim().min(1).max(80).regex(PLAIN_TEXT, 'no control, bidi or zero-width characters').openapi({ description: 'Who it is for, as the owner will recognise them (80 characters at most).', example: 'Sam' }),
       scope: z.enum(SCOPES).default('read').openapi({ description: '`read` (the default) or `write`.' }),
       lifetime: z.enum(LIFETIMES).default('30d').openapi({ description: '`7d`, `30d` (the default) or `until_revoked`; an agent may give only `7d` or `30d`.' }),
     })
-    .openapi('InviteInput', { description: 'Who an invite is for, what it allows and for how long.' })
-  const InvitePageSchema = pageSchema('InvitePage', 'invites', InviteSchema, 'A page of a space’s invites, newest first.')
+    .openapi('InviteInput', { description: 'Who an invite is for, what it allows and for how long.', example: { label: 'Sam', scope: 'read', lifetime: '30d' } })
+  const InvitePageSchema = pageSchema('InvitePage', 'invites', InviteSchema, 'A page of a space’s invites, newest first.', { path: `${spaceAt}/invites`, items: [invite] })
   const memberId = z.string().min(1).max(80).openapi({ description: 'The member’s id, from the list.', example: 'mem_0mh2k1x9zabcdefghjk' })
   const MemberSchema = z
     .object({
@@ -67,8 +71,8 @@ export const sharingRoutes = ({ path, tag }: { path: string; tag: string }) => {
       endedReason: z.enum(ENDED_REASONS).nullable(),
       _links: LinksSchema,
     })
-    .openapi('Member', { description: 'One app signed in to a space, by invite or by the owner’s approval. Removed and replaced members are not shown.' })
-  const MemberPageSchema = pageSchema('MemberPage', 'members', MemberSchema, 'A page of a space’s members, newest first.')
+    .openapi('Member', { description: 'One app signed in to a space, by invite or by the owner’s approval. Removed and replaced members are not shown.', example: member })
+  const MemberPageSchema = pageSchema('MemberPage', 'members', MemberSchema, 'A page of a space’s members, newest first.', { path: `${spaceAt}/members`, items: [member] })
 
   return {
     get: createRoute({

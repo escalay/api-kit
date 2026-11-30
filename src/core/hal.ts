@@ -74,9 +74,12 @@ export const linksOf = (origin: string, targets: Record<string, LinkTarget>): Li
       }),
   )
 
+/** The origin every example in the document uses for its links (`https://api.example.com`). */
+export const EXAMPLE_ORIGIN = 'https://api.example.com'
+
 export const LinkSchema = z
   .object({
-    href: z.string().url().openapi({ description: 'Absolute URL to follow.', example: 'https://api.example.com/api/v1/cooks/123' }),
+    href: z.string().url().openapi({ description: 'Absolute URL to follow.', example: `${EXAMPLE_ORIGIN}/api/v1/items/itm_1` }),
     title: z.string().optional().openapi({ description: 'What is at the other end, in a few words.' }),
     templated: z.boolean().optional().openapi({ description: 'True when `href` is a URI template (RFC 6570) to fill in first.' }),
     type: z.string().optional().openapi({ description: 'Media type of the target when it is not HAL JSON (an image, Markdown).' }),
@@ -85,5 +88,5 @@ export const LinkSchema = z
 
 export const LinksSchema = z.record(z.string(), LinkSchema).openapi('Links', {
   description: 'HAL `_links`: relation name → link. `self` is always present; follow links instead of building URLs.',
-  example: { self: { href: 'https://api.example.com/api/v1/cooks/123' } },
+  example: { self: { href: `${EXAMPLE_ORIGIN}/api/v1/items/itm_1` } },
 })

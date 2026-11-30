@@ -27,7 +27,7 @@ import {
   type SetupStep,
   type StoredAnswer,
 } from '../src/index.js'
-import { lintOpenApi, softAuthenticator, toolRoutes, toolsRun } from '../src/testing/index.js'
+import { examplesCheck, examplesRun, lintOpenApi, softAuthenticator, toolRoutes, toolsRun } from '../src/testing/index.js'
 
 const KEY = 'deploy-key'
 const CODE = 'K7Q2-9XMD'
@@ -515,5 +515,37 @@ describe('the setup checklist', () => {
       { id: 'broken', ok: false, optional: true, detail: 'The check failed: boom', switchedOff: false },
       { id: 'sending', ok: false, switchedOff: true },
     ])
+  })
+})
+
+describe('the people and setup examples', () => {
+  it('give every operation an example that works as it is, the passkey ceremonies excepted', async () => {
+    const { app, asKey, claimAsOwner } = await setup()
+    // The owner's browser, signed in, with a second passkey to remove, a person and a domain on the team
+    const { owner } = await claimAsOwner()
+    const phoneKey = await softAuthenticator()
+    const { challengeId, options } = await owner.json('POST', '/api/session/passkeys/register/options', {})
+    await owner.json('POST', '/api/session/passkeys/register/verify', { challengeId, response: await phoneKey.register(options, ORIGIN), name: 'Phone' })
+    const passkeys = await owner.json('GET', '/api/session/passkeys')
+    const phone = passkeys._embedded.passkeys.find((passkey: { name: string }) => passkey.name === 'Phone').id
+    await asKey('/api/team', { method: 'POST', body: JSON.stringify({ domain: 'example.org' }) })
+    const team = await (await asKey('/api/team', { method: 'POST', body: JSON.stringify({ email: 'bob@example.org', role: 'member' }) })).json()
+    const bob = team.people.find((person: { email: string }) => person.email === 'bob@example.org').id
+    const full = await (await app.request(`${ORIGIN}/openapi.json`, { headers: { authorization: `Bearer ${KEY}` } })).json()
+    // The people and setup operations; keys has its own test
+    const only = (keep: (path: string) => boolean) => ({ ...full, paths: Object.fromEntries(Object.entries(full.paths).filter(([path]) => keep(path))) })
+    const doc = only((path) => !path.startsWith('/api/keys') && path !== '/api/me' && path !== '/api/health' && !path.startsWith('/api/setup'))
+    expect(examplesCheck(only((path) => !path.startsWith('/api/keys') && path !== '/api/me' && path !== '/api/health'))).toEqual([])
+    // Setup on a deployment no one has claimed yet, where its example claim works
+    const fresh = await setup()
+    expect(await examplesRun(fresh.app, only((path) => path.startsWith('/api/setup')), { headers: { authorization: `Bearer ${KEY}` } })).toEqual([])
+    const failures = await examplesRun(app, doc, {
+      headers: { cookie: owner.cookie(), 'sec-fetch-site': 'same-origin', origin: ORIGIN },
+      paramsFor: { '/api/session/passkeys/{id}': { id: phone }, '/api/team/people/{id}': { id: bob }, '/api/team/domains/{domain}': { domain: 'example.org' } },
+      // A WebAuthn answer signs one fresh challenge: no example can, so these two are tried in a browser
+      expect: { 'POST /api/session/passkeys/register/verify': 400, 'POST /api/session/passkeys/login/verify': 400 },
+    })
+    if (process.env.SHOW) console.log(failures.join('\n'))
+    expect(failures).toEqual([])
   })
 })

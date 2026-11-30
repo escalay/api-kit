@@ -41,6 +41,8 @@ export type BoardsConfig = {
   /** What a ref looks like (default `BOARD_REF`, `<type>:<id>`). */
   refPattern?: RegExp
   refExample: string
+  /** The card of `refExample`, shown in the document's examples (boards and suggestions); without it they show none. */
+  itemExample?: unknown
   tag?: string
   /** Cards for refs like those on a board, best first, leaving out what is on it. */
   suggestions?: (refs: string[], limit: number, origin: string) => unknown[]

@@ -99,6 +99,7 @@ first feature in `src/features/index.ts`.
 | `.agents/skills/` | skills for developing this repository (`.claude/skills` links here). Never served, and marked `metadata.internal: true` so installing from the repository does not offer them |
 | `skills.sh.json` | tells `npx skills add <this repository> -y` that the product's skill is in `guide/skills/` |
 | `test/api.test.ts` | every route linted, every MCP tool run (`toolsRun`), every guide placeholder filled and every route the guide names real (`guideRoutes`) |
+| `test/examples.test.ts` | every operation sent as `/docs` shows it answers 2xx with an answer that fits its schema (`examplesRun`, ids from the features' samples), and every body and answer has an example that fits (`examplesCheck`). A new route writes its request and answer examples |
 | `container/entrypoint.sh` | the env allowlist: the API sees only the variables it reads (`test/env.test.ts` keeps it equal to `Env`) | <!-- runtime:node -->
 
 ## Rules

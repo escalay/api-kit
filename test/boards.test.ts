@@ -4,7 +4,7 @@ import { boardRef, boardTools, parseBoardRef, registerBoards } from '../src/boar
 import { BoardsError, createBoardsClient } from '../src/browser/boards-client.js'
 import { createAgentApi, hashApiKey, LinksSchema, parseApiKeys, testDb } from '../src/index.js'
 import { inProcess } from '../src/mcp/index.js'
-import { lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
+import { examplesCheck, examplesRun, lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
 
 const KEY = 'agent-key'
 const LOGOS: Record<string, string> = { fox: 'Fox Films', bird: 'Bird Air', sun: 'Sun Bank' }
@@ -16,6 +16,7 @@ const sampleApi = async () => {
     db: await testDb(),
     item: Card,
     refExample: 'logo:fox',
+    itemExample: { slug: 'fox', client: 'Fox Films', _links: { self: { href: 'https://api.example.com/api/logos/fox' } } },
     itemOf: (ref, origin) => {
       const slug = ref.slice('logo:'.length)
       return LOGOS[slug] ? { slug, client: LOGOS[slug], _links: { self: { href: `${origin}/api/logos/${slug}` } } } : null
@@ -192,5 +193,15 @@ describe('boards', () => {
     const error = await client.get(saved.id).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(BoardsError)
     expect(error).toMatchObject({ status: 404, code: 'not_found' })
+  })
+})
+
+describe('the boards examples', () => {
+  it('give every operation an example that works as it is', async () => {
+    const app = await sampleApi()
+    const board = (await (await call(app, 'POST', '/api/boards', { name: 'Examples' })).json()) as { id: string }
+    const doc = await (await call(app, 'GET', '/openapi.json')).json()
+    expect(examplesCheck(doc)).toEqual([])
+    expect(await examplesRun(app, doc, { headers: { authorization: `Bearer ${KEY}` }, params: { id: board.id } })).toEqual([])
   })
 })

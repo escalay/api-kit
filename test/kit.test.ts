@@ -12,7 +12,7 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { createAgentApi, errorHandler, problemResponse, rateLimit, sortQuery, decodeCursor, originOf, fillTemplate, guideFiles, guideModuleSource, HAL_JSON, linksOf, LinksSchema, mintApiKey, pageOf, pageSchema, parseApiKeys, pathWith, problemResponses, ProblemError, serveAiCatalog, serveGuide, snapshotEtag, tarGz, wantsMarkdown } from '../src/index.js'
 import { guideSkillProblems, guideSkills, inProcess, mcpResource, mcpServerFactory, mcpTool, mountMcp, routeOf } from '../src/mcp/index.js'
-import { callMcp, guideGaps, guideRoutes, lintOpenApi, toolRoutes } from '../src/testing/index.js'
+import { callMcp, examplesCheck, examplesRun, guideGaps, guideRoutes, lintOpenApi, toolRoutes } from '../src/testing/index.js'
 import { migrate, openDb } from '../src/db/index.js'
 import { OAUTH_MIGRATIONS } from '../src/oauth/schema.js'
 import { createOAuth, generateOAuthKey, memoryOAuthStore } from '../src/oauth/index.js'
@@ -54,7 +54,7 @@ const sampleApi = async ({ private: hidden = false, toolsTtlMs }: { private?: bo
       description: 'Every app, one page at a time; follow `_links.next`.',
       tags: ['Apps'],
       request: { query: z.object({ limit: z.coerce.number().int().min(1).max(10).default(1).openapi({ description: 'Per page.' }), cursor: z.string().optional().openapi({ description: 'From `_links.next`.' }) }) },
-      responses: { 200: { description: 'A page.', content: { [HAL_JSON]: { schema: AppPageSchema } } }, ...problemResponses(400, 401) },
+      responses: { 200: { description: 'A page.', content: { [HAL_JSON]: { schema: AppPageSchema, example: { count: 1, _links: { self: { href: 'https://api.example.com/api/v1/apps?limit=1' } }, _embedded: { apps: [{ id: 'a1', name: 'Alpha', _links: { self: { href: 'https://api.example.com/api/v1/apps/a1' } } }] } } } } }, ...problemResponses(400, 401) },
     }),
     (c) => {
       const { limit, cursor } = c.req.valid('query')
@@ -73,7 +73,7 @@ const sampleApi = async ({ private: hidden = false, toolsTtlMs }: { private?: bo
       description: 'An app by its id, with links to follow.',
       tags: ['Apps'],
       request: { params: z.object({ id: z.string().openapi({ description: 'The app id.', example: 'a1' }) }) },
-      responses: { 200: { description: 'The app.', content: { [HAL_JSON]: { schema: AppSchema } } }, ...problemResponses(401, 404) },
+      responses: { 200: { description: 'The app.', content: { [HAL_JSON]: { schema: AppSchema, example: { id: 'a1', name: 'Alpha', _links: { self: { href: 'https://api.example.com/api/v1/apps/a1' } } } } } }, ...problemResponses(401, 404) },
     }),
     (c) => {
       const found = apps.find((one) => one.id === c.req.valid('param').id)
@@ -86,8 +86,8 @@ const sampleApi = async ({ private: hidden = false, toolsTtlMs }: { private?: bo
   app.openapi(
     createRoute({
       method: 'post', path: '/api/v1/notes', operationId: 'createNote', summary: 'Add a note', description: 'Adds a note and says how many exist.', tags: ['Apps'],
-      request: { body: { required: true, content: { 'application/json': { schema: z.object({ text: z.string() }).openapi('NoteInput', { description: 'A note.' }) } } } },
-      responses: { 201: { description: 'Added.', content: { [HAL_JSON]: { schema: z.object({ count: z.number() }).openapi('NoteCount', { description: 'How many notes.' }) } } }, ...problemResponses(400, 401, 409, 422, 429) },
+      request: { body: { required: true, content: { 'application/json': { schema: z.object({ text: z.string() }).openapi('NoteInput', { description: 'A note.' }), example: { text: 'Alpha needs a new icon' } } } } },
+      responses: { 201: { description: 'Added.', content: { [HAL_JSON]: { schema: z.object({ count: z.number() }).openapi('NoteCount', { description: 'How many notes.' }), example: { count: 1 } } } }, ...problemResponses(400, 401, 409, 422, 429) },
     }),
     (c) => c.json({ count: ++notes }, 201),
   )
@@ -253,6 +253,9 @@ describe('the standard API', () => {
     expect(doc.components.securitySchemes.apiKey).toMatchObject({ type: 'http', scheme: 'bearer' })
     expect(doc.paths['/api/health'].get.security).toEqual([])
     expect(lintOpenApi(doc)).toEqual([])
+    // Every operation works sent as the document shows it, and every body and answer has an example that fits
+    expect(examplesCheck(doc)).toEqual([])
+    expect(await examplesRun(app, doc, { headers: auth })).toEqual([])
     expect(lintOpenApi({ paths: { '/x': { get: { operationId: 'Bad-Id', responses: { '200': {} } } } } })).toEqual([
       'GET /x: operationId "Bad-Id" is not camelCase',
       'GET /x: no summary',
@@ -432,12 +435,12 @@ describe('the copy-in CLI', () => {
     expect((await app.request('/llms.txt', { headers: auth })).status).toBe(200)
   })
 
-  it('gives every new app’s test/api.test.ts each check the testing README’s Wire it runs', async () => {
+  it('gives every new app’s tests (test/api.test.ts, test/examples.test.ts) each check the testing README’s Wire it runs', async () => {
     const readme = await kitText('testing/README.md')
     const wireIt = readme.slice(readme.indexOf('## Wire it')).match(/```ts\n([\s\S]*?)```/)![1]!
     const checks = [...wireIt.matchAll(/expect\((?:await )?(\w+)\(/g)].map(([, name]) => name!)
     expect(checks).toContain('guideRoutes')
-    const test = await readFile(join(import.meta.dirname, '..', 'templates/app/test/api.test.ts'), 'utf8')
+    const test = (await Promise.all(['api', 'examples'].map((name) => readFile(join(import.meta.dirname, '..', `templates/app/test/${name}.test.ts`), 'utf8')))).join('\n')
     expect(checks.filter((name) => !test.includes(`${name}(`))).toEqual([])
   })
 
@@ -1151,7 +1154,7 @@ describe('the copy-in CLI', () => {
       // Plain output: CI asks for colour, which would sit between the words matched below
       const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
-      expect(tests.stdout).toMatch(/Tests\s+21 passed/)
+      expect(tests.stdout).toMatch(/Tests\s+23 passed/)
       // AGENTS.md's Try it, as written: a key from `kit key`, the REST call and the MCP call it gives
       const agents = await readFile(join(app, 'AGENTS.md'), 'utf8')
       const tryIt = agents.slice(agents.indexOf('## Try it'), agents.indexOf('## How changes ship'))
@@ -2404,7 +2407,7 @@ describe('the copy-in CLI', () => {
       // Node, workerd and happy-dom: the API's tests, the Worker over D1, and the browser app's page
       const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
-      expect(tests.stdout).toMatch(/Test Files\s+4 passed/)
+      expect(tests.stdout).toMatch(/Test Files\s+5 passed/)
     } finally {
       await rm(parent, { recursive: true, force: true })
     }

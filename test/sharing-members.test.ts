@@ -5,6 +5,7 @@ import { createAgentApi, testDb } from '../src/index.js'
 import { createSharing, sharingInvites, sharingMembers, sharingOf } from '../src/sharing/index.js'
 import { BAKES, grantOf, grantsApp, SOUPS } from './sharing-grants-contract.js'
 import { DAY, HOUR } from './sharing-rows.js'
+import { examplesCheck, examplesRun } from '../src/testing/index.js'
 
 const KEY = 'owner-key'
 
@@ -309,5 +310,19 @@ describe('forget', () => {
     await Promise.all([exchanged, sharing.forget('sp_soups')])
     const live = (await repo.listMembers('sp_soups', { limit: 10 })).filter((row) => row.endedAt === null)
     expect(live).toEqual([])
+  })
+})
+
+describe('the sharing examples', () => {
+  it('give every operation an example that works as it is', async () => {
+    const { makeInvite, join, memberIdOf, byKey, app } = await box()
+    // A member to read, invite again and remove, and an invite to read and revoke
+    const token = (await join(await makeInvite('soups', { label: 'Sam' }))).tokens.access_token
+    const member = await memberIdOf(token)
+    const open = await makeInvite('soups', { label: 'Ada' })
+    const full = await (await byKey('/openapi.json')).json()
+    const doc = { ...full, paths: Object.fromEntries(Object.entries(full.paths).filter(([path]) => path.startsWith('/api/spaces/'))) }
+    expect(examplesCheck(doc)).toEqual([])
+    expect(await examplesRun(app, doc, { headers: { authorization: `Bearer ${KEY}` }, params: { space: 'soups' }, paramsFor: { '/api/spaces/{space}/invites/{id}': { id: open.id }, '/api/spaces/{space}/members/{id}': { id: member }, '/api/spaces/{space}/members/{id}/invite-again': { id: member } } })).toEqual([])
   })
 })

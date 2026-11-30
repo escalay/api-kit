@@ -324,7 +324,7 @@ export const switches = <C extends Catalog>({ catalog, providers, off = [], path
     return { featureOf, overrides, licenseView }
   }
 
-  /** Registers `GET {path}`, `GET` and `PATCH {path}/{key}`. */
+  /** Registers `GET {path}`, and `GET` and `PATCH {path}/{key}` once the catalog has a feature. */
   const register = async (app: OpenAPIHono, { isOwner, onSwitch, tag = SWITCHES_TAG.name }: SwitchesRegisterOptions) => {
     const routes = switchRoutes({ path, tag, keys })
     const known = (name: string) => {
@@ -365,8 +365,11 @@ export const switches = <C extends Catalog>({ catalog, providers, off = [], path
       return c.json({ dryRun: false, key, scope, on, changes, feature: (await listFor(c, true)).featureOf(key) }, 200, { 'cache-control': 'no-store' })
     }
     app.openapi(routes.list, list)
-    app.openapi(routes.get, get)
-    app.openapi(routes.update, update)
+    // With nothing in the catalog there is no feature to read or switch: the document offers only the list
+    if (keys.length) {
+      app.openapi(routes.get, get)
+      app.openapi(routes.update, update)
+    }
   }
 
   return { catalog, keys, unknownOff, stateOf, isOn, assertOn, gate, gated, set, register }

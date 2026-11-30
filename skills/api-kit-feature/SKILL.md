@@ -105,7 +105,15 @@ first (`db.delete(recipes).where(eq(recipes.shelfId, id))` before its own row).
 - `cli` names its command, noun then verb, with an example: `cli: { name: 'reading-list view', examples: [{ run:
   'reading-list view rl_123', about: 'One list with its books' }] }`. Rules and jobs: the `api-kit-cli` skill.
 - `samples` in `index.ts` gives each tool arguments that work, creating what the tool needs first. A tool with no
-  sample fails `toolsRun`.
+  sample fails `toolsRun`, and `test/examples.test.ts` takes its route's ids from them (`paramsOfTools`).
+
+## Examples
+
+`/docs` sends what the document shows, so every JSON body and answer carries a real `example` (`kit feature` writes
+them from `--fields`): a request a person would send first, an answer as the route really gives it. Without one Scalar
+makes a body up (`{ "additionalProperty": "" }`) that the API refuses. Write the request example by hand; capture the
+answers from a run with `examplesRun`'s `onAnswer`, links on `https://api.example.com`. An operation that cannot work
+from an example goes in `expect` with its status, so the exception is written down.
 - **Toolset**: a tool without `toolset` is in `core`, which every agent loads. A feature for one kind of work (building
   automations, admin) puts its tools in a set: `inToolset('flows', tools)` (`kit feature <name> --toolset flows`
   makes it so), and the kit's parts take `toolset` (`keyTools({ toolset: 'admin' })`); each playbook that uses them
@@ -119,12 +127,14 @@ first (`db.delete(recipes).where(eq(recipes.shelfId, id))` before its own row).
 | Every route is documented to the standard | `lintOpenApi(doc)` returns `[]` in `test/api.test.ts` |
 | Every tool lands on a real route | `toolRoutes(TOOLS, doc)` returns `[]` |
 | Every tool runs | `toolsRun(TOOLS, app, samples)` returns `[]` |
+| Every body and answer has an example that fits | `examplesCheck(doc)` returns `[]` in `test/examples.test.ts` |
+| Every operation works tried from `/docs` | `examplesRun(app, doc, { headers, paramsFor })` returns `[]` |
 | The guide has no empty placeholder | `guideGaps(...)` returns `[]` |
 | The guide module is current | `pnpm guide`, then the `guide.gen.ts` test |
 | Every tool has a command and an example | `cliGaps({ tools: TOOLS })` returns `[]`; with `sdk/`, also `pnpm sdk:types` |
 | `core` stays lean, playbooks name their sets | `toolsetGaps(TOOLS, guideFiles(GUIDE_DIR))` returns `[]` |
 
-All seven run with `pnpm test`.
+All nine run with `pnpm test`.
 
 ## Done when
 

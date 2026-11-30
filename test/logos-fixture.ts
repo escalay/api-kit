@@ -51,6 +51,7 @@ export const sampleApi = ({ embedder = fakeEmbedder() as Embedder | null, spaces
     keyOf: keyOf ?? undefined,
     filters: { shape: { decade: z.string().optional().openapi({ description: 'Only this decade, e.g. 1970s.' }) }, keep: ({ decade }) => (decade ? (key) => LOGOS[key]?.decade === decade : undefined) },
     imageHosts: ['assets.example.com'],
+    itemExample: { id: 'fox', card: { id: 'logo:fox', client: 'Fox Films', _links: { self: { href: 'https://api.example.com/api/logos/fox' } } } },
     fetchImpl,
     minZ,
   })

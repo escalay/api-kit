@@ -1,11 +1,13 @@
 /** The feature switches as OpenAPI contracts: the list, one feature, and the owner's switch. */
 import { createRoute, z } from '@hono/zod-openapi'
-import { HAL_JSON, LinksSchema } from '../core/hal.js'
+import { EXAMPLE_ORIGIN, HAL_JSON, LinksSchema } from '../core/hal.js'
 import { problemResponses } from '../core/problem.js'
 
 export const switchRoutes = ({ path, tag, keys }: { path: string; tag: string; keys: readonly string[] }) => {
   // A key from the catalog, or none: an empty catalog's document names no feature the app lacks
   const example = keys[0]
+  const shown = example ?? 'digest'
+  const featureExample = { key: shown, title: 'Daily digest', description: 'One mail a day with what changed.', on: true, own: true, source: 'database', reason: 'STATIC', scope: 'everyone', changedBy: 'owner@example.com', changedAt: '2026-11-14T09:00:00.000Z', blockedBy: [], default: true, locked: false, needs: [], alsoOff: [], unavailable: null, overrides: [{ scope: 'everyone', on: true, changedBy: 'owner@example.com', changedAt: '2026-11-14T09:00:00.000Z' }], _links: { self: { href: `${EXAMPLE_ORIGIN}${path}/${shown}` }, list: { href: `${EXAMPLE_ORIGIN}${path}` } } }
   const OverrideSchema = z.object({
     scope: z.string().openapi({ description: 'Who it applies to: `everyone`, `person:<email>` or `key:<name>`.', example: 'everyone' }),
     on: z.boolean(),
@@ -38,7 +40,7 @@ export const switchRoutes = ({ path, tag, keys }: { path: string; tag: string; k
       overrides: z.array(OverrideSchema).openapi({ description: 'The stored switches for it: everyone’s and your own; an owner sees every person’s and key’s too.' }),
       _links: LinksSchema,
     })
-    .openapi('Feature', { description: 'One switchable feature, as it is for the caller, and the switches stored for it.' })
+    .openapi('Feature', { description: 'One switchable feature, as it is for the caller, and the switches stored for it.', example: featureExample })
   const ChangeSchema = z.object({ key: z.string(), on: z.boolean().openapi({ description: 'What it would be (or now is).' }), was: z.boolean() })
   const SwitchedSchema = z
     .object({
@@ -49,7 +51,7 @@ export const switchRoutes = ({ path, tag, keys }: { path: string; tag: string; k
       changes: z.array(ChangeSchema).openapi({ description: 'Every feature whose state changes for that scope, this one and those that need it.' }),
       feature: FeatureSchema,
     })
-    .openapi('FeatureSwitched', { description: 'A switch made, or with `dryRun`, what it would change.' })
+    .openapi('FeatureSwitched', { description: 'A switch made, or with `dryRun`, what it would change.', example: { dryRun: true, key: shown, scope: 'everyone', on: false, changes: [{ key: shown, on: false, was: true }], feature: featureExample } })
   const keyParam = z.object({ key: z.string().openapi({ param: { name: 'key', in: 'path' }, description: 'The feature’s key, from the list.', ...(example && { example }) }) })
 
   return {
@@ -86,7 +88,7 @@ export const switchRoutes = ({ path, tag, keys }: { path: string; tag: string; k
                   _embedded: z.object({ features: z.array(FeatureSchema) }),
                   _links: LinksSchema,
                 })
-                .openapi('FeatureList', { description: 'The features and their switches.' }),
+                .openapi('FeatureList', { description: 'The features and their switches.', example: { count: 1, license: null, providers: ['database'], writable: 'database', locked: [], unknownOff: [], _embedded: { features: [featureExample] }, _links: { self: { href: `${EXAMPLE_ORIGIN}${path}` } } } }),
             },
           },
           description: 'The features.',
@@ -124,7 +126,7 @@ export const switchRoutes = ({ path, tag, keys }: { path: string; tag: string; k
                   on: z.boolean().nullable().openapi({ description: 'true on, false off, null to remove this scope’s switch.', example: false }),
                   scope: z.string().optional().openapi({ description: 'Who it applies to: `everyone` (the default), `person:<email>` or `key:<name>`.', example: 'everyone' }),
                 })
-                .openapi('FeatureSwitch', { description: 'The switch.' }),
+                .openapi('FeatureSwitch', { description: 'The switch.', example: { on: false, scope: 'everyone' } }),
             },
           },
         },

@@ -49,6 +49,8 @@ export const feature: Feature = {
   register: async (app, { db, env }) => registerSetup(app, { db, code: env.SETUP_CODE, guards: await dbGuardStore(db), fixedKeys: [...parseApiKeys(env.API_KEYS).values()], steps: [] }),
   tools: [],
   samples: async () => ({}),
+  // Without SETUP_CODE in the environment nobody can claim (the tests set none)
+  examples: { expect: { 'POST /api/setup/claim': 503 } },
 }
 ```
 
