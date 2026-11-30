@@ -377,7 +377,9 @@ fact, steps with checkable done-when criteria.
   whose clients show `structuredContent` instead of the text may send it only for tools with an output schema
   (`structured: 'withOutput'`); the default sends it with every JSON answer, which the app's CLI reads for `--json`.
 - Errors are tool results with `isError: true` and the problem's one-line summary, never protocol errors; the problem
-  itself (with its `status`) rides in `_meta["api-kit/problem"]`. Hints: read-only by default only for a `GET`.
+  itself (with its `status`) rides in `_meta["api-kit/problem"]`. A route the summary names gets the tool that calls
+  it beside it (`GET /api/models (\`get_models\`)`, `withToolNames`), so a problem written once for HTTP tells an MCP
+  agent what to call; the HTTP answer and `_meta` keep the route's own words. Hints: read-only by default only for a `GET`.
 - A tool whose slow route is still working past `waitMs` answers "Still working", naming the run and how to poll it
   (`_meta["api-kit/pending"]`). It says to call the tool again only when the run links no `_links.result`: a run that
   links its result is read there, and the same call again would start the work over.

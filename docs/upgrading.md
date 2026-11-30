@@ -452,6 +452,13 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### Unreleased (after 1.42.0)
+
+- **Changed:** a tool's error text names the tool beside each route it mentions, when one of the server's tools calls
+  it: `503 unavailable … GET /api/models (\`get_models\`) says what is missing`. A problem's `detail` can keep naming
+  routes for HTTP callers; MCP agents now learn which tool to call. `_meta["api-kit/problem"]` and HTTP answers are
+  unchanged. `withToolNames(text, tools)` is the same rule for text an app builds itself.
+
 ### 1.42.0
 
 - **New: `toolsetGaps(TOOLS, GUIDE_FILES)`**, `[]` when the toolsets serve agents: `core` over `CORE_BUDGET`
