@@ -37,9 +37,10 @@
  *                                             container) and/or Workers (worker.ts, D1); then pnpm install, format and
  *                                             migrations, so its gate passes as made (--no-install leaves them to you).
  *                                             It never asks; --yes is accepted
- *   kit feature <plural-name> [--app .] [--switch] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
+ *   kit feature <plural-name> [--app .] [--switch] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
  *                                             a new feature folder (schema, repo, routes, handlers, tools), listed;
  *                                             --switch lists it in src/features/catalog.ts so an owner can switch it off;
+ *                                             --toolset puts its MCP tools in that toolset (inToolset), out of core;
  *                                             --fields gives its own fields (string, text, int, number, bool, string[],
  *                                             enum(a|b|c); ? when it may be left out; split by spaces or commas)
  *                                             instead of a title and a body;
@@ -140,7 +141,7 @@ const valueOf = (flag) => rest.find((arg, index) => rest[index - 1] === flag) ??
 const dirArg = valueOf('--dir') ?? 'src/kit'
 const webDirArg = valueOf('--web-dir')
 /** Flags that take the next argument as their value, so it is never read as a name. */
-const VALUE_FLAGS = new Set([...ITEMS.flatMap((item) => item.meta?.wiring?.wire?.over?.flag ?? []), '--fields', '--singular', '--under', '--set', '--dir', '--web-dir', '--title', '--runtime', '--preset', '--app', '--from', '--out', '--package', '--bin', '--repo', '--merge', '--checks', '--branch', '--subdir', '--private', '--public', '--product', '--licensee', '--plan', '--grants', '--days', '--instance'])
+const VALUE_FLAGS = new Set([...ITEMS.flatMap((item) => item.meta?.wiring?.wire?.over?.flag ?? []), '--fields', '--singular', '--under', '--toolset', '--set', '--dir', '--web-dir', '--title', '--runtime', '--preset', '--app', '--from', '--out', '--package', '--bin', '--repo', '--merge', '--checks', '--branch', '--subdir', '--private', '--public', '--product', '--licensee', '--plan', '--grants', '--days', '--instance'])
 const names = rest.filter((arg, index) => !arg.startsWith('--') && !VALUE_FLAGS.has(rest[index - 1]))
 const dir = resolve(process.cwd(), dirArg)
 /** The app the kit folder belongs to: `--app`, else the nearest folder at or above `--dir` with a package.json; null when none. */
@@ -641,7 +642,8 @@ const underVarsOf = (root, parent, name, fieldVars) => {
   }
 }
 
-const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS, singular, remove = true, next = true, under } = {}) => {
+const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS, singular, remove = true, next = true, under, toolset } = {}) => {
+  if (toolset !== undefined && (toolset === 'all' || !/^[a-z][a-z0-9-]{0,31}$/.test(toolset))) fail(`--toolset ${toolset}: a toolset is lowercase, a letter first, at most 32 characters, and not "all"`)
   const fieldVars = fieldVarsOf(fieldsOf(fieldSpec))
   const { removable: parentRemovable = false, ...underVars } = under ? underVarsOf(root, under, name, fieldVars) : {}
   const vars = { ...namesOf(name, singular), ...fieldVars, ...underVars }
@@ -674,8 +676,16 @@ const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS,
     const index = join(folder, 'index.ts')
     writeFileSync(index, readFileSync(index, 'utf8').replace(`  name: '${name}',`, `  name: '${name}',\n  switch: '${name}',`))
   }
+  if (toolset) {
+    // The feature's tools in one MCP toolset: agents load them with `/mcp?tools=core,<set>`
+    const tools = join(folder, 'tools.ts')
+    const made = readFileSync(tools, 'utf8')
+    const opener = `export const ${vars.__camel__}Tools: McpTool[] = [\n`
+    const wrapped = made.replace(`import { mcpTool, type McpTool }`, `import { inToolset, mcpTool, type McpTool }`).replace(opener, `export const ${vars.__camel__}Tools: McpTool[] = inToolset('${toolset}', [\n`)
+    writeFileSync(tools, wrapped.slice(0, wrapped.trimEnd().lastIndexOf(']')) + '])\n')
+  }
   syncTryIt(root)
-  console.log(`Made src/features/${name}/ (schema, repo, routes, handlers, tools, index, test${remove ? '' : '; no delete'}), each one a ${vars.__label__}${singular ? '' : ' (--singular names it otherwise)'}, and listed it in src/features/index.ts${switchable ? `; an owner can switch it off ('${name}' in src/features/catalog.ts: describe what that stops)` : ''}`)
+  console.log(`Made src/features/${name}/ (schema, repo, routes, handlers, tools, index, test${remove ? '' : '; no delete'}), each one a ${vars.__label__}${singular ? '' : ' (--singular names it otherwise)'}, and listed it in src/features/index.ts${switchable ? `; an owner can switch it off ('${name}' in src/features/catalog.ts: describe what that stops)` : ''}${toolset ? `; its tools are in the MCP toolset ${toolset} (\`/mcp?tools=core,${toolset}\`; name it in each playbook's \`toolsets:\`)` : ''}`)
   if (under) console.log(`under ${under}: GET and POST /api/${under}/{${vars.__parent_param__}}/${name}, each ${vars.__label__} with its ${vars.__parent_id__}; one by its id at /api/${name}/{id}; a ${vars.__parent_label__} that isn't there is a 404, deleting one deletes its ${vars.__labels__} (on delete cascade), and the tools take ${vars.__parent_snake_singular__}`)
   // init says its own Next line
   if (!next) return
@@ -2615,7 +2625,7 @@ writeFileSync(fileURLToPath(new URL('../sdk/cli/commands.json', import.meta.url)
     const [name] = names
     if (!name) fail('name the feature, plural and kebab-case: feature reading-lists')
     if (flags.has('--remove')) return removeFeature(resolve(process.cwd(), valueOf('--app') ?? '.'), name)
-    addFeature(resolve(process.cwd(), valueOf('--app') ?? '.'), name, { switchable: flags.has('--switch'), fieldSpec: valueOf('--fields'), singular: valueOf('--singular'), remove: !flags.has('--no-remove'), under: valueOf('--under') })
+    addFeature(resolve(process.cwd(), valueOf('--app') ?? '.'), name, { switchable: flags.has('--switch'), fieldSpec: valueOf('--fields'), singular: valueOf('--singular'), remove: !flags.has('--no-remove'), under: valueOf('--under'), toolset: valueOf('--toolset') })
   },
 
   update: () => {

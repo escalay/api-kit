@@ -6,7 +6,7 @@ import { createApp, TOOLS } from '../src/app.js'
 import { BRAND_ASSETS } from '../src/brand.gen.js'
 import { FEATURES } from '../src/features/index.js'
 import { guideFiles, guideModuleSource, hashApiKey, testDb } from '../src/kit/index.js'
-import { guideSkillProblems } from '../src/kit/mcp/index.js'
+import { guideSkillProblems, toolsetGaps } from '../src/kit/mcp/index.js'
 import { cliGaps, guideGaps, guideRoutes, lintOpenApi, toolRoutes, toolsRun } from '../src/kit/testing/index.js'
 
 const GUIDE_DIR = fileURLToPath(new URL('../guide', import.meta.url))
@@ -65,6 +65,10 @@ describe('the API', () => {
 
   it('loads every skill as its MCP server reads it (quote a description with a colon in it)', async () => {
     expect(await guideSkillProblems({ files: guideFiles(GUIDE_DIR) })).toEqual([])
+  })
+
+  it('keeps core lean and every playbook on the toolsets its tools are in (`kit mcp size` measures them)', () => {
+    expect(toolsetGaps(TOOLS, guideFiles(GUIDE_DIR))).toEqual([])
   })
 
   it('serves the guide folder as it is now (run `pnpm guide` after editing guide/)', () => {

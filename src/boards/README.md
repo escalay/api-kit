@@ -108,7 +108,7 @@ The feature shape (copy it for your own features):
 | `repo.ts` | `boardsRepo(db)`: the only queries, nothing about HTTP |
 | `routes.ts` | `boardRoutes(config)`: the `createRoute` contracts and their schemas |
 | `handlers.ts` | `boardHandlers(config, repo)`: request → repo → HAL; a missing board or item is a `ProblemError` |
-| `tools.ts` | `boardTools`: `list_boards`, `create_board`, `get_board`, `save_to_board`, `remove_from_board`, `board_suggestions`; on the command line `board list`, `board create`, `board view`, `board save`, `board remove`, `board suggestions` |
+| `tools.ts` | `boardTools`: `list_boards`, `create_board`, `get_board`, `save_to_board`, `remove_from_board`, `board_suggestions`; on the command line `board list`, `board create`, `board view`, `board save`, `board remove`, `board suggestions`; `toolset` puts them in an MCP toolset (`{ toolset: 'admin' }`), else they stay in `core` |
 | `refs.ts` | `boardRef(type, id)`, `parseBoardRef(ref)`, `BOARD_REF`: also copied with `boards-client` |
 | `index.ts` | `registerBoards`: migrate, then wire routes to handlers |
 

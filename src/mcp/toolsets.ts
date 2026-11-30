@@ -12,7 +12,7 @@
  * toolsetSizes(tools).sets // → [{ name: 'core', tools: ['create_address', …], bytes: 27_912 }, { name: 'flows', … }]
  */
 import { z } from '@hono/zod-openapi'
-import type { ToolsetSummary } from '../core/discovery.js'
+import { playbookToolsets, type ToolsetSummary } from '../core/discovery.js'
 
 /** The set a tool without `toolset` is in: what most agents need. */
 export const CORE_TOOLSET = 'core'
@@ -36,13 +36,14 @@ export const toolsetsOf = (tool: { toolset?: string | readonly string[] }): stri
 
 /**
  * A feature's tools put in a set (or several). A tool that names its own `toolset` keeps it, so one tool of a
- * feature can stay in `core` while the rest move out.
+ * feature can stay in `core` while the rest move out; with no set they are left as they are, so a part can pass its
+ * `toolset` option straight through.
  *
  * @example
  * inToolset('admin', keyTools().map((tool) => (tool.name === 'who_am_i' ? { ...tool, toolset: 'core' } : tool)))
  */
-export const inToolset = <T extends { toolset?: string | readonly string[] }>(toolset: string | readonly string[], tools: readonly T[]): T[] =>
-  tools.map((tool) => (tool.toolset === undefined ? { ...tool, toolset } : tool))
+export const inToolset = <T extends { toolset?: string | readonly string[] }>(toolset: string | readonly string[] | undefined, tools: readonly T[]): T[] =>
+  toolset === undefined ? [...tools] : tools.map((tool) => (tool.toolset === undefined ? { ...tool, toolset } : tool))
 
 /**
  * Throws on a set name that can't be selected: not lowercase, too long, or `all`. `mcpServerFactory` calls it.
@@ -153,4 +154,51 @@ export const toolsetsText = (sizes: ToolsetSizes, choice: ToolsetChoice, path: s
     `Sets: ${sets}.`,
     `Connect to ${path}?tools=${CORE_TOOLSET} for what most jobs need and add sets by name (${path}?tools=${sizes.sets.slice(0, 2).map((set) => set.name).join(',')}); ${path} lists every tool.`,
   ].join(' ')
+}
+
+/**
+ * What `toolsetGaps` holds `core` to by default: 30 KB a model reads. The standard's 20 to 25 tools is advice that
+ * `kit mcp size` notes, since the kit's own parts give a small app 30 light tools; pass `tools` to hold a count too.
+ */
+export const CORE_BUDGET: { bytes: number; tools?: number } = { bytes: 30_000 }
+
+/** `skills/<skill>/references/<playbook>.md`: a playbook, which names its toolsets once the app has more than `core`. */
+const PLAYBOOK_FILE = /^skills\/[^/]+\/references\/[^/]+\.md$/
+
+/**
+ * What keeps an app's toolsets from serving its agents, one line each, `[]` when nothing does: `core` over its
+ * budget; a guide file asking for a set the app doesn't have (`?tools=flwos`, `toolsets: [flwos]`); a skill file naming
+ * a tool (in backticks) outside the toolsets its frontmatter declares; and, once the app has a set besides `core`, a
+ * playbook that declares none, so it can't say how to connect.
+ *
+ * @example
+ * expect(toolsetGaps(TOOLS, GUIDE_FILES)).toEqual([])
+ * // → ['skills/mail/references/sort.md: names `answer_review` (reviews), outside its toolsets core, flows', …]
+ */
+export const toolsetGaps = (tools: readonly Tool[], files: Map<string, string> | Record<string, string>, { budget = CORE_BUDGET }: { budget?: { bytes: number; tools?: number } } = {}) => {
+  const sizes = toolsetSizes(tools)
+  const existing = sizes.sets.map((set) => set.name)
+  const setsOf = new Map(sizes.tools.map((tool) => [tool.name, tool.toolsets]))
+  const split = existing.some((name) => name !== CORE_TOOLSET)
+  const gaps: string[] = []
+  const core = sizes.sets.find((set) => set.name === CORE_TOOLSET)
+  const over = core && [...(core.bytes > budget.bytes ? [kilobytes(budget.bytes)] : []), ...(budget.tools !== undefined && core.tools.length > budget.tools ? [`${budget.tools} tools`] : [])]
+  if (core && over!.length) gaps.push(`core: ${kilobytes(core.bytes)} with ${toolCount(core.tools.length)}, over ${over!.join(' and ')}: move one job's tools to their own set (\`kit mcp size --set core\` lists the heaviest)`)
+  const unknown = (file: string, names: string[], where: string) =>
+    names.filter((name) => name !== ALL_TOOLSETS && !existing.includes(name)).forEach((name) => gaps.push(`${file}: ${where} names "${name}", a toolset this app doesn't have (${existing.join(', ')})`))
+  for (const [file, text] of files instanceof Map ? files : Object.entries(files)) {
+    for (const [, names] of text.matchAll(/[?&]tools=([\w,-]+)/g)) unknown(file, names!.split(',').map((name) => name.toLowerCase()).filter(Boolean), '?tools=')
+    if (!file.startsWith('skills/')) continue
+    const declared = playbookToolsets(text)
+    if (!declared) {
+      if (split && PLAYBOOK_FILE.test(file)) gaps.push(`${file}: declares no toolsets: add \`toolsets: [core, …]\` to its frontmatter, naming the sets its tools are in`)
+      continue
+    }
+    unknown(file, declared, 'toolsets:')
+    for (const name of new Set([...text.matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1]!))) {
+      const sets = setsOf.get(name)
+      if (sets && !sets.some((set) => declared.includes(set))) gaps.push(`${file}: names \`${name}\` (${sets.join(', ')}), outside its toolsets ${declared.join(', ')}`)
+    }
+  }
+  return gaps
 }

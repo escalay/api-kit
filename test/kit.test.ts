@@ -1117,8 +1117,12 @@ describe('the copy-in CLI', () => {
       expect(sqlite.prepare("select count(*) as n from kit_migrations where feature = 'oauth'").get()).toEqual({ n: 2 })
       // A feature with its own fields, not the sample's title and body
       const fields = 'name:string minutes:int tags:string[] vegan:bool? rating:number? story:text?'
-      const recipes = cli(parent, 'feature', 'recipes', '--app', 'demo-api', '--fields', fields)
+      const recipes = cli(parent, 'feature', 'recipes', '--app', 'demo-api', '--fields', fields, '--toolset', 'recipes')
       expect(recipes.status, recipes.stderr).toBe(0)
+      // --toolset: the feature's tools in their own set, out of core
+      expect(recipes.stdout).toContain('its tools are in the MCP toolset recipes')
+      expect(await readFile(join(app, 'src/features/recipes/tools.ts'), 'utf8')).toMatch(/import \{ inToolset, mcpTool, type McpTool \}[\s\S]*export const recipesTools: McpTool\[\] = inToolset\('recipes', \[\n[\s\S]*\]\)\n$/)
+      expect(cli(parent, 'feature', 'meals', '--app', 'demo-api', '--toolset', 'all').stderr).toContain('--toolset all: a toolset is lowercase')
       const recipeSchema = await readFile(join(app, 'src/features/recipes/schema.ts'), 'utf8')
       for (const column of ["name: text('name').notNull(),", "minutes: integer('minutes').notNull(),", "tags: text('tags', { mode: 'json' }).$type<string[]>().notNull(),", "vegan: integer('vegan', { mode: 'boolean' }),", "rating: real('rating'),", "story: text('story'),"]) expect(recipeSchema).toContain(column)
       expect(recipeSchema).toContain('create table if not exists recipes (id text primary key, "name" text not null, "minutes" integer not null, "tags" text not null, "vegan" integer, "rating" real, "story" text, created_at text not null, updated_at text not null)')
@@ -1147,7 +1151,7 @@ describe('the copy-in CLI', () => {
       // Plain output: CI asks for colour, which would sit between the words matched below
       const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
-      expect(tests.stdout).toMatch(/Tests\s+20 passed/)
+      expect(tests.stdout).toMatch(/Tests\s+21 passed/)
       // AGENTS.md's Try it, as written: a key from `kit key`, the REST call and the MCP call it gives
       const agents = await readFile(join(app, 'AGENTS.md'), 'utf8')
       const tryIt = agents.slice(agents.indexOf('## Try it'), agents.indexOf('## How changes ship'))

@@ -70,6 +70,10 @@ The generated placeholders:
 | `{{mcp.tools}}`, `{{mcp.count}}`, `{{mcp.resources}}` | the MCP tools with their routes, how many, the resource templates (`None.` without any) |
 | `{{cli.commands}}` | every command of the app's CLI with what it does, from the mounted tools and resources, or the snapshot's `commands` |
 | `{{skills.<name>.playbooks}}` | a skill folder's playbooks |
+
+A skill file whose frontmatter names its MCP toolsets (`toolsets: [core, flows]`) is served with a line after it:
+``Connect to `<origin>/mcp?tools=core,flows` for this playbook's tools``, or the query alone when MCP is mounted
+per space. No playbook spells the URL by hand, and `toolsetGaps` (mcp) checks the sets against its tools.
 | `{{brand.name}}`, `{{brand.title}}`, `{{brand.description}}` | the app's brand, when it has one (`createAgentApi({ brand })`) |
 
 ## Exports

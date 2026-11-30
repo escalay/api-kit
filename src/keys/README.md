@@ -53,7 +53,7 @@ await registerKeys(app, { db, fixedKeys, keyPrefix: 'pb', onKeyChange: (change, 
 | `repo.ts` | `keysRepo`: list, get, make, revoke, and `nameOf(hash)`, which notes a use at most once an hour |
 | `routes.ts` | `keyRoutes`: `GET/POST {path}`, `GET/DELETE {path}/{id}`, `GET {mePath}`; `keySchemaOf` |
 | `handlers.ts` | `keyHandlers`, and `holderOf`: who may make or revoke keys |
-| `tools.ts` | `keyTools`: `who_am_i`, `list_keys`, `get_key`, `create_key`, `delete_key`; on the command line `auth status`, `key list`, `key view`, `key create`, `key delete` |
+| `tools.ts` | `keyTools`: `who_am_i`, `list_keys`, `get_key`, `create_key`, `delete_key`; on the command line `auth status`, `key list`, `key view`, `key create`, `key delete`; `toolset` puts them in an MCP toolset (`{ toolset: 'admin' }`, `who_am_i` in `core` too), else they stay in `core` |
 | `index.ts` | `registerKeys`, `storedKeysOf` (for `auth.storedKeys`), `KEYS_TAG` |
 
 ## Flows

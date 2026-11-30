@@ -33,12 +33,15 @@ Budget: about **30 KB and 20 to 25 tools**. Over budget, cut the heaviest descri
 
 ## How to tag
 
+Tag where the tools are made, so a new tool lands where its feature is:
+
 ```ts
-// A feature's tools: one line in the feature's tools.ts or where TOOLS is built
+// A feature's tools, in its tools.ts (`kit feature flows --toolset flows` writes this)
 export const flowTools = inToolset('flows', [listFlows, createFlow, …])
-// One tool in several sets, or kept in core while its feature moves out
-mcpTool({ name: 'who_am_i', toolset: 'core', … })
-inToolset('admin', keyTools().map((tool) => (tool.name === 'who_am_i' ? { ...tool, toolset: 'core' } : tool)))
+// A feature split between sets: tag the tools that leave core one by one
+mcpTool({ name: 'label_message', toolset: 'inbox', … })
+// The kit's parts take the set; who_am_i stays in core too
+keyTools({ toolset: 'admin' }), teamTools({ toolset: 'admin' }), switchTools({ toolset: 'admin' })
 ```
 
 ## Keep each tool light
@@ -49,16 +52,29 @@ inToolset('admin', keyTools().map((tool) => (tool.name === 'who_am_i' ? { ...too
 - Reuse zod schemas between tools so the same field reads the same everywhere; a big nested input (a whole flow
   definition) is the heaviest thing a tool can carry: accept it as one described object, not every field spelled out.
 
-## Hold the budget
+## Teach the playbooks
+
+Each playbook declares the sets its tools are in, and the guide writes the connect line for it (the URL over HTTP,
+the query over MCP), so a renamed set never leaves a stale URL behind:
+
+```markdown
+---
+toolsets: [core, reviews]
+---
+
+# Answer reviews
+```
+
+`llms.txt` says to connect with `/mcp?tools=core` and lists the sets with `{{mcp.toolsets}}`.
+
+## Hold it in a test
 
 ```ts
-it('keeps core lean', () => {
-  const core = toolsetSizes(TOOLS).sets.find((set) => set.name === 'core')!
-  expect(core.bytes).toBeLessThan(30_000)
-  expect(core.tools.length).toBeLessThanOrEqual(25)
+it('keeps core lean and every playbook on its toolsets', () => {
+  expect(toolsetGaps(TOOLS, guideFiles(GUIDE_DIR))).toEqual([])
 })
 ```
 
-Then teach agents to connect small: the product's skill and `llms.txt` name the URL with `?tools=core` and which set
-each playbook needs (`{{mcp.toolsets}}` lists them with sizes). Done when the main playbook runs on `core` alone and
-the test above passes.
+It fails on `core` over 30 KB (`kit mcp size` also notes more than 25 tools), a `?tools=` or `toolsets:` naming a set that doesn't exist, a playbook
+naming a tool (in backticks) outside its sets, and, once there are sets besides `core`, a playbook declaring none.
+Done when it passes and the agent test runs the main playbook on `?tools=core` alone.

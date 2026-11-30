@@ -1,6 +1,6 @@
 /** The telemetry route as an MCP tool. */
 import { z } from '@hono/zod-openapi'
-import { mcpTool, type McpTool } from '../mcp/index.js'
+import { inToolset, mcpTool, type McpTool } from '../mcp/index.js'
 
 /**
  * The MCP tool for reading the usage report: whether it is on, and exactly what it sends. Switching it stays with the
@@ -8,8 +8,9 @@ import { mcpTool, type McpTool } from '../mcp/index.js'
  *
  * @example
  * mcpServerFactory({ tools: [...FEATURE_TOOLS, ...telemetryTools()], … })
+ * telemetryTools({ toolset: 'admin' }) // in the admin set
  */
-export const telemetryTools = ({ path = '/api/telemetry' }: { path?: string } = {}): McpTool[] => [
+export const telemetryTools = ({ path = '/api/telemetry', toolset }: { path?: string; toolset?: string | readonly string[] } = {}): McpTool[] => inToolset(toolset, [
   mcpTool({
     name: 'get_telemetry',
     title: 'Usage report',
@@ -21,4 +22,4 @@ export const telemetryTools = ({ path = '/api/telemetry' }: { path?: string } = 
     summarize: (json: { on: boolean; why: string; endpoint: string; body: unknown; latest: string | null }) =>
       [`The usage report is ${json.on ? 'on' : 'off'}: ${json.why}`, `It sends to ${json.endpoint}:`, JSON.stringify(json.body, null, 2), ...(json.latest ? [`Newest version: ${json.latest}.`] : [])].join('\n'),
   }),
-]
+])

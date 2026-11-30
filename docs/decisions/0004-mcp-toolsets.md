@@ -57,6 +57,23 @@ The SDK (`@modelcontextprotocol/server` 2.4) builds a server per request and han
    from the app's own copy of the kit (loading `TOOLS` from `src/app.ts`, as `doctor` loads the app for `cliGaps`).
    On the first app it gives the 122 tools as 119.5 KB.
 
+9. **Playbooks declare their sets; the guide writes the URL** (v1.42.0). A playbook says `toolsets: [core, flows]`
+   in its frontmatter and is served with a connect line after it: the full URL over HTTP, the query alone over MCP
+   (where the agent knows its URL) and under a per-space mount. Hand-written URLs were the other choice: the first
+   large app had 13 playbooks, and a renamed set would have left each one pointing at a set that no longer exists.
+
+10. **Checked, not remembered** (v1.42.0). `toolsetGaps(tools, guideFiles)` holds `core` to `CORE_BUDGET`, every
+    `?tools=` and `toolsets:` to a real set, and each playbook's backticked tools to its declared sets; once an app has
+    a set besides `core`, a playbook that declares none fails too. It lives in `mcp`, beside `guideSkillProblems`, so
+    `testing` keeps needing only `guide`. It fails on bytes, not on the tool count: the kit's own parts (keys, team,
+    setup, boards) give a small starter about 30 tools in 12 KB, and failing those would split every new app at once,
+    against the rule to keep one set while small. `kit mcp size` still notes a `core` past 25 tools.
+
+11. **The kit's own tools take a set, defaulting to `core`** (v1.42.0). `keyTools`, `teamTools`, `telemetryTools`,
+    `switchTools`, `sharingTools` and `boardTools` take `toolset`; `who_am_i` stays in `core` as well, so every
+    connection can check its key. Defaulting the admin parts to `admin` was rejected: every app that took the update
+    would have changed its instructions, Server Card and tools hash, against decision 7.
+
 ## Consequences
 
 - `McpTool` gains an optional `toolset`; `AgentMcpFactory` gains `select(url)` and `toolsets()`. Apps that set

@@ -173,6 +173,40 @@ export const frontmatterOf = (markdown: string) => {
   return { name: field('name'), description: field('description') }
 }
 
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n/
+
+/**
+ * The MCP toolsets a guide file says its tools are in (`toolsets: [core, flows]` in its frontmatter), lowercased;
+ * `undefined` when it names none.
+ *
+ * @example
+ * playbookToolsets('---\ntoolsets: [core, Flows]\n---\n# Sort mail') // → ['core', 'flows']
+ */
+export const playbookToolsets = (markdown: string) => {
+  const value = markdown.match(FRONTMATTER)?.[0].match(/^toolsets:\s*(.+)$/m)?.[1]
+  if (value === undefined) return undefined
+  const names = value.trim().replace(/^\[|\]$/g, '').split(',')
+  return [...new Set(names.map((name) => name.trim().replace(/^(['"])(.*)\1$/, '$2').toLowerCase()).filter(Boolean))]
+}
+
+/**
+ * The file with a line after its frontmatter saying how to connect for its toolsets, so no playbook spells the URL by
+ * hand; unchanged when it names none. Without `mcpUrl` (over MCP, where the agent knows its URL) the line names the query.
+ *
+ * @example
+ * withToolsetsLine(playbook, 'https://mail.example/mcp')
+ * // → '---\ntoolsets: [core, flows]\n---\n\nConnect to `https://mail.example/mcp?tools=core,flows` …\n\n# Sort mail …'
+ */
+export const withToolsetsLine = (markdown: string, mcpUrl?: string) => {
+  const sets = playbookToolsets(markdown)
+  if (!sets?.length) return markdown
+  const query = `?tools=${sets.join(',')}`
+  const named = `the ${sets.join(', ')} toolset${sets.length === 1 ? '' : 's'}`
+  const line = mcpUrl ? `Connect to \`${mcpUrl}${query}\` for this playbook's tools (${named}).` : `This playbook's tools are in ${named}: connect to the MCP URL with \`${query}\`.`
+  const end = markdown.match(FRONTMATTER)![0].length
+  return `${markdown.slice(0, end)}\n${line}\n${markdown.slice(end)}`
+}
+
 /**
  * A gzipped ustar archive of `files` (path → text) with fixed metadata, so the same files always give the same bytes
  * and the same digest. SKILL.md comes first; the skill's files sit at the root, as the discovery spec asks.

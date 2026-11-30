@@ -1,6 +1,6 @@
 /** The team routes as MCP tools. Signing in with a passkey is a browser's job, so those routes have no tools. */
 import { z } from '@hono/zod-openapi'
-import { mcpTool, type McpTool } from '../mcp/index.js'
+import { inToolset, mcpTool, type McpTool } from '../mcp/index.js'
 
 type Person = { id: string; email: string; role: string; lastSeenAt: string | null }
 type Team = { people: Person[]; domains: { domain: string }[] }
@@ -12,10 +12,11 @@ const summary = (team: Team) => [...team.people.map(line), ...team.domains.map((
  *
  * @example
  * mcpServerFactory({ tools: [...featureTools, ...teamTools()], … })
+ * teamTools({ toolset: 'admin' }) // in the admin set (`/mcp?tools=core,admin`)
  */
-export const teamTools = ({ path = '/api/team' }: { path?: string } = {}): McpTool[] => {
+export const teamTools = ({ path = '/api/team', toolset }: { path?: string; toolset?: string | readonly string[] } = {}): McpTool[] => {
   const id = z.string().describe('The person’s id (`prs_…`), from list_team.')
-  return [
+  return inToolset(toolset, [
     mcpTool({
       name: 'list_team',
       title: 'The team',
@@ -61,5 +62,5 @@ export const teamTools = ({ path = '/api/team' }: { path?: string } = {}): McpTo
       call: ({ id }) => ({ method: 'DELETE', path: `${path}/people/${id}` }),
       summarize: (_json: unknown, { id }) => `Removed ${id} from the team.`,
     }),
-  ]
+  ])
 }

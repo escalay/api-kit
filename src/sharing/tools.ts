@@ -1,6 +1,6 @@
 /** The owner's sharing routes as MCP tools: for the owner's own MCP only, never through A2A. */
 import { z } from '@hono/zod-openapi'
-import { mcpTool, type McpTool } from '../mcp/index.js'
+import { inToolset, mcpTool, type McpTool } from '../mcp/index.js'
 import { LIFETIMES, SCOPES } from './schema.js'
 
 type InviteCard = { id: string; label: string; scope: string; lifetime: string; state: string; redeemBy: string }
@@ -39,11 +39,12 @@ const sharingLine = (json: SharingCard) =>
  *
  * @example
  * mcpServerFactory({ tools: [...FEATURE_TOOLS, ...sharingTools({ noun: 'shelf' })], … })
+ * sharingTools({ toolset: 'admin' }) // in the admin set
  */
-export const sharingTools = ({ path = '/api/spaces', noun = 'space' }: { path?: string; noun?: string } = {}): McpTool[] => {
+export const sharingTools = ({ path = '/api/spaces', noun = 'space', toolset }: { path?: string; noun?: string; toolset?: string | readonly string[] } = {}): McpTool[] => {
   const space = z.string().describe(`The ${noun}’s name, as in its address (\`soups\`).`)
   const at = (name: string) => `${path}/${encodeURIComponent(name)}`
-  return [
+  return inToolset(toolset, [
     mcpTool({
       name: 'get_sharing',
       title: `How a ${noun} is shared`,
@@ -119,5 +120,5 @@ export const sharingTools = ({ path = '/api/spaces', noun = 'space' }: { path?: 
       call: ({ space, id }) => ({ method: 'DELETE', path: `${at(space)}/members/${encodeURIComponent(id)}` }),
       summarize: (_json: unknown, { id }) => `Removed member ${id}: its sign-in has ended.`,
     }),
-  ]
+  ])
 }

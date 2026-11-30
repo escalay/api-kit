@@ -118,7 +118,7 @@ PATCH  /api/team/people/{id} { role }                 the person · DELETE …/p
 | `routes.ts` | `peopleRoutes`: the session, the passkey ceremonies, your passkeys, the team; `PersonSchema` |
 | `handlers.ts` | `peopleHandlers`: request → repo → HAL; the WebAuthn checks |
 | `names.ts` | `passkeyBaseName`, `distinctName`: a passkey's name from the device and browser |
-| `tools.ts` | `teamTools`: `list_team`, `add_to_team`, `change_team_role`, `remove_from_team` |
+| `tools.ts` | `teamTools`: `list_team`, `add_to_team`, `change_team_role`, `remove_from_team`; `toolset` puts them in an MCP toolset (`{ toolset: 'admin' }`), else they stay in `core` |
 | `index.ts` | `registerPeople`, `PEOPLE_TAG`, `PEOPLE_OPEN_PATHS` |
 
 ## Flows

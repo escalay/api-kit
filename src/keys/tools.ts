@@ -1,7 +1,7 @@
 /** The key routes as MCP tools. */
 import { z } from '@hono/zod-openapi'
 import { SCOPES } from '../core/auth.js'
-import { mcpTool, type McpTool } from '../mcp/index.js'
+import { CORE_TOOLSET, inToolset, mcpTool, toolsetsOf, type McpTool } from '../mcp/index.js'
 
 type Card = { id: string; name: string; start: string; createdBy: string; lastUsedAt: string | null; scopes: string[] }
 const line = (row: Card) => `${row.name} · id ${row.id} · may ${row.scopes.join(', ')} · starts ${row.start} · made by ${row.createdBy} · last used ${row.lastUsedAt ?? 'never'}`
@@ -11,12 +11,15 @@ const line = (row: Card) => `${row.name} · id ${row.id} · may ${row.scopes.joi
  *
  * @example
  * mcpServerFactory({ tools: [...FEATURE_TOOLS, ...keyTools()], … })
+ * keyTools({ toolset: 'admin' }) // in the admin set; who_am_i in core too
  */
-export const keyTools = ({ path = '/api/keys', mePath = '/api/me' }: { path?: string; mePath?: string } = {}): McpTool[] => {
+export const keyTools = ({ path = '/api/keys', mePath = '/api/me', toolset }: { path?: string; mePath?: string; toolset?: string | readonly string[] } = {}): McpTool[] => {
   const id = z.string().describe('The key’s id (`key_…`), from list_keys.')
-  return [
+  return inToolset(toolset, [
     mcpTool({
       name: 'who_am_i',
+      // Every connection can check its key: in `core` and in the keys' own set
+      ...(toolset === undefined ? {} : { toolset: [...new Set([CORE_TOOLSET, ...toolsetsOf({ toolset })])] }),
       title: 'Who am I',
       description: 'Who you are calling as (which key, person or agent) and whether you may make and revoke keys. Use it to check that a key works.',
       input: z.object({}),
@@ -68,5 +71,5 @@ export const keyTools = ({ path = '/api/keys', mePath = '/api/me' }: { path?: st
       call: ({ id }) => ({ method: 'DELETE', path: `${path}/${id}` }),
       summarize: (_json: unknown, { id }) => `Revoked key ${id}.`,
     }),
-  ]
+  ])
 }

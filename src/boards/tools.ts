@@ -1,6 +1,6 @@
 /** The board routes as MCP tools, so an agent can keep what it finds for the owner. */
 import { z } from '@hono/zod-openapi'
-import { mcpTool, type McpTool } from '../mcp/index.js'
+import { inToolset, mcpTool, type McpTool } from '../mcp/index.js'
 
 type BoardJson = { id: string; name: string; items: number; description?: string | null; _embedded?: { items: { ref: string; note: string | null; item: unknown }[] } }
 
@@ -8,12 +8,14 @@ type BoardJson = { id: string; name: string; items: number; description?: string
  * The MCP tools for the same routes, so an agent can keep what it finds for the owner: list, make, open, save to and
  * take off boards (and suggestions, when the app has them).
  *
+ * `toolset` puts them in that MCP toolset (`boards`); without it they stay in `core`.
+ *
  * `refExample` is the app's own ref (`registerBoards`' `refExample`), shown to agents so they send a whole ref.
  *
  * @example
  * boardTools({ noun: 'recipes', label: (recipe) => `${recipe.title} (${recipe.year})`, refExample: 'recipe:soup', suggestions: true })
  */
-export const boardTools = ({ path = '/api/boards', noun, label, refExample, suggestions = false }: { path?: string; noun: string; label: (item: any) => string; refExample?: string; suggestions?: boolean }): McpTool[] => {
+export const boardTools = ({ path = '/api/boards', noun, label, refExample, suggestions = false, toolset }: { path?: string; noun: string; label: (item: any) => string; refExample?: string; suggestions?: boolean; toolset?: string | readonly string[] }): McpTool[] => {
   const line = (board: BoardJson) => `${board.name} · ${board.items} ${noun} · id ${board.id}`
   const refText = `The item’s ref, \`<type>:<id>\`${refExample ? `, e.g. \`${refExample}\`` : ''}, as search results and links give it.`
   const sampleRef = refExample ?? 'recipe:soup'
@@ -82,5 +84,5 @@ export const boardTools = ({ path = '/api/boards', noun, label, refExample, sugg
         summarize: (json: { _embedded: { items: unknown[] } }) => json._embedded.items.map((item) => `- ${label(item)}`).join('\n') || 'Nothing yet: add a few items first.',
       }),
     )
-  return tools
+  return inToolset(toolset, tools)
 }

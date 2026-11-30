@@ -129,6 +129,7 @@ schema, when fixed), `annotations`, `call` (args, and `at` with the mount path's
 | `mcpServerFactory` | the server: info, instructions, tools, resources, prompts, skills (options above). A request to `/mcp?tools=core,flows` gets only those toolsets (`select(url)` says what a URL lists) |
 | `toolset` on a tool, `inToolset(name, tools)`, `toolsetsOf`, `CORE_TOOLSET`, `ALL_TOOLSETS`, `TOOLSETS_META` | toolsets: the sets a tool is in (`core` when it names none), a feature's tools put in one |
 | `toolsetSizes(tools)`, `toolBytes(tool)` | what a model reads (name, description, input schema) per tool and per set, `core` first, heaviest tool first; `kit mcp size` prints it |
+| `toolsetGaps(tools, files, { budget })`, `CORE_BUDGET` | `[]` when the toolsets serve agents: `core` within `CORE_BUDGET` (30 KB; a tool count only when `budget.tools` asks), every `?tools=` and `toolsets:` naming a real set, each skill file's backticked tools inside its `toolsets:`, and, once there is a set besides `core`, every playbook declaring one |
 | `mountMcp` | `/mcp` (Streamable HTTP, MCP 2026-07-28 with a fallback for older clients) and the Server Card |
 | `serverInfoOf(info, brand, origin, { inline })` | that identity: the inline PNG icon first (2025's `initialize`, `server/discover`, the card), left out of the serverInfo 2026-07-28 stamps on every other answer; a stdio factory takes `brand` itself |
 | `inProcess(app)` / `overHttp(origin, key)` | how tools reach the routes: in the same process, or over HTTP for a stdio entry |
@@ -224,7 +225,9 @@ sequenceDiagram
   stays at about 30 KB and 20 to 25 tools; other sets are short lowercase nouns (`flows`, `admin`); a tool two jobs
   need is in both. A plain `/mcp` (and `?tools=all`) lists every tool; unknown set names are ignored and named in the
   instructions; a call to a tool outside the selection answers `isError` naming its set and the URL that lists it.
-  Hold `core` under its budget in a test: `expect(toolsetSizes(TOOLS).sets[0]!.bytes).toBeLessThan(30_000)`.
+  Each playbook says which sets it needs in its frontmatter (`toolsets: [core, flows]`): the guide serves it with the
+  connect URL, and over MCP with the query. Hold it all in a test: `expect(toolsetGaps(TOOLS, GUIDE_FILES)).toEqual([])`.
+  The kit's tool parts take `toolset` (`keyTools({ toolset: 'admin' })`, `who_am_i` staying in `core`).
 - Standard: `docs/STANDARD.md` §11, §19
 
 ## Failure modes
