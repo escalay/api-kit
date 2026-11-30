@@ -35,7 +35,7 @@ An `edited` line is fine when the edit is deliberate. Say which ones are, and wh
 | `guide.gen.ts` equals `guideModuleSource(...)` | `guide/` changed after the last `pnpm guide` |
 | `cliGaps({ tools, resources, jobs })` | a tool or resource has no `cli` name or example, a name is taken twice or shadows a built-in or job, a noun is plural, an argument has no description |
 | `sdk/cli/commands.json` equals `cliSnapshot(...)` | a tool or job changed after the last `pnpm sdk:types` |
-| `toolsetSizes(TOOLS)` holds `core` under budget | `core` grew past about 30 KB or 25 tools: trim descriptions or move a job's tools to their own set (`api-kit-feature`, `references/toolsets.md`) |
+| `toolsetGaps(TOOLS, guideFiles(GUIDE_DIR))` | `core` grew past 30 KB (trim descriptions or move a job's tools to their own set: `api-kit-feature`, `references/toolsets.md`); a guide names a set that doesn't exist; a playbook names a tool outside its `toolsets:`, or declares none while the app has sets |
 
 If a check is absent from the tests, add it (`src/kit/testing/README.md`) before reviewing further.
 
@@ -106,7 +106,9 @@ With the `sharing` part, also (its tests hold each; the app's tests run them aga
 ## 6. The agent test
 
 Give a fresh agent only the base URL, a key and one real task. Ask it for a log of every place it stalled or guessed.
-Fix the API or the guide for each one, then run it again with a new agent. Done when the log is empty.
+Fix the API or the guide for each one, then run it again with a new agent. Done when the log is empty. With toolsets,
+the MCP run connects with `/mcp?tools=core` (plus the sets its playbook declares, never `all`): a tool it reached
+for and couldn't call is a tool in the wrong set.
 
 ## Report
 

@@ -36,6 +36,11 @@ nothing to change there either.
 
 ## core
 
+### Unreleased (after 1.41.0)
+
+- **New:** `playbookToolsets(markdown)` reads `toolsets: [core, flows]` from a guide file's frontmatter, and
+  `withToolsetsLine(markdown, mcpUrl?)` adds the line after it that says how to connect for those sets.
+
 ### 1.40.1
 
 - **Clearer: a body of the wrong content type** (a raw body sent to a JSON operation) answered `415` with Hono's
@@ -419,6 +424,12 @@ Nothing to do in any version recorded here.
 
 ## guide
 
+### Unreleased (after 1.41.0)
+
+- **New:** a skill file whose frontmatter names `toolsets: [core, flows]` is served with a line after it:
+  ``Connect to `<origin>/mcp?tools=core,flows` …`` (the query alone when MCP is mounted per space), in
+  `/skills/…`, `/llms-full.txt` and the skill archives. Nothing changes for a file without `toolsets:`.
+
 ### 1.38.2
 
 - **Faster: the parts generated from the spec are made once per origin**, so a page only fills its template with
@@ -440,6 +451,19 @@ Nothing to do in any version recorded here.
   rendered once per origin instead of on every request.
 
 ## mcp
+
+### Unreleased (after 1.41.0)
+
+- **New: `toolsetGaps(TOOLS, GUIDE_FILES)`**, `[]` when the toolsets serve agents: `core` over `CORE_BUDGET`
+  (30 KB; a tool count only with `{ budget: { tools } }`), a `?tools=` or `toolsets:` naming a set the app doesn't have, a skill file naming a tool (in
+  backticks) outside its declared sets, and, once the app has a set besides `core`, a playbook that declares none.
+  A new app's `test/api.test.ts` checks it; add the same line beside `guideSkillProblems` in yours. An app over
+  budget fails it: split by job first (`kit mcp size`, decision 0004), or pass `{ budget }` meanwhile.
+- **Changed:** a skill served over MCP (skills and prompts) carries its toolsets line with the query alone, and a
+  playbook prompt's description skips the frontmatter and that line. `inToolset(undefined, tools)` returns the tools
+  as they are, so a part can pass its `toolset` option straight through.
+- In an app with sets, give each playbook `toolsets: [core, …]` in its frontmatter (a new app's starter playbook
+  has `toolsets: [core]`) instead of writing the URL; `kit feature <name> --toolset <set>` scaffolds a feature in a set.
 
 ### 1.41.0
 
@@ -577,6 +601,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## boards
 
+### Unreleased (after 1.41.0)
+
+- **New:** the tools take `toolset` (`boardTools({ toolset: 'admin' })`) to put them in an MCP
+  toolset; without it they stay in `core`, as before.
+
 ### 1.36.0
 
 - `PUT …/items/{ref}` with no body is `{}` also when it says `content-type: application/json` (it was a 400), as
@@ -604,6 +633,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## keys
 
+### Unreleased (after 1.41.0)
+
+- **New:** the tools take `toolset` (`keyTools({ toolset: 'admin' })`) to put them in an MCP
+  toolset; without it they stay in `core`, as before. `who_am_i` stays in `core` too, so every connection can check its key.
+
 ### 1.37.0
 
 - **Keys have scopes.** A migration step adds `api_keys.scopes` (`read write` for every key made before). `POST
@@ -623,6 +657,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
   its 201.
 
 ## people
+
+### Unreleased (after 1.41.0)
+
+- **New:** the tools take `toolset` (`teamTools({ toolset: 'admin' })`) to put them in an MCP
+  toolset; without it they stay in `core`, as before.
 
 ### 1.37.0
 
@@ -697,6 +736,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## telemetry
 
+### Unreleased (after 1.41.0)
+
+- **New:** the tools take `toolset` (`telemetryTools({ toolset: 'admin' })`) to put them in an MCP
+  toolset; without it they stay in `core`, as before.
+
 ### 1.30.0
 
 - The day's stamp is one conditional update: replicas running the schedule together send once.
@@ -704,6 +748,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - A `collect` that throws no longer fails `GET` and `PATCH /api/telemetry`.
 
 ## switches
+
+### Unreleased (after 1.41.0)
+
+- **New:** the tools take `toolset` (`switchTools({ toolset: 'admin' })`) to put them in an MCP
+  toolset; without it they stay in `core`, as before.
 
 ### 1.38.2
 
@@ -741,6 +790,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - `onSwitch` is guarded: a hook that throws is logged and never answered, so the switch stays made.
 
 ## sharing
+
+### Unreleased (after 1.41.0)
+
+- **New:** the tools take `toolset` (`sharingTools({ toolset: 'admin' })`) to put them in an MCP
+  toolset; without it they stay in `core`, as before.
 
 ### 1.36.1
 

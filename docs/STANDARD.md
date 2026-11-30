@@ -424,7 +424,15 @@ fact, steps with checkable done-when criteria.
     comes back, describe each argument once, and reuse schemas; the heaviest tools (`kit mcp size --set core`) are
     where to cut.
   - **Measured:** `toolsetSizes(TOOLS)` (bytes of name, description and input schema per tool and per set; about 4
-    bytes a token) in a test that holds `core` under its budget, and `kit mcp size` in the app.
+    bytes a token) and `kit mcp size` in the app.
+  - **Taught by the playbooks:** each playbook names the sets its tools are in (`toolsets: [core, flows]` in its
+    frontmatter) and is served with the connect URL after it (over MCP, the query); no guide spells a toolsets URL
+    that a set rename would leave behind. The kit's tool parts take `toolset` (`who_am_i` stays in `core`), and
+    `kit feature <name> --toolset <set>` makes a feature in one.
+  - **Checked:** `toolsetGaps(TOOLS, GUIDE_FILES)` is `[]` in the app's tests: `core` within budget, every
+    `?tools=` and `toolsets:` naming a real set, each playbook's backticked tools inside its sets, and every playbook
+    declaring its sets once the app has more than `core`. The agent test connects with `?tools=core` for the main
+    playbook: done when it needs no other set.
 - **One MCP per space** (`/s/:space/mcp`): the path's parameters reach each tool's call and resource read as
   `at.params`, set by the route alone; the route's own `accepts` decides who may reach a space (the mcp README).
 - **Resources** (`mcpResource`) let a client attach a thing (a recipe with its picture, a tree): a URI template read

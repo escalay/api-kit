@@ -67,8 +67,9 @@ serving; you only write the files and run `pnpm guide`.
   (`guideSkillProblems`) and `kit doctor` fail on one.
 - **Short.** A playbook is 15 to 40 lines. If it needs more, the product is missing a route that does the job in
   one call.
-- **Name the toolset** when the product has MCP toolsets: the `SKILL.md` says to connect with `/mcp?tools=core`, and
-  a playbook that needs more names its set (`/mcp?tools=core,flows`). `core` alone must carry the main playbook.
+- **Declare the toolsets** in each playbook's frontmatter, `toolsets: [core, flows]`: the guide serves it with the
+  connect URL (over MCP, the query), so never write that URL by hand. `toolsetGaps` fails on a playbook naming a
+  tool outside its sets, or declaring none once the product has sets. `core` alone must carry the main playbook.
 
 ## Rules for developer skills
 

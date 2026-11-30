@@ -99,7 +99,7 @@ PATCH /api/telemetry   { enabled } (owner only, through the isOwner hook) → th
 | `schema.ts` | the `telemetry` table (`telemetryState`, one row: instance, since, enabled, last_sent_at, latest) and `TELEMETRY_MIGRATIONS` |
 | `repo.ts` | `telemetryRepo`: the row (made on the first run), the switch, the stamps |
 | `routes.ts` | `telemetryRoutes`: `GET` and `PATCH {path}` |
-| `tools.ts` | `telemetryTools`: `get_telemetry` |
+| `tools.ts` | `telemetryTools`: `get_telemetry`; `toolset` puts them in an MCP toolset (`{ toolset: 'admin' }`), else they stay in `core` |
 | `index.ts` | `telemetry` (`register`, `sendDaily`, `bodyOf`), `countRange`, `dayRange`, `coarseReport`, `TELEMETRY_TAG` |
 
 ## Flows

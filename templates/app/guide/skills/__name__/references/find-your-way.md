@@ -1,3 +1,7 @@
+---
+toolsets: [core]
+---
+
 # Find your way
 
 Learn what __title__ offers before the first real task, so the first call is the right one.

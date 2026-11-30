@@ -656,5 +656,5 @@ export const mountMcp = (app: Hono<any, any, any>, { path = '/mcp', factory, all
 }
 
 export { guideSkillProblems, guideSkills } from './skills.js'
-export { ALL_TOOLSETS, CORE_TOOLSET, inToolset, toolBytes, toolsetsOf, toolsetSizes, type ToolsetSizes, type ToolSize } from './toolsets.js'
+export { ALL_TOOLSETS, CORE_BUDGET, CORE_TOOLSET, inToolset, toolBytes, toolsetGaps, toolsetsOf, toolsetSizes, type ToolsetSizes, type ToolSize } from './toolsets.js'
 export { CLI_META, cliOf, PENDING_META, PROBLEM_META, routeOf, TOOLS_HASH_META, TOOLSETS_META, type CallAt, type CliExample, type CliSpec } from '../core/cli.js'

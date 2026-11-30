@@ -3,8 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from '@hono/zod-openapi'
 import { describe, expect, it } from 'vitest'
-import { createAgentApi, mintApiKey, parseApiKeys, serveGuide } from '../src/index.js'
-import { inProcess, inToolset, mcpServerFactory, mcpTool, mountMcp, toolsetSizes, toolsHashOf, type McpTool } from '../src/mcp/index.js'
+import { createAgentApi, mintApiKey, parseApiKeys, playbookToolsets, serveGuide, withToolsetsLine } from '../src/index.js'
+import { keyTools } from '../src/keys/index.js'
+import { teamTools } from '../src/people/index.js'
+import { switchTools } from '../src/switches/index.js'
+import { telemetryTools } from '../src/telemetry/index.js'
+import { guideSkills, inProcess, inToolset, mcpServerFactory, mcpTool, mountMcp, toolsetGaps, toolsetSizes, toolsHashOf, type McpTool } from '../src/mcp/index.js'
 import { checkToolsets, chooseToolsets, requestedToolsets, toolBytes, toolsetsOf } from '../src/mcp/toolsets.js'
 
 const { key, hash } = mintApiKey('test')
@@ -22,10 +26,21 @@ const TOOLS = [
   ...inToolset('notes', [tool('who_am_i', '/api/v1/me', { toolset: ['core', 'notes'] })]),
 ]
 
-const sampleApi = async (tools: McpTool[] = TOOLS, mcpPath = '/mcp') => {
+/** A skill whose playbook declares its toolsets, and one that declares none. */
+const SKILL_FILES = {
+  'skills/sample/SKILL.md': '---\nname: sample\ndescription: Use when finding apps.\n---\n\n# Sample\n',
+  'skills/sample/references/take-notes.md': '---\ntoolsets: [core, notes]\n---\n\n# Take notes\n\nKeep a note on an app.\n\n1. `get_app`, then `add_note`.\n',
+  'skills/sample/references/look-around.md': '# Look around\n\nSee what there is.\n',
+}
+
+const sampleApi = async (tools: McpTool[] = TOOLS, mcpPath = '/mcp', files: Record<string, string> = {}) => {
   const dir = await mkdtemp(join(tmpdir(), 'toolsets-'))
   await mkdir(join(dir, 'agents'))
   await writeFile(join(dir, 'agents/mcp.md'), '# MCP\n\n{{mcp.toolsets}}\n')
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(join(dir, path, '..'), { recursive: true })
+    await writeFile(join(dir, path), text)
+  }
   const app = createAgentApi({ title: 'Sample', version: '1.0.0', description: 'A sample.', tags: [], auth: { realm: 'sample', keys: parseApiKeys(`tester:${hash}`) } })
   for (const path of ['/api/v1/apps/a1', '/api/v1/apps', '/api/v1/notes', '/api/v1/me']) app.get(path, (c) => c.json({ path }))
   serveGuide(app, { dir, vars: () => ({}), full: ['agents/*'] })
@@ -171,5 +186,79 @@ describe('toolsets', () => {
     expect(factory.toolsets()).toEqual([])
     expect(await (await app.request('/mcp/server-card')).json()).not.toHaveProperty('_meta')
     expect(await (await app.request('/agents/mcp.md', { headers: auth })).text()).toContain('One set: all 4 tools at `http://localhost/mcp`.')
+  })
+})
+
+describe('toolsets in the guide', () => {
+  it('reads the toolsets a playbook declares in its frontmatter', () => {
+    expect(playbookToolsets('---\ntoolsets: [core, Flows]\n---\n# Sort')).toEqual(['core', 'flows'])
+    expect(playbookToolsets("---\nname: x\ntoolsets: core, 'admin'\n---\n")).toEqual(['core', 'admin'])
+    expect(playbookToolsets('# No frontmatter\n\ntoolsets: [core]\n')).toBeUndefined()
+    expect(playbookToolsets('---\nname: x\n---\n')).toBeUndefined()
+  })
+
+  it('adds the line that says how to connect, with the URL or, over MCP, the query', () => {
+    const playbook = SKILL_FILES['skills/sample/references/take-notes.md']
+    expect(withToolsetsLine(playbook, 'https://x.example/mcp')).toBe(
+      '---\ntoolsets: [core, notes]\n---\n\nConnect to `https://x.example/mcp?tools=core,notes` for this playbook\'s tools (the core, notes toolsets).\n\n# Take notes\n\nKeep a note on an app.\n\n1. `get_app`, then `add_note`.\n',
+    )
+    expect(withToolsetsLine(playbook)).toContain("\nThis playbook's tools are in the core, notes toolsets: connect to the MCP URL with `?tools=core,notes`.\n\n# Take notes")
+    expect(withToolsetsLine(SKILL_FILES['skills/sample/references/look-around.md'], 'https://x.example/mcp')).toBe(SKILL_FILES['skills/sample/references/look-around.md'])
+  })
+
+  it('serves each playbook with its connect line, and the MCP prompt with the query, described by its first paragraph', async () => {
+    const { app } = await sampleApi(TOOLS, '/mcp', SKILL_FILES)
+    expect(await (await app.request('/skills/sample/references/take-notes.md', { headers: auth })).text()).toContain('Connect to `http://localhost/mcp?tools=core,notes`')
+    expect(await (await app.request('/skills/sample/references/look-around.md', { headers: auth })).text()).toBe(SKILL_FILES['skills/sample/references/look-around.md'])
+    const { prompts } = await guideSkills({ files: SKILL_FILES })
+    const notes = prompts.find((one) => one.name === 'take-notes')!
+    expect(notes).toMatchObject({ title: 'Take notes', description: 'Keep a note on an app.' })
+    expect(notes.text({})).toContain('connect to the MCP URL with `?tools=core,notes`')
+  })
+
+  it('names the query alone in a playbook when MCP is mounted per space', async () => {
+    const { app } = await sampleApi(TOOLS, '/s/:space/mcp', SKILL_FILES)
+    expect(await (await app.request('/skills/sample/references/take-notes.md', { headers: auth })).text()).toContain('connect to the MCP URL with `?tools=core,notes`')
+  })
+
+  it('finds what keeps the toolsets from serving agents: core over budget, unknown sets, tools outside a playbook’s sets, undeclared playbooks', () => {
+    expect(toolsetGaps(TOOLS, SKILL_FILES)).toEqual(['skills/sample/references/look-around.md: declares no toolsets: add `toolsets: [core, …]` to its frontmatter, naming the sets its tools are in'])
+    const files = {
+      'llms.txt': 'Connect to /mcp?tools=core,flwos for most jobs; /mcp?tools=all lists every tool.',
+      'skills/sample/references/take-notes.md': '---\ntoolsets: [core, nots]\n---\n\n# Take notes\n\n`get_app`, `list_apps`, then `add_note`; `not_a_tool` is ignored.\n',
+    }
+    expect(toolsetGaps(TOOLS, files)).toEqual([
+      'llms.txt: ?tools= names "flwos", a toolset this app doesn\'t have (core, browse, notes)',
+      'skills/sample/references/take-notes.md: toolsets: names "nots", a toolset this app doesn\'t have (core, browse, notes)',
+      'skills/sample/references/take-notes.md: names `list_apps` (browse), outside its toolsets core, nots',
+      'skills/sample/references/take-notes.md: names `add_note` (notes), outside its toolsets core, nots',
+    ])
+    expect(toolsetGaps(TOOLS, new Map(), { budget: { bytes: 100 } })).toEqual([expect.stringMatching(/^core: ~\d+ KB with 2 tools, over ~1 KB: move one job's tools to their own set/)])
+    // The tool count is advice (`kit mcp size` notes it) unless an app holds itself to one
+    expect(toolsetGaps(TOOLS, new Map(), { budget: { bytes: 30_000, tools: 1 } })).toEqual([expect.stringMatching(/^core: ~\d+ KB with 2 tools, over 1 tools:/)])
+    expect(toolsetGaps([...TOOLS, ...Array.from({ length: 40 }, (_, at) => tool(`get_${at}`, '/api/v1/me'))], new Map())).toEqual([])
+  })
+
+  it('asks nothing of the playbooks while every tool is in core', () => {
+    const plain = TOOLS.map((one) => ({ ...one, toolset: undefined }))
+    const files = { ...SKILL_FILES, 'skills/sample/references/take-notes.md': '---\ntoolsets: [core]\n---\n\n# Take notes\n\n`add_note`\n' }
+    expect(toolsetGaps(plain, files)).toEqual([])
+  })
+})
+
+describe('toolsets on the kit’s own tools', () => {
+  it('puts a part’s tools in the set it is given and leaves them in core without one', () => {
+    expect(keyTools().every((one) => one.toolset === undefined)).toBe(true)
+    const keys = keyTools({ toolset: 'admin' })
+    expect(keys.map((one) => [one.name, toolsetsOf(one)])).toEqual([
+      ['who_am_i', ['core', 'admin']],
+      ['list_keys', ['admin']],
+      ['get_key', ['admin']],
+      ['create_key', ['admin']],
+      ['delete_key', ['admin']],
+    ])
+    for (const tools of [teamTools({ toolset: 'admin' }), switchTools({ toolset: 'admin' }), telemetryTools({ toolset: ['admin', 'ops'] })])
+      expect(tools.every((one) => toolsetsOf(one).includes('admin'))).toBe(true)
+    expect(inToolset(undefined, TOOLS)).toEqual(TOOLS)
   })
 })

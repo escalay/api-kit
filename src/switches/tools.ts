@@ -1,6 +1,6 @@
 /** The feature switches as MCP tools. */
 import { z } from '@hono/zod-openapi'
-import { mcpTool, type McpTool } from '../mcp/index.js'
+import { inToolset, mcpTool, type McpTool } from '../mcp/index.js'
 
 type Feature = { key: string; title: string; on: boolean; own: boolean; source: string; requires?: string; licensed?: boolean; scope?: string; changedBy?: string; changedAt?: string; blockedBy: string[]; locked: boolean; unavailable?: string | null; overrides: { scope: string; on: boolean }[] }
 /** A sentence's closing full stop, dropped when the sentence goes inside a line. */
@@ -27,8 +27,9 @@ const line = (feature: Feature) => {
  *
  * @example
  * mcpServerFactory({ tools: [...featureTools, ...switchTools()], … })
+ * switchTools({ toolset: 'admin' }) // in the admin set
  */
-export const switchTools = ({ path = '/api/features', example = '<key>' }: { path?: string; example?: string } = {}): McpTool[] => [
+export const switchTools = ({ path = '/api/features', example = '<key>', toolset }: { path?: string; example?: string; toolset?: string | readonly string[] } = {}): McpTool[] => inToolset(toolset, [
   mcpTool({
     name: 'list_features',
     title: 'Features',
@@ -68,7 +69,7 @@ export const switchTools = ({ path = '/api/features', example = '<key>' }: { pat
         `Now: ${line(json.feature)}`,
       ].join('\n'),
   }),
-]
+])
 
 /**
  * featureTools tells, in each tool's description, which switchable feature it belongs to, so an agent that gets 403
