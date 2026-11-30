@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.44.0](https://github.com/escalay/api-kit/compare/v1.43.0...v1.44.0) (2026-11-30)
+
+
+### New
+
+* **testing:** check that every OpenAPI example works as it is ([#149](https://github.com/escalay/api-kit/issues/149)) ([649644b](https://github.com/escalay/api-kit/commit/649644b6a636bffec2a6cece16399943a6cf45f5))
+
 ## [1.43.0](https://github.com/escalay/api-kit/compare/v1.42.0...v1.43.0) (2026-11-30)
 
 
