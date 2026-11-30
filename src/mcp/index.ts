@@ -109,6 +109,37 @@ const HOUR = 3_600_000
 export const problemText = (json: any, status: number) =>
   json && typeof json === 'object' && 'title' in json ? `${json.status ?? status} ${json.code ?? ''} ${json.title}: ${json.detail ?? ''}`.replace(/\s+/g, ' ').trim() : `HTTP ${status}`
 
+type RoutedTool = { name: string; method: string; pattern: RegExp }
+const routedOf = new WeakMap<readonly McpTool[], RoutedTool[]>()
+/** `GET /api/models/{id}` as a test for a path written in text (`/api/models/m1` or `/api/models/{id}`). */
+const routePattern = (path: string) => new RegExp(`^${path.split(/\{[^}]+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')}/?$`)
+/** A route in a sentence: `GET /api/models`, up to the first space, quote, bracket or closing punctuation. */
+const ROUTE_IN_TEXT = /\b(GET|POST|PUT|PATCH|DELETE) (\/[^\s`'"(),;]*[^\s`'"(),;.:])/g
+
+/**
+ * Text an agent reads over MCP with each route in it named by the tool that calls it, so a problem written for HTTP
+ * (`GET /api/models says what is missing`) tells an MCP client what to call: `GET /api/models (\`get_models\`) says …`.
+ * A route already followed by a bracket, or that no tool calls, is left as it is. The answer over HTTP never changes.
+ *
+ * @example
+ * withToolNames('Write it with POST /api/flows.', TOOLS) // → 'Write it with POST /api/flows (`create_flow`).'
+ */
+export const withToolNames = (text: string, tools: readonly McpTool[]) => {
+  let routed = routedOf.get(tools)
+  if (!routed) {
+    routed = tools.flatMap((tool) => {
+      const route = routeOf(tool)?.split(' ')
+      return route?.length === 2 ? [{ name: tool.name, method: route[0]!, pattern: routePattern(route[1]!) }] : []
+    })
+    routedOf.set(tools, routed)
+  }
+  return text.replace(ROUTE_IN_TEXT, (whole, method: string, path: string, at: number) => {
+    if (text.slice(at + whole.length).startsWith(' (')) return whole
+    const tool = routed!.find((one) => one.method === method && one.pattern.test(path.split('?')[0]!))
+    return tool ? `${whole} (\`${tool.name}\`)` : whole
+  })
+}
+
 /**
  * An answer's body as an RFC 9457 problem that always has its `status`, also when the body was not a problem.
  *
@@ -262,7 +293,7 @@ const hashes = new WeakMap<McpTool[], string>()
  */
 const registerTasks = (
   server: McpServer,
-  { store, callApi, byName, structured, listed }: { store: KeyValueStore; callApi: CallApi; byName: Map<string, McpTool>; structured: 'always' | 'withOutput'; listed: Record<string, unknown> },
+  { store, callApi, byName, structured, listed, named }: { store: KeyValueStore; callApi: CallApi; byName: Map<string, McpTool>; structured: 'always' | 'withOutput'; listed: Record<string, unknown>; named: (text: string) => string },
 ) => {
   const params = { params: z.object({ taskId: z.string().max(200) }).passthrough(), result: z.object({}).passthrough() }
   type Ctx = { http?: { authInfo?: AuthInfo }; mcpReq?: { envelope?: Record<string, unknown> } }
@@ -290,7 +321,7 @@ const registerTasks = (
       return { ...shape(taskId, stored), status: 'working', statusMessage: `Run ${pending} is working.`, pollIntervalMs: retry > 0 ? retry * 1000 : TASK_POLL_MS }
     }
     // A failed run is its route's problem (not a protocol error): the tool's error result, as its call would have given
-    stored.result = toolAnswer(tool, response, json, stored.args, structured, listed, failed)
+    stored.result = toolAnswer(tool, response, json, stored.args, structured, listed, named, failed)
     await save(taskId, stored)
     if (stored.cancelRequested) return { ...shape(taskId, stored), status: 'cancelled' }
     return { ...shape(taskId, stored), status: 'completed', result: stored.result }
@@ -320,14 +351,14 @@ const registerTasks = (
  * A tool's answer to a finished call: its summary (and JSON), or the problem as an error result; a run that failed
  * (`failed`) answers the run's own problem, never a summary of it.
  */
-const toolAnswer = (tool: McpTool, response: Response, json: unknown, args: Record<string, unknown>, structured: 'always' | 'withOutput', listed: Record<string, unknown>, failed = false): CallToolResult => {
+const toolAnswer = (tool: McpTool, response: Response, json: unknown, args: Record<string, unknown>, structured: 'always' | 'withOutput', listed: Record<string, unknown>, named: (text: string) => string, failed = false): CallToolResult => {
   if (failed) {
     // A run's body need not be a problem: say what it gives (a problem, an error, a detail, a message)
     const run = (json ?? {}) as { title?: string; detail?: unknown; error?: unknown; message?: unknown }
     const why = run.title ? problemText(json, 500) : [run.detail, run.error, run.message].find((part) => typeof part === 'string' && part) ?? 'no reason given'
-    return { isError: true, content: [{ type: 'text', text: `The run failed: ${String(why)}` }], _meta: { [PROBLEM_META]: problemOf(json, 500), ...listed } }
+    return { isError: true, content: [{ type: 'text', text: named(`The run failed: ${String(why)}`) }], _meta: { [PROBLEM_META]: problemOf(json, 500), ...listed } }
   }
-  if (!response.ok) return { isError: true, content: [{ type: 'text', text: problemText(json, response.status) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...listed } }
+  if (!response.ok) return { isError: true, content: [{ type: 'text', text: named(problemText(json, response.status)) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...listed } }
   return {
     content: [{ type: 'text', text: tool.summarize(json, args as never) }, ...(tool.links?.(json) ?? []).map((link) => ({ type: 'resource_link' as const, ...link }))],
     ...(json && typeof json === 'object' && (structured === 'always' || tool.output) ? { structuredContent: json as Record<string, unknown> } : {}),
@@ -420,6 +451,8 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
   const taskTtlMs = (tasks && tasks.ttlMs) || DAY
   if (taskStore && !(tasks && tasks.store) && globalThis.navigator?.userAgent === 'Cloudflare-Workers') console.warn('mcpServerFactory: MCP tasks are kept in memory; on Workers pass tasks: { store } in the database (dbOAuthStore(db) fits)')
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  // A problem written for HTTP names the tool for each route it mentions: every tool, also one outside the selection
+  const named = (text: string) => withToolNames(text, tools)
   checkToolsets(tools)
   const said = instructionsWithSkills(instructions, skills)
   const grouped = tools.some((tool) => toolsetsOf(tool).some((name) => name !== CORE_TOOLSET))
@@ -478,11 +511,11 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
           const text = `Still working: run ${pending}. ${poll} until its status is done (the run is also in _meta["${PENDING_META}"])${then}`
           return { content: [{ type: 'text', text }], _meta: { [PENDING_META]: { run: pending, location, ...(linked ? { result: true } : {}) }, ...listed } }
         }
-        return toolAnswer(tool, response, json, args, structured, listed, failed)
+        return toolAnswer(tool, response, json, args, structured, listed, named, failed)
       },
     )
   }
-  if (taskStore) registerTasks(server, { store: taskStore, callApi, byName, structured, listed })
+  if (taskStore) registerTasks(server, { store: taskStore, callApi, byName, structured, listed, named })
   for (const prompt of prompts) {
     server.registerPrompt(prompt.name, { title: prompt.title, description: prompt.description, ...(prompt.arguments ? { argsSchema: prompt.arguments } : {}) } as never, ((args: Record<string, string> = {}) => ({
       description: prompt.description,

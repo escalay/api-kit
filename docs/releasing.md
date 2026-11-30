@@ -25,8 +25,9 @@ check and this page).
 - **Tested twice.** The gate runs on the pull request and again on the exact commit that is published.
 - **One version everywhere.** Every public package in the workspace is released together at the manifest's
   version; `workspace:` ranges are written as real versions in the tarballs.
-- **A stranger can install it.** The job fails unless the registry serves each `name@version`, and, with a smoke
-  script, unless a fresh install passes.
+- **A stranger can install it.** The job fails unless the registry serves each `name@version` (three answers in a
+  row, since npm's CDN answers from many caches and one may lag), and, with a smoke script, unless a fresh install
+  passes; the kit's own smoke script waits out a "No matching version" from a cache that is still behind.
 - **The GitHub release shows only what shipped.** It stays a draft until npm has the packages, and carries the
   exact tarballs.
 

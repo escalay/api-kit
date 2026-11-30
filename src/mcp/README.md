@@ -137,7 +137,7 @@ schema, when fixed), `annotations`, `call` (args, and `at` with the mount path's
 
 | File | What |
 |---|---|
-| `index.ts` | the server, tools, resources, mounting, the waits; `problemOf` and `problemText` (a failed answer as a problem, and as one line an agent can act on), `toolsHashOf` (a short hash of the tool and template lists, on every tool as `_meta["api-kit/tools-hash"]`, `TOOLS_HASH_META`, so a client that caches the list learns it changed), `FORWARDED` (the request headers `mountMcp` passes on to the routes a tool calls) |
+| `index.ts` | the server, tools, resources, mounting, the waits; `problemOf` and `problemText` (a failed answer as a problem, and as one line an agent can act on), `withToolNames` (that line, and any tool error, with the tool named beside each route it mentions, as in GET /api/models (get_models)), `toolsHashOf` (a short hash of the tool and template lists, on every tool as `_meta["api-kit/tools-hash"]`, `TOOLS_HASH_META`, so a client that caches the list learns it changed), `FORWARDED` (the request headers `mountMcp` passes on to the routes a tool calls) |
 | `skills.ts` | `guideSkills`, `guideSkillProblems`, and `attachSkills` (the factory calls it): the extension plus what a plain client needs |
 
 ## Flows

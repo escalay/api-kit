@@ -156,7 +156,15 @@ jobs:
           for tarball in "${tarballs[@]}"; do
             name="$(tar -xOf "$tarball" package/package.json | jq -r .name)"
             version="$(tar -xOf "$tarball" package/package.json | jq -r .version)"
-            until served "$name" "$version"; do
+            # npm's CDN answers from many caches: one good answer is not every install's, so ask until three in a row agree
+            streak=0
+            until [ "$streak" -ge 3 ]; do
+              if served "$name" "$version"; then
+                streak=$((streak + 1))
+                [ "$streak" -lt 3 ] && sleep 10
+                continue
+              fi
+              streak=0
               if [ "$SECONDS" -ge "$deadline" ]; then
                 echo "::error::npm still does not serve $name@$version after 20 minutes. It was published, so look at https://www.npmjs.com/package/$name and, once the version is there, run the failed jobs again: nothing is published twice."
                 exit 1
