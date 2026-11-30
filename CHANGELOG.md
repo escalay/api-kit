@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.42.0](https://github.com/escalay/api-kit/compare/v1.41.0...v1.42.0) (2026-11-30)
+
+
+### New
+
+* **mcp:** check toolsets and let playbooks declare them ([#147](https://github.com/escalay/api-kit/issues/147)) ([17bbbc7](https://github.com/escalay/api-kit/commit/17bbbc787cd3417895b9a823adcfa128978c3828))
+
 ## [1.41.0](https://github.com/escalay/api-kit/compare/v1.40.1...v1.41.0) (2026-11-29)
 
 
