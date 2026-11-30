@@ -36,7 +36,7 @@ nothing to change there either.
 
 ## core
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** `createAgentApi({ examples })` puts examples by operation (`'POST /api/v1/boards'`: `{ request, answers }`)
   on `/openapi.json` where a route has none (`applyExamples`, `OperationExamples`); `EXAMPLE_ORIGIN` is the origin the
@@ -404,7 +404,7 @@ Tokens, codes, refresh rows and claims from before grants keep working.
 
 ## pagination
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** `pageSchema(component, name, item, description, { path, items })` gives the page its example.
 
@@ -600,7 +600,7 @@ Nothing to do in any version recorded here.
 
 ## vector-search
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`). `itemExample` (`{ id, card }`) shows a real result and fills the similar route’s id; the picture example is a real 1×1 PNG.
 
@@ -623,7 +623,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## boards
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`). `itemExample` (the card of `refExample`) shows a real item in them.
 
@@ -659,7 +659,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## keys
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
 
@@ -688,7 +688,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## people
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
 
@@ -742,7 +742,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## setup
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
 
@@ -774,7 +774,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## telemetry
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
 
@@ -791,7 +791,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## switches
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **Changed:** with an empty catalog, `GET` and `PATCH /api/features/{key}` are no longer registered: there is no
   feature to read or switch, so the document offers only the list. Every switches schema carries an example.
@@ -838,7 +838,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## sharing
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
 
@@ -922,7 +922,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## testing
 
-### Unreleased (after 1.42.0)
+### 1.44.0
 
 - **New: every operation tried as `/docs` shows it.** `examplesCheck(doc)` names each JSON request body and JSON 2xx
   answer with no example, or one its own schema refuses; `examplesRun(app, doc, { headers, paramsFor })` sends every
