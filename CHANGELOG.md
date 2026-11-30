@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.43.0](https://github.com/escalay/api-kit/compare/v1.42.0...v1.43.0) (2026-11-30)
+
+
+### New
+
+* **mcp:** name the tool beside each route a tool error mentions ([#150](https://github.com/escalay/api-kit/issues/150)) ([8a480e9](https://github.com/escalay/api-kit/commit/8a480e989e4dfbfed38af89d886fbaf50b9c4313))
+
 ## [1.42.0](https://github.com/escalay/api-kit/compare/v1.41.0...v1.42.0) (2026-11-30)
 
 
