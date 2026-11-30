@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.44.2](https://github.com/escalay/api-kit/compare/v1.44.1...v1.44.2) (2026-11-30)
+
+
+### Faster
+
+* **db:** open file databases in wal mode with normal sync ([#155](https://github.com/escalay/api-kit/issues/155)) ([1e5ad92](https://github.com/escalay/api-kit/commit/1e5ad92d0f0a4aa3320c634a419d8a866689395a))
+
 ## [1.44.1](https://github.com/escalay/api-kit/compare/v1.44.0...v1.44.1) (2026-11-30)
 
 
