@@ -36,7 +36,7 @@ nothing to change there either.
 
 ## core
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** `playbookToolsets(markdown)` reads `toolsets: [core, flows]` from a guide file's frontmatter, and
   `withToolsetsLine(markdown, mcpUrl?)` adds the line after it that says how to connect for those sets.
@@ -424,7 +424,7 @@ Nothing to do in any version recorded here.
 
 ## guide
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** a skill file whose frontmatter names `toolsets: [core, flows]` is served with a line after it:
   ``Connect to `<origin>/mcp?tools=core,flows` …`` (the query alone when MCP is mounted per space), in
@@ -452,7 +452,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New: `toolsetGaps(TOOLS, GUIDE_FILES)`**, `[]` when the toolsets serve agents: `core` over `CORE_BUDGET`
   (30 KB; a tool count only with `{ budget: { tools } }`), a `?tools=` or `toolsets:` naming a set the app doesn't have, a skill file naming a tool (in
@@ -601,7 +601,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## boards
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** the tools take `toolset` (`boardTools({ toolset: 'admin' })`) to put them in an MCP
   toolset; without it they stay in `core`, as before.
@@ -633,7 +633,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## keys
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** the tools take `toolset` (`keyTools({ toolset: 'admin' })`) to put them in an MCP
   toolset; without it they stay in `core`, as before. `who_am_i` stays in `core` too, so every connection can check its key.
@@ -658,7 +658,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## people
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** the tools take `toolset` (`teamTools({ toolset: 'admin' })`) to put them in an MCP
   toolset; without it they stay in `core`, as before.
@@ -736,7 +736,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## telemetry
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** the tools take `toolset` (`telemetryTools({ toolset: 'admin' })`) to put them in an MCP
   toolset; without it they stay in `core`, as before.
@@ -749,7 +749,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## switches
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** the tools take `toolset` (`switchTools({ toolset: 'admin' })`) to put them in an MCP
   toolset; without it they stay in `core`, as before.
@@ -791,7 +791,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## sharing
 
-### Unreleased (after 1.41.0)
+### 1.42.0
 
 - **New:** the tools take `toolset` (`sharingTools({ toolset: 'admin' })`) to put them in an MCP
   toolset; without it they stay in `core`, as before.
