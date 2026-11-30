@@ -160,6 +160,14 @@ nothing to change there either.
 
 ## db
 
+### 1.44.2
+
+- **Changed:** `openDb` opens a path or `file:` URL in WAL mode with `synchronous = normal`. A write no longer waits for a
+  disk sync (12.19 ms to 0.04 ms on a VPS disk), and a power cut can lose the last commits, never the file. The
+  database gains `-wal` and `-shm` files beside it. **To do:** an app that copies its database while it runs, or
+  restores one over it, copies with `vacuum into` and moves the `-wal` and `-shm` files aside with the old file;
+  `:memory:` and a `DatabaseSync` you pass in are left as they are.
+
 ### 1.38.2
 
 - **Faster: `migrate` reads `kit_migrations` once per database** (one batch on D1) and keeps what it read for the
