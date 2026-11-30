@@ -922,7 +922,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## testing
 
-### Unreleased (after 1.44.0)
+### 1.44.1
 
 - **Fixed:** `paramsOfTools` took a static route's last word for a sibling's id: a tool calling `/api/flows/draft`
   filled `/api/flows/{id}` with `draft`, so `examplesRun` asked for a flow that doesn't exist (404). A path now fills only
