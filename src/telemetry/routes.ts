@@ -1,6 +1,6 @@
 /** The telemetry routes as OpenAPI contracts: what the daily report would send, and the owner's switch. */
 import { createRoute, z } from '@hono/zod-openapi'
-import { HAL_JSON, LinksSchema } from '../core/hal.js'
+import { EXAMPLE_ORIGIN, HAL_JSON, LinksSchema } from '../core/hal.js'
 import { problemResponses } from '../core/problem.js'
 
 const TelemetryBodySchema = z
@@ -26,6 +26,19 @@ const TelemetrySchema = z
   })
   .openapi('Telemetry', { description: 'The daily anonymous usage report: whether it is on, and exactly what it would send.' })
 
+/** The report as `GET` shows it, on or off. */
+const telemetryExample = (path: string, enabled: boolean) => ({
+  on: enabled,
+  why: enabled ? 'Sent once a day, from 24 hours after the first run.' : 'Off: the owner switched it off.',
+  enabled,
+  endpoint: 'https://pulse.example.com/v1/notes',
+  body: { schema: 1, instance: '0b6f6a3e-2f7c-4d1e-9a51-3f0f4b8f2c11', version: '1.4.2', report: { boards: '11-100', search_used: true } },
+  since: '2026-11-01T09:00:00.000Z',
+  lastSentAt: '2026-11-30T09:00:00.000Z',
+  latest: '1.5.0',
+  _links: { self: { href: `${EXAMPLE_ORIGIN}${path}` } },
+})
+
 export const telemetryRoutes = ({ path, tag }: { path: string; tag: string }) => ({
   get: createRoute({
     method: 'get',
@@ -34,7 +47,7 @@ export const telemetryRoutes = ({ path, tag }: { path: string; tag: string }) =>
     tags: [tag],
     summary: 'The usage report',
     description: 'Whether the daily anonymous usage report is on, and exactly the body it would send now: coarse ranges and yes/no answers, never ids or text.',
-    responses: { 200: { content: { [HAL_JSON]: { schema: TelemetrySchema } }, description: 'The report and its state.' }, ...problemResponses(401) },
+    responses: { 200: { content: { [HAL_JSON]: { schema: TelemetrySchema, example: telemetryExample(path, true) } }, description: 'The report and its state.' }, ...problemResponses(401) },
   }),
   update: createRoute({
     method: 'patch',
@@ -46,10 +59,10 @@ export const telemetryRoutes = ({ path, tag }: { path: string; tag: string }) =>
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: z.object({ enabled: z.boolean().openapi({ description: 'true to send the report, false to stop.', example: false }) }).openapi('TelemetryInput', { description: 'The switch.' }) } },
+        content: { 'application/json': { schema: z.object({ enabled: z.boolean().openapi({ description: 'true to send the report, false to stop.', example: false }) }).openapi('TelemetryInput', { description: 'The switch.' }), example: { enabled: false } } },
       },
     },
-    responses: { 200: { content: { [HAL_JSON]: { schema: TelemetrySchema } }, description: 'Switched.' }, ...problemResponses(400, 401, 403) },
+    responses: { 200: { content: { [HAL_JSON]: { schema: TelemetrySchema, example: telemetryExample(path, false) } }, description: 'Switched.' }, ...problemResponses(400, 401, 403) },
   }),
 })
 

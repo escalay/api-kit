@@ -23,11 +23,14 @@ An `edited` line is fine when the edit is deliberate. Say which ones are, and wh
 
 ## 2. The app's tests
 
-`pnpm test && pnpm typecheck`. The kit's checks live in `test/api.test.ts`; each returns a list of problems.
+`pnpm test && pnpm typecheck`. The kit's checks live in `test/api.test.ts` and `test/examples.test.ts`; each returns a
+list of problems.
 
 | Check | A non-empty result means |
 |---|---|
 | `lintOpenApi(doc)` | a route lacks an `operationId`, summary, description, parameter description or example, a named 2xx schema, or problem responses |
+| `examplesCheck(doc)` | a JSON body or 2xx answer has no example, or one its schema refuses: `/docs` would make one up (`{ "additionalProperty": "" }`) |
+| `examplesRun(app, doc, { headers, paramsFor })` | an operation fails tried as `/docs` shows it: not 2xx, or an answer that doesn't fit its schema. An exception lives in `expect`, written down |
 | `toolRoutes(TOOLS, doc)` | an MCP tool calls a route that does not exist |
 | `toolsRun(TOOLS, app, samples, { headers })` | a tool has no sample arguments, or its route answered an error with them |
 | `guideRoutes(files, doc)` | the guide names a route the API does not have |
@@ -48,6 +51,8 @@ If a check is absent from the tests, add it (`src/kit/testing/README.md`) before
 2. `GET /llms.txt` reads as a start page: what the API is, auth, real calls with real ids. No hand-written endpoint
    or tool list.
 3. `GET /openapi.json` is OpenAPI 3.1. An unknown query parameter on any route answers 400 and names the valid ones.
+   In `/docs`, open three operations (a create, a change, a search) and press Send as they are, with only the key and
+   a real id: each answers 2xx, and the answer looks like the example beside it.
 4. A list follows `_links.next` to the end. An unknown id answers 404 with a `detail` that says what to do next.
 5. `POST /mcp` with `tools/list` returns every tool; each carries its route in `_meta["api-kit/route"]` (a tool without one needs `route` set) and its command in `_meta["api-kit/cli"]`.
    `npx @escalay/kit mcp size` shows the toolsets; with more than `core`, `POST /mcp?tools=core` lists only `core` and

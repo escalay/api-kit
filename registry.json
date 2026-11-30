@@ -1072,6 +1072,11 @@
           "target": "~/src/kit/testing/authenticator.ts"
         },
         {
+          "path": "src/testing/examples.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/testing/examples.ts"
+        },
+        {
           "path": "src/testing/README.md",
           "type": "registry:file",
           "target": "~/src/kit/testing/README.md"

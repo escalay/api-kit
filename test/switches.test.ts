@@ -20,7 +20,7 @@ import {
   testDb,
   type FlagProvider,
 } from '../src/index.js'
-import { lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
+import { examplesCheck, examplesRun, lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
 
 const OWNER = 'owner-key'
 const LAPTOP = 'laptop-key'
@@ -72,14 +72,17 @@ describe('the catalog', () => {
 })
 
 describe('switches', () => {
-  it('names no feature the app lacks: with an empty catalog, no example key in the document, the guide or the tools', async () => {
+  it('names no feature the app lacks: with an empty catalog, no example key and no per-feature route in the document, the guide or the tools', async () => {
     const flags = switches({ catalog: defineFeatures({}), providers: [] })
     const app = createAgentApi({ title: 'Empty', version: '1.0.0', description: 'Nothing to switch.', tags: [SWITCHES_TAG], auth: { realm: 'empty', keys: parseApiKeys(`owner:${hashApiKey(OWNER)}`) } })
     await flags.register(app, { isOwner: () => true })
     serveGuide(app, { files: new Map([['llms.txt', '{{api.endpoints}}']]), vars: () => ({}), full: ['llms.txt'] })
     const headers = { authorization: `Bearer ${OWNER}` }
     const guide = await (await app.request('/llms.txt', { headers })).text()
-    expect(guide).toContain('/api/features/{key}')
+    // Nothing to read or switch: only the list, so every operation in the document can be tried as it is
+    expect(guide).toContain('/api/features')
+    expect(guide).not.toContain('/api/features/{key}')
+    expect(Object.keys((await (await app.request('/openapi.json', { headers })).json()).paths)).not.toContain('/api/features/{key}')
     for (const text of [guide, // OpenAPI 3.1's own (empty) webhooks field aside
       (await (await app.request('/openapi.json', { headers })).text()).replace('"webhooks":{}', ''), JSON.stringify(switchTools().map((tool) => [tool.description, tool.cli]))]) expect(text).not.toContain('webhooks')
     expect(JSON.stringify(switchTools().find((tool) => tool.name === 'switch_feature')?.cli)).toContain('"run":"feature switch <key> --state off --preview"')
@@ -284,5 +287,16 @@ describe('switches', () => {
     const [marked] = featureTools(switchTools().slice(0, 1), CATALOG, 'webhooks')
     expect(marked!.description).toMatch(/Part of the feature Webhooks \(`webhooks`\), which an owner can switch off: then it answers 403 feature_disabled\.$/)
     expect(await toolsRun(switchTools(), app, { list_features: {}, switch_feature: { key: 'webhooks', state: 'off', preview: true } }, { headers: { authorization: `Bearer ${OWNER}` } })).toEqual([])
+  })
+})
+
+describe('the switches examples', () => {
+  it('give every operation an example that works as it is', async () => {
+    const { app } = await setup()
+    const full = await (await app.request('/openapi.json', { headers: { authorization: `Bearer ${OWNER}` } })).json()
+    // The switches' own operations; the sample's /api/<feature> routes are the test's
+    const doc = { ...full, paths: Object.fromEntries(Object.entries(full.paths).filter(([path]) => path.startsWith('/api/features'))) }
+    expect(examplesCheck(doc)).toEqual([])
+    expect(await examplesRun(app, doc, { headers: { authorization: `Bearer ${OWNER}` }, params: { key: 'digest' } })).toEqual([])
   })
 })

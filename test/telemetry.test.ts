@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { coarseReport, countRange, createAgentApi, dayRange, hashApiKey, parseApiKeys, telemetry, TELEMETRY_TAG, telemetryTools, testDb, type Db, type TelemetryConfig } from '../src/index.js'
-import { lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
+import { examplesCheck, examplesRun, lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
 
 const OWNER_KEY = 'owner-key'
 const MEMBER_KEY = 'member-key'
@@ -170,5 +170,14 @@ describe('telemetry', () => {
     expect(lintOpenApi(spec)).toEqual([])
     expect(toolRoutes(telemetryTools(), spec)).toEqual([])
     expect(await toolsRun(telemetryTools(), app, { get_telemetry: {} }, { headers: { authorization: `Bearer ${OWNER_KEY}` } })).toEqual([])
+  })
+})
+
+describe('the telemetry examples', () => {
+  it('give every operation an example that works as it is', async () => {
+    const { app } = await setup()
+    const doc = await (await app.request('/openapi.json', { headers: { authorization: `Bearer ${OWNER_KEY}` } })).json()
+    expect(examplesCheck(doc)).toEqual([])
+    expect(await examplesRun(app, doc, { headers: { authorization: `Bearer ${OWNER_KEY}` } })).toEqual([])
   })
 })

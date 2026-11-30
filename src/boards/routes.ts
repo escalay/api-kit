@@ -1,20 +1,23 @@
 /** The board routes as OpenAPI contracts: paths, parameters, bodies and answers, built around the app's item card. */
 import { createRoute, z } from '@hono/zod-openapi'
-import { HAL_JSON, LinksSchema } from '../core/hal.js'
+import { EXAMPLE_ORIGIN, HAL_JSON, LinksSchema } from '../core/hal.js'
 import { problemResponses } from '../core/problem.js'
 import type { BoardsConfig } from './index.js'
 import { BOARD_REF } from './refs.js'
 
 export const boardRoutes = (config: BoardsConfig) => {
   const { path = '/api/boards', tag = 'Boards' } = config
+  const boardId = '0b2e4c1a-5d1f-4b3e-9a51-7c8f2e6d1a90'
+  const itemExample = { ref: config.refExample, note: 'The colour we want', addedAt: '2026-11-30T09:05:00.000Z', item: config.itemExample ?? null }
+  const boardExample = { id: boardId, name: 'Bank identity references', description: 'Logos for the rebrand pitch.', items: 1, createdAt: '2026-11-30T09:00:00.000Z', updatedAt: '2026-11-30T09:05:00.000Z', _links: { self: { href: `${EXAMPLE_ORIGIN}${path}/${boardId}` } } }
   const BoardItemSchema = z
     .object({
       ref: z.string().openapi({ description: 'The item’s address, e.g. `' + config.refExample + '`.', example: config.refExample }),
       note: z.string().nullable().openapi({ description: 'Why it is here.' }),
       addedAt: z.string(),
-      item: config.item.nullable().openapi({ description: 'The item’s card (null if it left the catalog).' }),
+      item: z.union([config.item, z.null()]).openapi({ description: 'The item’s card (null if it left the catalog).' }),
     })
-    .openapi('BoardItem', { description: 'Something on a board, with its note.' })
+    .openapi('BoardItem', { description: 'Something on a board, with its note.', example: itemExample })
   const BoardSchema = z
     .object({
       id: z.string(),
@@ -26,12 +29,12 @@ export const boardRoutes = (config: BoardsConfig) => {
       _links: LinksSchema,
       _embedded: z.object({ items: z.array(BoardItemSchema) }).optional(),
     })
-    .openapi('Board', { description: 'A board: a collection of items for a project, with notes.' })
-  const BoardListSchema = z.object({ count: z.number().int(), _links: LinksSchema, _embedded: z.object({ boards: z.array(BoardSchema) }) }).openapi('BoardList', { description: 'Boards, most recently changed first.' })
-  const BoardInputSchema = z.object({ name: z.string().min(1).max(120).openapi({ example: 'Bank identity references' }), description: z.string().max(1000).optional().openapi({ description: 'What the board is for.' }) }).openapi('BoardInput', { description: 'A board’s name and what it is for.' })
-  const BoardPatchSchema = BoardInputSchema.partial().openapi('BoardPatch', { description: 'A new name or description.' })
-  const NoteSchema = z.object({ note: z.string().max(1000).nullable().optional().openapi({ description: 'Why it is here. Left out (or blank) keeps the note it has; null clears it.' }) }).openapi('BoardItemInput', { description: 'An optional note for the item.' })
-  const SuggestionsSchema = z.object({ count: z.number().int(), _links: LinksSchema, _embedded: z.object({ items: z.array(config.item) }) }).openapi('BoardSuggestions', { description: 'Items like those on a board, best first.' })
+    .openapi('Board', { description: 'A board: a collection of items for a project, with notes.', example: { ...boardExample, _embedded: { items: [itemExample] } } })
+  const BoardListSchema = z.object({ count: z.number().int(), _links: LinksSchema, _embedded: z.object({ boards: z.array(BoardSchema) }) }).openapi('BoardList', { description: 'Boards, most recently changed first.', example: { count: 1, _links: { self: { href: `${EXAMPLE_ORIGIN}${path}` } }, _embedded: { boards: [boardExample] } } })
+  const BoardInputSchema = z.object({ name: z.string().min(1).max(120).openapi({ example: 'Bank identity references' }), description: z.string().max(1000).optional().openapi({ description: 'What the board is for.' }) }).openapi('BoardInput', { description: 'A board’s name and what it is for.', example: { name: 'Bank identity references', description: 'Logos for the rebrand pitch.' } })
+  const BoardPatchSchema = BoardInputSchema.partial().openapi('BoardPatch', { description: 'A new name or description.', example: { description: 'Logos for the rebrand pitch, round two.' } })
+  const NoteSchema = z.object({ note: z.string().max(1000).nullable().optional().openapi({ description: 'Why it is here. Left out (or blank) keeps the note it has; null clears it.' }) }).openapi('BoardItemInput', { description: 'An optional note for the item.', example: { note: 'The colour we want' } })
+  const SuggestionsSchema = z.object({ count: z.number().int(), _links: LinksSchema, _embedded: z.object({ items: z.array(config.item) }) }).openapi('BoardSuggestions', { description: 'Items like those on a board, best first.', example: { count: config.itemExample === undefined ? 0 : 1, _links: { self: { href: `${EXAMPLE_ORIGIN}${path}/${boardId}/suggestions` } }, _embedded: { items: config.itemExample === undefined ? [] : [config.itemExample] } } })
   const id = z.string().min(1).max(80).openapi({ description: 'The board’s id.', example: '0b2e4c1a-5d1f-4b3e-9a51-7c8f2e6d1a90' })
   const ref = z.string().regex(config.refPattern ?? BOARD_REF).openapi({ description: 'The item’s ref, e.g. `' + config.refExample + '`.', example: config.refExample })
   const ok = <Schema extends z.ZodTypeAny>(description: string, schema: Schema) => ({ content: { [HAL_JSON]: { schema } }, description })

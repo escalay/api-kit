@@ -34,6 +34,11 @@ export type AgentApiConfig = {
   tags: { name: string; description: string }[]
   /** Scalar's sidebar groups (`x-tagGroups`). */
   tagGroups?: { name: string; tags: string[] }[]
+  /**
+   * Examples by operation (`'POST /api/v1/boards'`): the request body a docs client sends as it is, and each status's
+   * answer, typically captured from a real run with `examplesRun`'s `onAnswer`. One written on the route wins.
+   */
+  examples?: OperationExamples
   auth: Parameters<typeof authenticate>[0]
   /** Extra fields for `/api/health`, e.g. the snapshot the API serves. */
   health?: () => Record<string, unknown>
@@ -89,6 +94,29 @@ const IDEMPOTENCY_HEADER = {
   required: false,
   description: 'Any unique string (a UUID): a retry with the same key and body gets the first answer instead of doing the work twice; the same key with another body is a 422. Kept 24 hours, and only a success: after a refusal or a server error, a retry runs again. An answer that showed a secret once (a new key) is never kept: its retry is a 409 `shown_once` saying what was made.',
   schema: { type: 'string', maxLength: 255 },
+}
+
+/** Examples by operation, `'METHOD /path'`: a request body and answers by status. */
+export type OperationExamples = Record<string, { request?: unknown; answers?: Record<string, unknown> }>
+
+const isJsonType = (type: string) => /json/.test(type) && !/event-stream/.test(type)
+
+/**
+ * Puts each operation's examples on its JSON request body and answers, where a docs client takes them instead of making
+ * one up from the schema; an example already on the route stays.
+ *
+ * @example
+ * applyExamples(doc, { 'POST /api/v1/boards': { request: { name: 'Trip' }, answers: { 201: { id: 'brd_1', name: 'Trip' } } } })
+ */
+export const applyExamples = (doc: OpenApiDocument, examples: OperationExamples) => {
+  for (const [key, { request, answers }] of Object.entries(examples)) {
+    const [method, path] = key.split(' ') as [string, string]
+    const operation = (doc.paths?.[path] as Record<string, { requestBody?: { content?: Record<string, { example?: unknown }> }; responses?: Record<string, { content?: Record<string, { example?: unknown }> }> }> | undefined)?.[method.toLowerCase()]
+    if (!operation) continue
+    if (request !== undefined) for (const [type, media] of Object.entries(operation.requestBody?.content ?? {})) if (isJsonType(type) && media.example === undefined) media.example = request
+    for (const [status, answer] of Object.entries(answers ?? {})) for (const [type, media] of Object.entries(operation.responses?.[status]?.content ?? {})) if (isJsonType(type) && media.example === undefined) media.example = answer
+  }
+  return doc
 }
 
 /**
@@ -228,7 +256,7 @@ export const createAgentApi = (config: AgentApiConfig) => {
       tags: ['Meta'],
       security: [],
       responses: {
-        200: { description: 'The service is up.', content: { 'application/json': { schema: z.object({ status: z.literal('ok'), version: z.string() }).catchall(z.unknown()).openapi('Health', { description: 'Up, with the version it runs and what it serves.' }) } } },
+        200: { description: 'The service is up.', content: { 'application/json': { schema: z.object({ status: z.literal('ok'), version: z.string() }).catchall(z.unknown()).openapi('Health', { description: 'Up, with the version it runs and what it serves.', example: { status: 'ok', version: config.version } }) } } },
         ...problemResponses(503),
       },
     }),
@@ -262,6 +290,7 @@ export const createAgentApi = (config: AgentApiConfig) => {
     // The docs client's one redirect, named for the reference so it sends exactly what the server accepts
     const flow = (doc as { components?: { securitySchemes?: { oauth?: { flows?: { authorizationCode?: Record<string, unknown> } } } } }).components?.securitySchemes?.oauth?.flows?.authorizationCode
     if (flow) flow['x-scalar-redirect-uri'] = `${config.oauth?.issuerOf?.(c) ?? originOf(c)}/docs`
+    if (config.examples) applyExamples(doc, config.examples)
     const text = JSON.stringify({ ...hoistParameterDocs(doc), ...(config.tagGroups ? { 'x-tagGroups': [...config.tagGroups, { name: 'Meta', tags: ['Meta'] }] } : {}) })
     specs.set(key, text)
     return c.body(text, 200, { 'content-type': 'application/json' })

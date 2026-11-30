@@ -80,7 +80,7 @@ return c.json(pageOf({ origin, path: c.req.path, query, name: 'recipes', items: 
 |---|---|
 | `limitQuery({ fallback, max })`, `cursorQuery`, `sortQuery(fields, fallback)` | the query parameters, described (`sortQuery` gives `sortBy` + `order`) |
 | `pageOf({ origin, path, query, name, items, next, total })` | the page, with `_links.next` carrying the encoded cursor |
-| `pageSchema(component, name, item, description)` | the page's OpenAPI schema |
+| `pageSchema(component, name, item, description, example?)` | the page's OpenAPI schema; with `example` (`{ path, items }`), the page's example too |
 | `encodeCursor` / `decodeCursor(cursor, schema)` | opaque cursors (base64url JSON), validated on the way in |
 
 ## Flows

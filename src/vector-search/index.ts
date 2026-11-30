@@ -19,7 +19,7 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi'
 import { singularOf } from '../core/cli.js'
 import { rateLimit } from '../core/guards.js'
-import { HAL_JSON, linksOf, LinksSchema, originOf, pathWith } from '../core/hal.js'
+import { EXAMPLE_ORIGIN, HAL_JSON, linksOf, LinksSchema, originOf, pathWith } from '../core/hal.js'
 import { mcpTool, type McpTool } from '../mcp/index.js'
 import { problemResponses, ProblemError } from '../core/problem.js'
 import { imageDataUrl, nearest, SpendCapError, standouts, vectorOf, type Embedder, type VectorSpace } from '../vectors/index.js'
@@ -69,12 +69,16 @@ export type VectorSearchConfig = {
   pictures?: boolean
   /** The example query in the spec and the guide: something this catalog answers well. */
   example?: string
+  /** An item's card and its id, shown in the document's examples (results, and the similar route's id). */
+  itemExample?: { id: string; card: unknown }
   /** The spaces this catalog has at all (default both): a text-only catalog offers `['meaning']`, so `by=look` isn't advertised. */
   offers?: SearchSpace[]
   fetchImpl?: typeof fetch
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+/** A real 1×1 PNG as a data URL: the picture example a docs client can send as it is. */
+const EXAMPLE_PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
 const MAX_IMAGE = 8 * 1024 * 1024
 
 /** A picture a request sent, as the data URL a look vector is made from: a multipart file, a data URL, or an https URL on the allowlist. */
@@ -189,7 +193,10 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
           .openapi({ description: `Only when nothing clears the bar: the ${CLOSEST} nearest ${noun} below it, so you can judge whether the catalog has anything close. They are not matches; say so if you use them.` }),
       }),
     })
-    .openapi(`${name}SearchResults`, { description: `${noun} that match, best first.` })
+    .openapi(`${name}SearchResults`, {
+      description: `${noun} that match, best first.`,
+      example: { query: config.example ?? 'a fox made of triangles', by: 'both', count: config.itemExample ? 1 : 0, _links: { self: { href: `${EXAMPLE_ORIGIN}${path}?q=${encodeURIComponent(config.example ?? 'a fox made of triangles')}` } }, _embedded: { results: config.itemExample ? [{ score: 0.41, z: 3.2, space: 'look', item: config.itemExample.card }] : [] } },
+    })
   const answer = (origin: string, self: string, query: string | null, chosen: By, results: Result[], closest?: () => Result[]) => ({
     query,
     by: chosen,
@@ -243,7 +250,7 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
           description: 'Required: the picture as a multipart `image` file, or JSON.',
           content: {
             'multipart/form-data': { schema: z.object({ image: z.any().openapi({ type: 'string', format: 'binary', description: 'The picture file.' }) }).openapi(`${name}ImageUpload`, { description: 'A picture file.' }) },
-            'application/json': { schema: z.object({ image: z.string().max(11_000_000).openapi({ description: `The picture as a data URL${config.imageHosts?.length ? ' or an https URL on an allowed host' : ''}.`, example: 'data:image/png;base64,iVBORw0KGgo…' }) }).strict().openapi(`${name}ImageQuery`, { description: 'A picture.' }) },
+            'application/json': { schema: z.object({ image: z.string().max(11_000_000).openapi({ description: `The picture as a data URL${config.imageHosts?.length ? ' or an https URL on an allowed host' : ''}.`, example: EXAMPLE_PICTURE }) }).strict().openapi(`${name}ImageQuery`, { description: 'A picture.', example: { image: EXAMPLE_PICTURE } }) },
           },
         },
       },
@@ -273,7 +280,7 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
       tags: [tag],
       summary: `${noun[0]!.toUpperCase()}${noun.slice(1)} like one`,
       description: `${noun} like this one: \`look\` finds the same forms and style, \`meaning\` the same subject in any style. Always answers, closest first. Free.`,
-      request: { params: z.object({ [param]: z.string().openapi({ description: 'The item’s id, or its board ref (`type:id`).' }) }), query: z.object({ by: z.enum(offers as [SearchSpace, ...SearchSpace[]]).optional().openapi({ description: both ? 'Compare by what it looks like (`look`, the default when look vectors exist) or what it is about (`meaning`).' : `Only \`${offers[0]}\` here.` }), limit, ...filterShape }) },
+      request: { params: z.object({ [param]: z.string().openapi({ description: 'The item’s id, or its board ref (`type:id`).', ...(config.itemExample ? { example: config.itemExample.id } : {}) }) }), query: z.object({ by: z.enum(offers as [SearchSpace, ...SearchSpace[]]).optional().openapi({ description: both ? 'Compare by what it looks like (`look`, the default when look vectors exist) or what it is about (`meaning`).' : `Only \`${offers[0]}\` here.` }), limit, ...filterShape }) },
       responses: { ...ok('Similar items, closest first.'), ...problemResponses(400, 401, 404, 503) },
     }),
     (c) => {

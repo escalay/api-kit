@@ -13,6 +13,8 @@
  *   approveSignIn   an OAuth approval as a browser makes it (ticket cookie, same-origin), on the kit's consent page or
  *                   an app's own form
  *   callMcp         one MCP request over HTTP with every header and the `_meta` spec 2026-07-28 asks for
+ *   examplesCheck   every request body and 2xx answer has an example that fits its schema (`examples.ts`)
+ *   examplesRun     every operation works sent as the document shows it: 2xx, and an answer that fits its schema
  *
  * @example
  * const doc = await (await app.request('/openapi.json')).json()
@@ -331,3 +333,4 @@ export const callMcp = async (app: RequestableApp, method: string, { path = '/mc
 
 export { softAuthenticator } from './authenticator.js'
 export { cliGaps, cliSnapshot, flagsOf, type CliFlag, type CliJobLike, type CliSnapshot, type CliSnapshotCommand } from './cli.js'
+export { examplesCheck, examplesRun, paramsOfTools, schemaGaps } from './examples.js'

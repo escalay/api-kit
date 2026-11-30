@@ -12,6 +12,12 @@ export const feature: Feature = {
     // POST /api/team answers the whole team, not the person added
     const { people } = (await (await request('/api/team', { method: 'POST', body: JSON.stringify({ email: 'sample@example.com' }) })).json()) as { people: { id: string; email: string }[] }
     const { id } = people.find((person) => person.email === 'sample@example.com')!
+    // The domain the document's example removes
+    await request('/api/team', { method: 'POST', body: JSON.stringify({ domain: 'example.net' }) })
     return { list_team: {}, add_to_team: { domain: 'example.org' }, change_team_role: { id, role: 'member' }, remove_from_team: { id } }
+  },
+  examples: {
+    // Passkeys belong to a person signed in in a browser, not a key; a WebAuthn answer signs one fresh challenge
+    expect: { 'POST /api/session/passkeys/register/options': 401, 'POST /api/session/passkeys/register/verify': 400, 'POST /api/session/passkeys/login/verify': 400, 'GET /api/session/passkeys': 403, 'DELETE /api/session/passkeys/{id}': 403 },
   },
 }

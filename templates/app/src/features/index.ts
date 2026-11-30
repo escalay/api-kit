@@ -32,6 +32,8 @@ export type Feature = {
   tools: McpTool[]
   /** Sample arguments for each of its tools (making what they need through the API), for `toolsRun`. */
   samples: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<Record<string, Record<string, unknown>>>
+  /** Operations that can't answer 2xx tried from their examples with a key, and the status they give instead (`examplesRun`). */
+  examples?: { expect?: Record<string, number> }
 }
 
 export const FEATURES: Feature[] = [

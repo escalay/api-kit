@@ -4,7 +4,7 @@ Checks that keep an API agent-ready as it grows, for the app's own tests: each r
 
 ## Use it when
 
-- Always, in an app on the kit: every app's `test/api.test.ts` runs these.
+- Always, in an app on the kit: every app's `test/api.test.ts` and `test/examples.test.ts` run these.
 - Passkeys or OAuth approvals must run in CI with no person and no browser.
 
 ## Don't use it when
@@ -33,6 +33,10 @@ expect(await toolsRun(TOOLS, app, { search_notes: { q: 'soup' }, get_note: { slu
 
 const { tools, resources } = mountedMcp(app)
 expect(cliGaps({ tools, resources, jobs })).toEqual([])
+
+// Every operation works sent as /docs shows it, with the ids the tools' samples made
+expect(examplesCheck(doc)).toEqual([])
+expect(await examplesRun(app, doc, { headers, paramsFor: paramsOfTools(TOOLS, samples, doc) })).toEqual([])
 ```
 
 ## Options
@@ -43,6 +47,7 @@ expect(cliGaps({ tools, resources, jobs })).toEqual([])
 | `guideGaps(files, vars, { doc, tools, resources, commands, brand })` | | none | with `doc` (and `tools`), the kit's generated placeholders count as filled, so a typo like `{{api.endpoint}}` is caught; without `doc`, `api.`, `mcp.`, `skills.` and `cli.` names are skipped; `brand` (the app's `defineBrand`) for `{{brand.*}}` |
 | `toolsRun(tools, app, samples, { headers })` | | no headers | sample arguments per tool, and the credentials every call sends |
 | `cliGaps({ tools, resources, jobs }, { singular })` | string[] | none | nouns that end in s but are singular |
+| `examplesRun(app, doc, { headers, params, paramsFor, bodies, expect, onAnswer })` | | none | the credentials; path ids by name (`params`) or by path (`paramsFor`, which `paramsOfTools` makes); a non-JSON body by operation (`bodies`, `{ type, body }`); an operation's other status, written down (`expect`, `{ 'POST /api/x': 400 }`); `onAnswer(operation, status, body)` for each answer that fits, to keep as its example |
 | `cliSnapshot({ app, version, tools, resources, jobs })` | | `''` for `app` and `version` | the snapshot's app name and version |
 | `connectAgent(app, { redirect, scope, name })` | strings | a loopback callback, `'read write'`, `'Sample Agent'` | where the code returns, what it asks, and the client's name |
 | `approveSignIn(app, query, { headers, decision, form })` | `'allow'` \| `'deny'`; `{ action, fields? }` | `'allow'`, no headers, the kit's page | the owner's credentials (the app's `owner` reads them), and the answer on the kit's page; `form`: the app's own page instead (`approve`), the one form that posts to `action` (a path), sent with its hidden inputs and `fields` |
@@ -56,11 +61,15 @@ expect(cliGaps({ tools, resources, jobs })).toEqual([])
 | `guideGaps` | a `{{placeholder}}` nothing fills (a typo like `{{api.endpoint}}`); pass `{ brand }` (the app's `defineBrand`) when the guide says `{{brand.*}}` |
 | `toolRoutes` | a tool whose call names no documented route |
 | `toolsRun` | a tool that names the right route and still fails when run: a mangled id, a wrong parameter, a summary showing `undefined` or throwing. A tool with no sample arguments fails it, so a new tool can't ship untested |
+| `examplesCheck` | a JSON request body or a JSON 2xx answer with no example (on the media, or on its named schema), or an example its own schema refuses: a docs client (Scalar at `/docs`) otherwise makes one up from the schema (`""` for each string, `{ "additionalProperty": "" }` for a record) that the API refuses |
+| `examplesRun` | an operation that fails sent as the document shows it: its request example, its parameter examples (or the ids given), the key. It must answer 2xx (or what `expect` names) with an answer that fits the schema documented for that status. Deletes run last, the deepest path first |
 | `cliGaps` | a command the app's CLI can't offer well: a tool or resource without a `cli` name, a name taken twice or shadowing a job or a built-in, a plural noun, an argument without a description, a tool or job without an example, an example that names a flag the command lacks (`singular: [...]` adds nouns that end in s) |
 
 | Helper | What |
 |---|---|
 | `cliSnapshot({ app, version, tools, resources, jobs })` | every command as the CLI package carries it (`sdk/cli/commands.json`): `scripts/openapi.ts` writes it as `JSON.stringify(snapshot, null, 2) + '\n'`, and `sdk/test/cli.test.ts` compares the file byte for byte, so a changed tool fails until `pnpm sdk:types` runs |
+| `schemaGaps(doc, schema, value)` | where a value breaks a JSON Schema as zod-openapi writes it (`$ref`, types, enums, unions, records, lengths, bounds, patterns with their flags), `[]` when it fits |
+| `paramsOfTools(tools, samples, doc)` | the ids the tools' sample calls use, as `examplesRun`'s `paramsFor`: the samples an app writes once for `toolsRun` |
 | `flagsOf(schema)` | an input schema's properties as the CLI's flags (`{ name, key, type, description, required, multiple, enum?, default? }`), positional ones included |
 | `softAuthenticator()` | a software passkey: `register(options, origin)` and `login(options, origin)` answer the WebAuthn ceremonies the way a phone would, so claim → register → verify → login → verify runs in CI (the people and setup parts). `options` is the one inside the options route's `{ challengeId, options }`; `challengeId` goes back with the answer (the people README's test) |
 | `approveSignIn(app, query, { headers, decision, form })` | approves an OAuth sign-in the way a browser does: it opens `/oauth/authorize`, keeps the ticket cookie the page sets, and posts a form on it same-origin with that cookie: the kit's consent form with `decision`, or with `form` the app's own (`{ action: '/sharing/join', fields: { code: 'BDKM-QXTW' } }`). It returns the answer: the 302 to the client, or the app's page |
@@ -71,6 +80,7 @@ expect(cliGaps({ tools, resources, jobs })).toEqual([])
 |---|---|
 | `index.ts` | the checks, `approveSignIn`, `connectAgent`, `callMcp`, and the exports of the other two |
 | `cli.ts` | `cliGaps`, `cliSnapshot`, `flagsOf` |
+| `examples.ts` | `examplesCheck`, `examplesRun`, `schemaGaps`, `paramsOfTools` |
 | `authenticator.ts` | `softAuthenticator` |
 
 ## Flows

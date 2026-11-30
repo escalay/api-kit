@@ -36,6 +36,13 @@ nothing to change there either.
 
 ## core
 
+### Unreleased (after 1.42.0)
+
+- **New:** `createAgentApi({ examples })` puts examples by operation (`'POST /api/v1/boards'`: `{ request, answers }`)
+  on `/openapi.json` where a route has none (`applyExamples`, `OperationExamples`); `EXAMPLE_ORIGIN` is the origin the
+  kit's own examples link to. `/api/health` carries its example, and `LinksSchema`'s example no longer names a
+  cookbook's `cooks/123`.
+
 ### 1.42.0
 
 - **New:** `playbookToolsets(markdown)` reads `toolsets: [core, flows]` from a guide file's frontmatter, and
@@ -397,6 +404,10 @@ Tokens, codes, refresh rows and claims from before grants keep working.
 
 ## pagination
 
+### Unreleased (after 1.42.0)
+
+- **New:** `pageSchema(component, name, item, description, { path, items })` gives the page its example.
+
 ### 1.32.0
 
 - A new app has the part, and `kit feature` writes a list paged by cursor with it (`limitQuery`, `cursorQuery`,
@@ -582,6 +593,10 @@ Nothing to do in any version recorded here.
 
 ## vector-search
 
+### Unreleased (after 1.42.0)
+
+- **New:** every operation carries a request and answer example that works as it is (`examplesRun`). `itemExample` (`{ id, card }`) shows a real result and fills the similar route’s id; the picture example is a real 1×1 PNG.
+
 Nothing to do in any version recorded here.
 
 ## web
@@ -600,6 +615,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
   "<title>, an agent-ready API.": write what the product does, then `kit brand`.
 
 ## boards
+
+### Unreleased (after 1.42.0)
+
+- **New:** every operation carries a request and answer example that works as it is (`examplesRun`). `itemExample` (the card of `refExample`) shows a real item in them.
 
 ### 1.42.0
 
@@ -633,6 +652,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## keys
 
+### Unreleased (after 1.42.0)
+
+- **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
+
 ### 1.42.0
 
 - **New:** the tools take `toolset` (`keyTools({ toolset: 'admin' })`) to put them in an MCP
@@ -657,6 +680,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
   its 201.
 
 ## people
+
+### Unreleased (after 1.42.0)
+
+- **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
 
 ### 1.42.0
 
@@ -708,6 +735,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## setup
 
+### Unreleased (after 1.42.0)
+
+- **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
+
 ### 1.36.0
 
 - `--wire` lists `SETUP_CODE` in `.env.example` too on Node, each with how to make its value (and makes the file in a Node
@@ -736,6 +767,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## telemetry
 
+### Unreleased (after 1.42.0)
+
+- **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
+
 ### 1.42.0
 
 - **New:** the tools take `toolset` (`telemetryTools({ toolset: 'admin' })`) to put them in an MCP
@@ -748,6 +783,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - A `collect` that throws no longer fails `GET` and `PATCH /api/telemetry`.
 
 ## switches
+
+### Unreleased (after 1.42.0)
+
+- **Changed:** with an empty catalog, `GET` and `PATCH /api/features/{key}` are no longer registered: there is no
+  feature to read or switch, so the document offers only the list. Every switches schema carries an example.
 
 ### 1.42.0
 
@@ -790,6 +830,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - `onSwitch` is guarded: a hook that throws is logged and never answered, so the switch stays made.
 
 ## sharing
+
+### Unreleased (after 1.42.0)
+
+- **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
 
 ### 1.42.0
 
@@ -870,6 +914,17 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
   `address: { header: 'cf-connecting-ip' }`.
 
 ## testing
+
+### Unreleased (after 1.42.0)
+
+- **New: every operation tried as `/docs` shows it.** `examplesCheck(doc)` names each JSON request body and JSON 2xx
+  answer with no example, or one its own schema refuses; `examplesRun(app, doc, { headers, paramsFor })` sends every
+  operation with its examples and fails anything but 2xx, or an answer that doesn't fit its schema; `paramsOfTools`
+  turns the tools' samples into the ids it needs, and `schemaGaps` is the schema check both use. Without examples a docs
+  client makes up a body like `{ "additionalProperty": "" }` and the API refuses it. **To do:** take testing and core,
+  copy `test/examples.test.ts` from a new app (`npm create escalay@latest`), give every route of your own its examples
+  (a request a person would send first; answers captured with `examplesRun`'s `onAnswer`, or written on the route), and
+  fix what it names. An operation that cannot work from an example goes in `expect` with its status.
 
 ### 1.36.1
 

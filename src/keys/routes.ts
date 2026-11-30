@@ -1,7 +1,7 @@
 /** The key routes as OpenAPI contracts: list, make, read and revoke the keys that open the API, and who is calling. */
 import { createRoute, z } from '@hono/zod-openapi'
 import { DEFAULT_SCOPES, SCOPES } from '../core/auth.js'
-import { HAL_JSON, LinksSchema } from '../core/hal.js'
+import { EXAMPLE_ORIGIN, HAL_JSON, LinksSchema } from '../core/hal.js'
 import { problemResponses } from '../core/problem.js'
 
 const name = z
@@ -9,8 +9,12 @@ const name = z
   .regex(/^[a-z0-9][a-z0-9-]{0,39}$/)
   .openapi({ description: 'Who or what holds the key, in lowercase letters, digits and hyphens: one key per app, machine or person.', example: 'billing-app' })
 
+const EXAMPLE_KEY_ID = 'key_0mh2k1x9zabcdefghjk'
+/** The `Key` example: a key made through the API at `path`, starting the way this app's keys do. */
+const keyExampleOf = (keyPrefix: string, path: string) => ({ id: EXAMPLE_KEY_ID, name: 'billing-app', start: `${keyPrefix}_Xk3p`, createdAt: '2026-11-30T09:00:00.000Z', createdBy: 'owner', lastUsedAt: '2026-11-30T10:00:00.000Z', scopes: ['read', 'write'] as ('read' | 'write')[], _links: { self: { href: `${EXAMPLE_ORIGIN}${path}/${EXAMPLE_KEY_ID}` }, list: { href: `${EXAMPLE_ORIGIN}${path}` } } })
+
 /** keySchemaOf is the `Key` resource, its examples starting the way this app's keys do. */
-export const keySchemaOf = (keyPrefix = 'ak') =>
+export const keySchemaOf = (keyPrefix = 'ak', path = '/api/keys') =>
   z
   .object({
     id: z.string().openapi({ example: 'key_0mh2k1x9zabcdefghjk' }),
@@ -22,13 +26,14 @@ export const keySchemaOf = (keyPrefix = 'ak') =>
     scopes: z.array(z.enum(SCOPES)).openapi({ description: 'What it may do: `read`, `write` (change data), `admin` (manage the service itself).', example: ['read', 'write'] }),
     _links: LinksSchema,
   })
-  .openapi('Key', { description: 'A key that opens this API, with what it may do.' })
+  .openapi('Key', { description: 'A key that opens this API, with what it may do.', example: keyExampleOf(keyPrefix, path) })
 
 export const keyRoutes = ({ path, mePath, tag, keyPrefix = 'ak' }: { path: string; mePath: string; tag: string; keyPrefix?: string }) => {
-  const KeySchema = keySchemaOf(keyPrefix)
+  const KeySchema = keySchemaOf(keyPrefix, path)
+  const keyExample = keyExampleOf(keyPrefix, path)
   const NewKeySchema = KeySchema.extend({
     key: z.string().openapi({ description: 'The key itself, shown only in this answer: only its hash is kept. Send it as `Authorization: Bearer <key>`.', example: `${keyPrefix}_Xk3p…` }),
-  }).openapi('NewKey', { description: 'A key just made, with the key itself, shown this once.' })
+  }).openapi('NewKey', { description: 'A key just made, with the key itself, shown this once.', example: { ...keyExample, lastUsedAt: null, scopes: ['read'], key: `${keyPrefix}_Xk3p…` } })
   const KeyListSchema = z
     .object({
       count: z.number().int(),
@@ -36,7 +41,7 @@ export const keyRoutes = ({ path, mePath, tag, keyPrefix = 'ak' }: { path: strin
       _links: LinksSchema,
       _embedded: z.object({ keys: z.array(KeySchema) }),
     })
-    .openapi('KeyList', { description: 'The keys made through the API, the oldest first.' })
+    .openapi('KeyList', { description: 'The keys made through the API, the oldest first.', example: { count: 1, fixedKeys: ['owner'], _links: { self: { href: `${EXAMPLE_ORIGIN}${path}` } }, _embedded: { keys: [keyExample] } } })
   const MeSchema = z
     .object({
       kind: z.enum(['key', 'person', 'agent']).openapi({ description: '`key` for an API key, `person` for someone signed in, `agent` for an OAuth token.' }),
@@ -47,13 +52,13 @@ export const keyRoutes = ({ path, mePath, tag, keyPrefix = 'ak' }: { path: strin
       scopes: z.array(z.enum(SCOPES)).openapi({ description: 'What this caller may do.', example: ['read', 'write'] }),
       _links: LinksSchema,
     })
-    .openapi('Me', { description: 'Who is calling: the key, person or agent this request was made as.' })
+    .openapi('Me', { description: 'Who is calling: the key, person or agent this request was made as.', example: { kind: 'key', name: 'billing-app', keyId: EXAMPLE_KEY_ID, canManageKeys: false, role: null, scopes: ['read', 'write'], _links: { self: { href: `${EXAMPLE_ORIGIN}${mePath}` }, key: { href: `${EXAMPLE_ORIGIN}${path}/${EXAMPLE_KEY_ID}` } } } })
   const scopes = z
     .array(z.enum(SCOPES))
     .min(1)
     .optional()
     .openapi({ description: `What the key may do. Left out: ${DEFAULT_SCOPES.join(' and ')}. \`admin\` (manage the service itself) only when the holder needs it.`, example: ['read'] })
-  const KeyInputSchema = z.object({ name, scopes }).openapi('KeyInput', { description: 'The name of the key to make, and what it may do.' })
+  const KeyInputSchema = z.object({ name, scopes }).openapi('KeyInput', { description: 'The name of the key to make, and what it may do.', example: { name: 'billing-app', scopes: ['read'] } })
   const id = z.string().min(1).max(80).openapi({ description: 'The key’s id, from the list.', example: 'key_0mh2k1x9zabcdefghjk' })
   return {
     list: createRoute({

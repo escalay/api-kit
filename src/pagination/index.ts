@@ -10,7 +10,7 @@
  *   next: rows.length > limit ? { id: rows[limit - 1].id } : null }))
  */
 import { z } from '@hono/zod-openapi'
-import { linksOf, LinksSchema, pathWith } from '../core/hal.js'
+import { EXAMPLE_ORIGIN, linksOf, LinksSchema, pathWith } from '../core/hal.js'
 import { ProblemError } from '../core/problem.js'
 
 /**
@@ -84,12 +84,13 @@ export const pageOf = <Item>({ origin, path, query, name, items, next, total }: 
 })
 
 /**
- * The OpenAPI schema of a page whose items live under `_embedded.<name>`.
+ * The OpenAPI schema of a page whose items live under `_embedded.<name>`. With `example` (the list's path and an item
+ * or two), the page carries its example, the one a docs client shows.
  *
  * @example
- * pageSchema('RecipePage', 'recipes', RecipeCardSchema, 'A page of recipes.')
+ * pageSchema('RecipePage', 'recipes', RecipeCardSchema, 'A page of recipes.', { path: '/api/v1/recipes', items: [soup] })
  */
-export const pageSchema = <Item extends z.ZodTypeAny>(component: string, name: string, item: Item, description: string) =>
+export const pageSchema = <Item extends z.ZodTypeAny>(component: string, name: string, item: Item, description: string, example?: { path: string; items: z.input<Item>[] }) =>
   z
     .object({
       count: z.number().int().openapi({ description: 'Items on this page.' }),
@@ -97,4 +98,4 @@ export const pageSchema = <Item extends z.ZodTypeAny>(component: string, name: s
       _links: LinksSchema.openapi({ description: '`self`, and `next` while there is more: keep following `next.href` until it is absent.' }),
       _embedded: z.object({ [name]: z.array(item) }),
     })
-    .openapi(component, { description })
+    .openapi(component, { description, ...(example ? { example: { count: example.items.length, _links: { self: { href: `${EXAMPLE_ORIGIN}${example.path}` } }, _embedded: { [name]: example.items } } } : {}) })

@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createAgentApi, dbGuardStore, hashApiKey, hasScope, holderOf, isAdmin, KEYS_TAG, keyTools, kitGuards, memoryGuardStore, memoryStore, parseApiKeys, registerKeys, storedKeysOf, testDb, type Db, type GuardStore, type KeyChange, type StoredAnswer } from '../src/index.js'
 import { mountA2A } from '../src/a2a/index.js'
 import { inProcess, mcpServerFactory, mountMcp } from '../src/mcp/index.js'
-import { cliSnapshot, lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
+import { cliSnapshot, examplesCheck, examplesRun, lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
 import { createCli } from '../templates/sdk/sdk/cli/engine/index.js'
 import { createRequest } from '../templates/sdk/sdk/src/client.js'
 
@@ -311,5 +311,15 @@ describe('a made key and Idempotency-Key', () => {
       expect(made.out).toMatch(/The key, shown only now: sk_/)
     }
     expect(await keyNamesOf(owner)).toEqual(['ci', 'deploy'])
+  })
+})
+
+describe('the keys examples', () => {
+  it('give every operation an example that works as it is', async () => {
+    const { app, owner } = await setup()
+    const made = (await (await owner('/api/keys', { method: 'POST', body: JSON.stringify({ name: 'to-delete' }) })).json()) as { id: string }
+    const doc = await (await owner('/openapi.json')).json()
+    expect(examplesCheck(doc)).toEqual([])
+    expect(await examplesRun(app, doc, { headers: { authorization: `Bearer ${KEY}` }, params: { id: made.id } })).toEqual([])
   })
 })

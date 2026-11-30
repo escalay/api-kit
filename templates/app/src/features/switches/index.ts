@@ -1,6 +1,7 @@
 /**
  * The feature switches as a feature of their own, always on: `GET /api/features`, `GET`/`PATCH /api/features/{key}`
- * (a deployment key only) and their tools. `switch_feature` is offered once the catalog has a feature to switch.
+ * (a deployment key only) and their tools. The two `{key}` routes and `switch_feature` come once the catalog has a
+ * feature to switch.
  */
 import { SWITCH_MIGRATIONS, SWITCHES_TAG, switchTools, type Caller } from '../../kit/index.js'
 import { CATALOG } from '../catalog.js'
