@@ -124,6 +124,14 @@ describe('paramsOfTools', () => {
     expect(paramsOfTools(tools, { delete_note: { id: 'nte_doomed' }, get_note: { id: 'nte_1' }, put_file: { id: 'nte 2' } }, doc)).toEqual({ '/api/v1/notes/{id}': { id: 'nte_1' }, '/api/v1/notes/{id}/file': { id: 'nte 2' } })
     expect(paramsOfTools(tools, { delete_note: { id: 'nte_doomed' } }, doc)).toEqual({ '/api/v1/notes/{id}': { id: 'nte_doomed' } })
   })
+
+  it('never takes a static route’s last word for a sibling’s id', () => {
+    const doc = { paths: { '/api/flows/draft': { post: {} }, '/api/flows/{id}': { get: {} }, '/api/flows/{id}/try': { post: {} } } }
+    const tool = (name: string, method: string, path: (args: { id: string }) => string) => ({ name, input: z.object({ id: z.string() }), call: (args: { id: string }) => ({ method, path: path(args) }) })
+    // draft_flow comes first, as in an app's tool list: its path is a route of its own, not /api/flows/{id} with id `draft`
+    const tools = [tool('draft_flow', 'POST', () => '/api/flows/draft'), tool('get_flow', 'GET', ({ id }) => `/api/flows/${id}`), tool('try_flow', 'POST', ({ id }) => `/api/flows/${id}/try`)]
+    expect(paramsOfTools(tools, { draft_flow: { id: 'x' }, get_flow: { id: 'flw_1' }, try_flow: { id: 'flw_1' } }, doc as never)).toEqual({ '/api/flows/{id}': { id: 'flw_1' }, '/api/flows/{id}/try': { id: 'flw_1' } })
+  })
 })
 
 describe('applyExamples', () => {

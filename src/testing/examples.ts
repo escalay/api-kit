@@ -222,11 +222,19 @@ export const paramsOfTools = (tools: CallingTool[], args: Record<string, Record<
     }
   })
   calls.sort((a, b) => Number(a.method === 'DELETE') - Number(b.method === 'DELETE'))
-  for (const { path } of calls)
-    for (const { template, names, pattern } of templates) {
-      const match = pattern.exec(path)
-      if (!match || !names.length || found[template]) continue
+  // A path fills only the templates it matches best, those with the most literal segments: `/api/flows/draft` is its
+  // own static route, never `/api/flows/{id}` with the id `draft`
+  const literals = (template: string) => template.split('/').filter((part) => part && !part.includes('{')).length
+  for (const { path } of calls) {
+    const matching = templates.flatMap((one) => {
+      const match = one.pattern.exec(path)
+      return match ? [{ ...one, match }] : []
+    })
+    const best = Math.max(...matching.map((one) => literals(one.template)))
+    for (const { template, names, match } of matching) {
+      if (literals(template) < best || !names.length || found[template]) continue
       found[template] = Object.fromEntries(names.map((name, at) => [name, decodeURIComponent(match[at + 1]!)]))
     }
+  }
   return found
 }
