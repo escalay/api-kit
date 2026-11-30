@@ -41,7 +41,7 @@ const db = await testDb()                                               // tests
 
 | Option | Type | Default | What it does |
 |---|---|---|---|
-| `openDb(source)` | path, `file:` URL, `':memory:'`, `DatabaseSync`, or a Drizzle database | required | a path or `DatabaseSync` opens node:sqlite through Drizzle's `sqlite-proxy` driver; a Drizzle database is used as it is |
+| `openDb(source)` | path, `file:` URL, `':memory:'`, `DatabaseSync`, or a Drizzle database | required | a path or `DatabaseSync` opens node:sqlite through Drizzle's `sqlite-proxy` driver; a Drizzle database is used as it is. A path or `file:` URL opens in WAL mode with `synchronous = normal`: a write costs tens of microseconds instead of a disk sync (12 ms to 0.04 ms on a VPS disk), and a power cut can lose the last commits, never the file. Copy a live database with `vacuum into`, not a file copy |
 | `migrate(db, feature, steps)` | `Db`, string, string[] | required | the feature's name in `kit_migrations`, and its SQL steps in order |
 
 ## Exports

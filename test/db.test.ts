@@ -46,6 +46,13 @@ insert into oauth values ('client', 'c1', '{"name":"Claude"}', ${later()});`)
     await expect(openDb('libsql://example.turso.io')).rejects.toThrow('open it with its Drizzle driver')
   })
 
+  it('writes a file through a write-ahead log, synced at checkpoints', async () => {
+    const db = await openDb(await stateFile())
+    expect(await db.all(sql`pragma journal_mode`)).toEqual([['wal']])
+    // 1 is NORMAL: synced at checkpoints, not on every commit
+    expect(await db.all(sql`pragma synchronous`)).toEqual([[1]])
+  })
+
   it('applies each migration step once, in order, and records it', async () => {
     const db = await testDb()
     const steps = ['create table notes (id text primary key)', 'alter table notes add column body text; create index notes_body on notes(body)']

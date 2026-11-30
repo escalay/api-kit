@@ -59,7 +59,12 @@ export const openDb = async (source: DbSource): Promise<Db> => {
   if (isDatabaseSync(source)) return nodeSqlite(source)
   if (/^[a-z]+:\/\//.test(source)) throw new Error(`openDb: ${source.split('//')[0]}// is not a file; open it with its Drizzle driver and pass the database in (Turso: drizzle-orm/libsql, D1: drizzle(env.DB) from drizzle-orm/d1)`)
   const { DatabaseSync } = await import('node:sqlite')
-  return nodeSqlite(new DatabaseSync(source === ':memory:' ? source : source.replace(/^file:/, '')))
+  if (source === ':memory:') return nodeSqlite(new DatabaseSync(source))
+  const sqlite = new DatabaseSync(source.replace(/^file:/, ''))
+  // A file writes through a write-ahead log, synced at checkpoints rather than on every commit: on a disk with slow
+  // syncs a write goes from milliseconds to tens of microseconds. A power cut can lose the last commits, never the file
+  sqlite.exec('pragma journal_mode = wal; pragma synchronous = normal')
+  return nodeSqlite(sqlite)
 }
 
 /**
