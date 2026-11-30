@@ -452,7 +452,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.42.0)
+### 1.43.0
 
 - **Changed:** a tool's error text names the tool beside each route it mentions, when one of the server's tools calls
   it: `503 unavailable … GET /api/models (\`get_models\`) says what is missing`. A problem's `detail` can keep naming
