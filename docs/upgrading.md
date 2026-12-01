@@ -471,7 +471,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.45.0)
+### 1.45.1
 
 - **Fixed:** the CLI's help no longer backtracks exponentially on a list flag whose description holds a long run of
   `""` (CodeQL js/redos in `sdk/cli/engine/help.ts`). Take it with `npx @escalay/kit cli --update`; an engine copied
