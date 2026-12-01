@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.45.1](https://github.com/escalay/api-kit/compare/v1.45.0...v1.45.1) (2026-12-01)
+
+
+### Fixed
+
+* **cli:** read list examples in help without exponential backtracking ([#161](https://github.com/escalay/api-kit/issues/161)) ([ac52b6c](https://github.com/escalay/api-kit/commit/ac52b6c591f5e46dc116815b1f0b7a23de300d9a))
+
 ## [1.45.0](https://github.com/escalay/api-kit/compare/v1.44.2...v1.45.0) (2026-12-01)
 
 
