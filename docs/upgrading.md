@@ -471,6 +471,23 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### Unreleased (after 1.44.2): the CLI waits for slow calls
+
+- **Changed: the CLI waits for a slow call until its run is done.** It declares the Tasks extension, so a server
+  that offers tasks answers at once and the CLI polls `tasks/get`; a server without them names its run in
+  `_meta["api-kit/pending"]`, and the CLI polls that run, then reads its linked result or calls the tool again. A job's
+  `ctx.call` waits the same way. Exit 6 now means only that `--timeout` passed; its line names the run and the
+  `<app> api GET /api/v1/runs/…` that shows how it stands. Before, a call still working after `waitMs` exited 6 at once.
+- **New: `auth login <url>` opens the browser on this computer** (authorization code with PKCE and a loopback
+  redirect, which the `oauth` part already accepted) when a person is at a terminal and a browser can open; over SSH,
+  without a terminal, or with `--device`, it shows a code to approve as before.
+- **New: `ctx.api(method, path, body?, headers?)` in jobs**: a REST call signed in as the command is, answering the raw
+  `Response`, for a file upload (bytes with their `content-type`) or a stream (`accept: text/event-stream`). The token
+  goes only to the deployment's own origin.
+- **Fixed:** a tool whose run failed with a body that is no problem (`{ status: 'failed', error: '…' }`) carries the
+  reason in `_meta["api-kit/problem"].detail` too, not only in its text.
+- Take mcp with the CLI's engine: `npx @escalay/kit cli --update`. Nothing else to change in an app.
+
 ### 1.43.0
 
 - **Changed:** a tool's error text names the tool beside each route it mentions, when one of the server's tools calls

@@ -24,7 +24,7 @@ The package's bin: every MCP tool of __Title__ as `__bin__ <noun> <verb>`, and t
 the deployment's `/mcp` and needs Node 20.10 or later and nothing else.
 
 ```sh
-npx __package__ auth login https://api.example.com    # a code to approve in a browser, on any device
+npx __package__ auth login https://api.example.com    # in your browser; --device: a code to approve on any device
 npx __package__                                       # the jobs, then every noun and its verbs
 npx __package__ help agents                           # the rules agents follow: stdout, --json, exit codes
 ```

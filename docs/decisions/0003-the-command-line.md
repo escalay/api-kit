@@ -46,7 +46,9 @@ few task-sized jobs, and the kit checks the result like it checks the guide and 
    read the code), the app writes a job: a file in `sdk/cli/jobs/<name>.ts` with `defineJob({ name, summary,
    args, examples, run })`, listed in `sdk/cli/jobs/index.ts`. Its `run` gets `call(tool, args)` (which never throws
    for a failed call: it answers `{ text, json, isError, problem }`), `read(uri)`, `print`, `json`, `progress`,
-   `fail(problem)`, an abort signal, and whether it is `interactive` or in `jsonMode`. A job has no `--dry-run`: its
+   `fail(problem)`, an abort signal, and whether it is `interactive` or in `jsonMode`; and `api(method, path, body?,
+   headers?)`, a REST call signed in as the command is that answers the raw `Response`, for what no tool carries
+   (an upload of bytes, a server-sent event stream), sent only to the deployment's own origin. A job has no `--dry-run`: its
    calls depend on each other's answers.
    Jobs sit at the top level (`postbox signup`), are listed first by `postbox` alone, and each does one task. The
    growth loop: a playbook step the agent test shows agents doing in three calls becomes a job, and the playbook then
@@ -56,8 +58,11 @@ few task-sized jobs, and the kit checks the result like it checks the guide and 
    - stdout holds only the answer; progress, warnings and prompts go to stderr;
    - nothing waits for a keypress without a terminal: a missing argument is an error that names the flag;
    - errors are the problem (RFC 9457) as one line on stderr, and with `--json` as JSON on stderr, with stable exit
-     codes: 0 done, 1 usage, 2 sign-in, 3 not found, 4 refused or a limit, 5 the server, 6 timed out (or the tool is
-     still working on a run), 130 stopped with Ctrl-C;
+     codes: 0 done, 1 usage, 2 sign-in, 3 not found, 4 refused or a limit, 5 the server, 6 timed out (`--timeout`
+     passed while a run worked; the line names the run and how to look at it), 130 stopped with Ctrl-C;
+   - a slow call is waited for: the CLI declares the Tasks extension and polls `tasks/get`, or, on a server without
+     tasks, polls the run `_meta["api-kit/pending"]` names, then reads its linked result or calls the tool again. It
+     first exited 6 as soon as the server stopped waiting, which left every agent to poll by hand;
    - a destructive tool (its `destructiveHint`) needs `--yes` without a terminal and asks in one;
    - `--json [fields]` selects top-level fields (`--json id,address`), like `gh`, of each item for a list; the next
      word is taken as fields only once every bare argument is given (`--json=id` always is);
@@ -72,7 +77,10 @@ few task-sized jobs, and the kit checks the result like it checks the guide and 
 
 8. **Sign-in works anywhere.** `<app> auth login <url>` uses the device code flow (RFC 8628, the kit's `oauth`): the
    CLI registers itself as a public client (RFC 7591 with the device grant, which the kit already accepted, so the
-   kit needed no change), keeps the `client_id`, and polls. `--with-token` takes an API key on stdin instead. A
+   kit needed no change), keeps the `client_id`, and polls. A person at a terminal whose browser can open (not over
+   SSH, a display on Linux) signs in there instead: the authorization code with PKCE and a loopback redirect on
+   `127.0.0.1` and a free port (RFC 8252; the kit already accepted http on a loopback host), the address printed too;
+   `--device` asks for the code anyway. `--with-token` takes an API key on stdin instead. A
    profile per deployment lives in the user's config directory (`$XDG_CONFIG_HOME`, `~/.config`, `%APPDATA%`), file
    mode 0600, and the token is renewed under a lock file, because a refresh token sent twice (two processes at once)
    revokes the whole sign-in. `auth status` calls `who_am_i` when the server has it. `<APP>_URL`, `<APP>_API_KEY` and `<APP>_PROFILE` override it for CI and

@@ -356,7 +356,8 @@ const toolAnswer = (tool: McpTool, response: Response, json: unknown, args: Reco
     // A run's body need not be a problem: say what it gives (a problem, an error, a detail, a message)
     const run = (json ?? {}) as { title?: string; detail?: unknown; error?: unknown; message?: unknown }
     const why = run.title ? problemText(json, 500) : [run.detail, run.error, run.message].find((part) => typeof part === 'string' && part) ?? 'no reason given'
-    return { isError: true, content: [{ type: 'text', text: named(`The run failed: ${String(why)}`) }], _meta: { [PROBLEM_META]: problemOf(json, 500), ...listed } }
+    // A run's body that is no problem still says why in the problem, so a client reading only _meta has the reason
+    return { isError: true, content: [{ type: 'text', text: named(`The run failed: ${String(why)}`) }], _meta: { [PROBLEM_META]: run.title ? problemOf(json, 500) : { type: 'about:blank', title: 'The run failed', detail: String(why), status: 500 }, ...listed } }
   }
   if (!response.ok) return { isError: true, content: [{ type: 'text', text: named(problemText(json, response.status)) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...listed } }
   return {
