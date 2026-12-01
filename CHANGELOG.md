@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.45.0](https://github.com/escalay/api-kit/compare/v1.44.2...v1.45.0) (2026-12-01)
+
+
+### New
+
+* **cli:** wait for slow calls, sign in in the browser, and give jobs ctx.api ([#159](https://github.com/escalay/api-kit/issues/159)) ([fe60fb2](https://github.com/escalay/api-kit/commit/fe60fb280945306c198d556db7ae5e9b093a70b2))
+
+
+### Documentation
+
+* **upgrading:** say what wal mode asks of an app that copies its database ([#157](https://github.com/escalay/api-kit/issues/157)) ([51610eb](https://github.com/escalay/api-kit/commit/51610ebc90ea06641a4c4fc441f7bca0ffe72239))
+
 ## [1.44.2](https://github.com/escalay/api-kit/compare/v1.44.1...v1.44.2) (2026-11-30)
 
 

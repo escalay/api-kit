@@ -471,7 +471,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.44.2): the CLI waits for slow calls
+### 1.45.0: the CLI waits for slow calls
 
 - **Changed: the CLI waits for a slow call until its run is done.** It declares the Tasks extension, so a server
   that offers tasks answers at once and the CLI polls `tasks/get`; a server without them names its run in
