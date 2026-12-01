@@ -56,8 +56,10 @@
  *                                             a typed TypeScript client in sdk/: generated types, a fetch-only core,
  *                                             a coverage test that fails until every route has a method; `pnpm sdk:types`;
  *                                             and the app's command line (sdk/cli, the package's bin)
- *   kit cli [--app .] [--bin name] [--update] the command line for an app that already has sdk/; --update takes this
- *                                             kit's engine (sdk/cli/engine) and leaves the app's bin, jobs and commands
+ *   kit cli [--app .] [--sdk dir] [--bin name] [--update]
+ *                                             the command line for an app that already has sdk/ (--sdk: an SDK in its
+ *                                             own package, e.g. packages/sdk); --update takes this kit's engine
+ *                                             (cli/engine) and leaves the app's bin, jobs and commands
  *   kit button [--app .] [--repo owner/name] [--branch b [--subdir d]] [--check] [--write] [--smoke]
  *                                             the Deploy to Cloudflare button: prints its link, Markdown and HTML; --check
  *                                             lists what would stop a stranger's deploy (ids or account in wrangler.jsonc,
@@ -96,7 +98,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -2448,45 +2450,57 @@ If createApp takes more than { db, env }, pass it in scripts/openapi.ts and sdk/
 
   cli: () => {
     const root = resolve(process.cwd(), valueOf('--app') ?? '.')
-    const sdkManifest = join(root, 'sdk/package.json')
-    if (!existsSync(sdkManifest)) fail(`no sdk/package.json in ${relative(process.cwd(), root) || '.'}: \`kit sdk\` makes the client and the command line together`)
+    // The SDK package: <app>/sdk, or its own package in a monorepo (--sdk packages/sdk)
+    const sdkDir = resolve(process.cwd(), valueOf('--sdk') ?? join(relative(process.cwd(), root) || '.', 'sdk'))
+    const shown = (path) => relative(process.cwd(), path) || '.'
+    const posix = (path) => path.split(sep).join('/')
+    const inApp = !relative(root, sdkDir).startsWith('..')
+    const sdkManifest = join(sdkDir, 'package.json')
+    if (!existsSync(sdkManifest)) fail(`no ${shown(sdkManifest)}: \`kit sdk\` makes the client and the command line together, or pass --sdk <dir> for an SDK in its own package`)
     const engine = join(KIT, 'templates/sdk/sdk/cli/engine')
     if (flags.has('--update')) {
-      if (!existsSync(join(root, 'sdk/cli/engine'))) fail('no sdk/cli/engine to update: `kit cli` adds the command line first')
-      rmSync(join(root, 'sdk/cli/engine'), { recursive: true, force: true })
-      copyTemplate(engine, join(root, 'sdk/cli/engine'), {})
-      console.log(`Replaced sdk/cli/engine with kit ${VERSION}'s; sdk/cli/bin.ts, jobs/ and commands.json are yours and were left alone`)
+      if (!existsSync(join(sdkDir, 'cli/engine'))) fail(`no ${shown(join(sdkDir, 'cli/engine'))} to update: \`kit cli\` adds the command line first`)
+      rmSync(join(sdkDir, 'cli/engine'), { recursive: true, force: true })
+      copyTemplate(engine, join(sdkDir, 'cli/engine'), {})
+      console.log(`Replaced ${shown(join(sdkDir, 'cli/engine'))} with kit ${VERSION}'s; cli/bin.ts, jobs/ and commands.json are yours and were left alone`)
       return
     }
-    if (existsSync(join(root, 'sdk/cli'))) fail('sdk/cli already exists; `kit cli --update` takes this kit\'s engine')
+    if (!existsSync(join(root, 'src/app.ts'))) fail(`no src/app.ts in ${shown(root)}: --app names the app the command line's test builds`)
+    if (existsSync(join(sdkDir, 'cli'))) fail(`${shown(join(sdkDir, 'cli'))} already exists; \`kit cli --update\` takes this kit's engine`)
     const sdk = JSON.parse(readFileSync(sdkManifest, 'utf8'))
     const vars = sdkVarsOf(root, sdk.name)
-    copyTemplate(join(KIT, 'templates/sdk/sdk/cli'), join(root, 'sdk/cli'), vars)
-    const test = join(root, 'sdk/test/cli.test.ts')
+    copyTemplate(join(KIT, 'templates/sdk/sdk/cli'), join(sdkDir, 'cli'), vars)
+    const test = join(sdkDir, 'test/cli.test.ts')
     if (!existsSync(test)) {
       mkdirSync(dirname(test), { recursive: true })
-      copyTemplate(join(KIT, 'templates/sdk/sdk/test'), join(root, '.kit-cli-test'), vars)
-      writeFileSync(test, readFileSync(join(root, '.kit-cli-test/cli.test.ts'), 'utf8'))
-      rmSync(join(root, '.kit-cli-test'), { recursive: true, force: true })
+      copyTemplate(join(KIT, 'templates/sdk/sdk/test'), join(sdkDir, '.kit-cli-test'), vars)
+      // The template imports the app from sdk/test; another SDK folder imports it from where it is
+      const app = posix(relative(dirname(test), root))
+      writeFileSync(test, readFileSync(join(sdkDir, '.kit-cli-test/cli.test.ts'), 'utf8').replaceAll("'../../src/", `'${app}/src/`))
+      rmSync(join(sdkDir, '.kit-cli-test'), { recursive: true, force: true })
     }
     // The bin beside the library: built by its own tsconfig, Node 20.10 for JSON imports
     const build = (script) => (script && !script.includes('cli/tsconfig.json') ? `${script} && tsc -p cli/tsconfig.json` : (script ?? 'tsc -p tsconfig.json && tsc -p cli/tsconfig.json'))
     writeFileSync(sdkManifest, JSON.stringify({ ...sdk, bin: { ...sdk.bin, [vars.__bin__]: './dist/cli/bin.js' }, scripts: { ...sdk.scripts, build: build(sdk.scripts?.build), prepack: build(sdk.scripts?.prepack) }, engines: { ...sdk.engines, node: '>=20.10' } }, null, 2) + '\n')
-    typecheckCli(root)
-    ignoreGenerated(root)
+    if (inApp) {
+      typecheckCli(root)
+      ignoreGenerated(root)
+    }
     const writes = existsSync(join(root, 'scripts/openapi.ts')) && readFileSync(join(root, 'scripts/openapi.ts'), 'utf8').includes('cliSnapshot')
-    console.log(`Made sdk/cli: the \`${vars.__bin__}\` command (bin of ${sdk.name}), its engine, jobs/, commands.json, and sdk/test/cli.test.ts.`)
+    const fromScripts = posix(relative(join(root, 'scripts'), sdkDir))
+    console.log(`Made ${shown(join(sdkDir, 'cli'))}: the \`${vars.__bin__}\` command (bin of ${sdk.name}), its engine, jobs/, commands.json, and ${shown(test)}.`)
+    if (!inApp) console.log(`${shown(sdkDir)} is outside the app: have its lint and format configs ignore cli/engine/** and cli/commands.json, and its test run with the app's tests.`)
     if (!writes)
       console.log(`Next: write the commands in scripts/openapi.ts (what \`pnpm sdk:types\` runs), then run it:
 
-import { jobs } from '../sdk/cli/jobs/index.js'
+import { jobs } from '${fromScripts}/cli/jobs/index.js'
 import { mountedMcp } from '../src/kit/mcp/index.js'
 import { cliSnapshot } from '../src/kit/testing/index.js'
 
 const { tools, resources } = mountedMcp(app)
 const snapshot = cliSnapshot({ app: '${vars.__bin__}', version: VERSION, tools, resources, jobs })
-writeFileSync(fileURLToPath(new URL('../sdk/cli/commands.json', import.meta.url)), \`\${JSON.stringify(snapshot, null, 2)}\\n\`)`)
-    console.log('Then name every tool (`cli` on mcpTool) until cliGaps in sdk/test/cli.test.ts is [].')
+writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.meta.url)), \`\${JSON.stringify(snapshot, null, 2)}\\n\`)`)
+    console.log(`Then name every tool (\`cli\` on mcpTool) until cliGaps in ${shown(test)} is [].`)
   },
 
   repo: () => {

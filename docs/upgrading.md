@@ -471,6 +471,13 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### 1.46.0
+
+- **New: `kit cli --sdk <dir>`** for an SDK in its own package (a monorepo's `packages/sdk` beside `apps/api`): `kit
+  cli --app apps/api --sdk packages/sdk` adds the command line there, its test importing the app from where it is,
+  and `kit cli --sdk packages/sdk --update` takes a newer engine. An engine copied by hand into such a package is
+  taken over by the next `--update`.
+
 ### 1.45.2
 
 - **Fixed:** a job's help no longer offers `--dry-run`, which a job refuses, and after a usage error in a job the
