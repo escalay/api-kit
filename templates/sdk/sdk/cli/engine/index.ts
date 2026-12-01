@@ -809,7 +809,9 @@ export const createCli = (options: CliOptions) => {
             : new CliError(thrown?.message ?? String(error), typeof thrown?.exitCode === 'number' ? thrown.exitCode : typeof thrown?.problem?.status === 'number' ? exitFor(thrown.problem.status) : EXIT.usage, thrown?.problem ?? { title: thrown?.message ?? String(error), status: 0 })
       if (jsonErrors) tell(JSON.stringify({ ...(failure.problem ?? { title: failure.message, status: 0 }), title: failure.problem?.title ?? failure.message, detail: failure.problem?.detail ?? failure.message, exitCode: failure.exitCode }))
       else if (failure.exitCode === EXIT.usage && !failure.problem) {
-        const named = argv.filter((token) => !token.startsWith('-')).slice(0, 2).join(' ')
+        // The command's own words (`deploy`, `app view`), never an argument after them
+        const bare = argv.filter((token) => !token.startsWith('-'))
+        const named = known.find((command) => command.job && command.job === bare[0])?.name ?? bare.slice(0, 2).join(' ')
         tell(`${app}: ${cliWords(failure.message)}`)
         tell(errPaint.dim(failure.hint ?? `Run \`${app} help${named ? ` ${named}` : ''}\` for the arguments.`))
       } else tell(cliWords(failure.message))

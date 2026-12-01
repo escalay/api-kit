@@ -101,7 +101,7 @@ export const commandHelp = (app: string, command: Command, paint: Paint, words: 
     ...(flags.length ? ['', paint.bold('Flags'), table(flags.flatMap((flag) => [[flagLabel(flag), flagNote(flag, say)] as [string, string], ...repeatHint(flag), ...emptyRow(flag)]))] : []),
     ...(command.examples.length ? ['', paint.bold('Examples'), ...command.examples.flatMap((example) => [`  ${paint.dim(`# ${example.about}`)}`, `  $ ${app} ${example.run}`])] : []),
     '',
-    paint.dim(`Also: --json [fields], --input -, --dry-run${command.destructive ? ', --yes (it changes or deletes things for good)' : ''}${ownTimeout ? '' : ', --timeout <seconds>'}. This is ${what}.`),
+    paint.dim(`Also: --json [fields], --input -${command.job ? '' : ', --dry-run'}${command.destructive ? ', --yes (it changes or deletes things for good)' : ''}${ownTimeout ? '' : ', --timeout <seconds>'}. This is ${what}.`),
   ].join('\n')
 }
 

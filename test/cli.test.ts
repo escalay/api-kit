@@ -320,6 +320,16 @@ describe('the command line', () => {
     expect((await run(['first', '--dry-run'])).code).toBe(1)
   })
 
+  it('offers no --dry-run in a job’s help, and points a job’s usage error at its help, not at its arguments', async () => {
+    const { run } = await sampleCli()
+    expect((await run(['help', 'late'])).out).toMatch(/^Also: --json \[fields\], --input -, --timeout <seconds>\. /m)
+    expect((await run(['help', 'app', 'view'])).out).toMatch(/^Also: --json \[fields\], --input -, --dry-run, --timeout <seconds>\. /m)
+    const refused = await run(['late', 'shop/apps/api', '--dry-run'])
+    expect(refused.code).toBe(EXIT.usage)
+    expect(refused.err.trim().split('\n').at(-1)).toBe('Run `sample help late` for the arguments.')
+    expect((await run(['app', 'view', 'a1', '--nope'])).err.trim().split('\n').at(-1)).toBe('Run `sample help app view` for the arguments.')
+  })
+
   it('makes raw API calls, lists tools by MCP name, completes shells and checks itself', async () => {
     const { run } = await sampleCli()
     expect(JSON.parse((await run(['api', 'GET', '/api/v1/apps/a1'])).out)).toMatchObject({ name: 'Alpha' })
