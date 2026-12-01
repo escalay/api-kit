@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.1](https://github.com/escalay/api-kit/compare/v1.46.0...v1.46.1) (2026-12-01)
+
+
+### Fixed
+
+* **mcp:** describe a playbook by its whole first paragraph ([#169](https://github.com/escalay/api-kit/issues/169)) ([dd5e46d](https://github.com/escalay/api-kit/commit/dd5e46d198fd6866d4bb59bf274fa2d77ab23cbc))
+
 ## [1.46.0](https://github.com/escalay/api-kit/compare/v1.45.2...v1.46.0) (2026-12-01)
 
 
