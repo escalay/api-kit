@@ -20,10 +20,16 @@ const PLAYBOOK = /^[\w-]+\/references\/([\w-]+)\.md$/
 /** A skill with more references than this lists only its `SKILL.md` in `resources/list`; a folder read still names them all. */
 const LISTED_REFERENCES = 20
 
-/** A Markdown file's title (its first `# ` heading) and description (its first line of text after any frontmatter and toolsets line). */
+/**
+ * A Markdown file's title (its first `# ` heading) and description (its first paragraph of text after any frontmatter
+ * and toolsets line, its wrapped lines joined: a paragraph wrapped at 120 columns would otherwise stop mid-sentence).
+ */
 const aboutOf = (text: string, fallback: string) => {
   const lines = text.replace(/^---\n[\s\S]*?\n---\n(\n[^\n]*`\?tools=[^\n]*\n)?/, '').split('\n')
-  return { title: lines.find((line) => line.startsWith('# '))?.slice(2) ?? fallback, description: lines.find((line) => line && !line.startsWith('#')) ?? fallback }
+  const start = lines.findIndex((line) => line.trim() && !line.startsWith('#'))
+  const end = start < 0 ? -1 : lines.findIndex((line, index) => index > start && (!line.trim() || line.startsWith('#')))
+  const paragraph = start < 0 ? '' : lines.slice(start, end < 0 ? undefined : end).map((line) => line.trim()).join(' ')
+  return { title: lines.find((line) => line.startsWith('# '))?.slice(2) ?? fallback, description: paragraph || fallback }
 }
 
 /** What guideSkills read about each reference file, by URI: the catalog itself only knows sizes and digests. */
