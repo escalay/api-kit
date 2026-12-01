@@ -471,7 +471,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.45.1)
+### 1.45.2
 
 - **Fixed:** a job's help no longer offers `--dry-run`, which a job refuses, and after a usage error in a job the
   hint names the job's help (`<app> help deploy`), not its arguments too. Take it with `npx @escalay/kit cli
