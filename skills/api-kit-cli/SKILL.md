@@ -20,6 +20,8 @@ exit codes, sign-in in the browser or with a device code, slow calls waited for.
 What is whose: `sdk/cli/engine/` is the kit's (take a newer one with `npx @escalay/kit cli --update`, never edit
 it); `sdk/cli/bin.ts`, `sdk/cli/jobs/` and `sdk/cli/commands.json` are the app's.
 
+`kit cli` needs `sdk/` in the app; an SDK package of its own copies `templates/sdk/sdk/cli/` by hand (api-kit#160).
+
 ## Name every tool
 
 Each `mcpTool` (and `mcpResource`) gets `cli`, with at least one example run without the bin:

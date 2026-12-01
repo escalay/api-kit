@@ -458,6 +458,13 @@ describe('the command line', () => {
     expect(help).toContain('Repeat the flag for more: `--allow-from a.example --allow-from b.example`; `--no-allow-from` sends an empty list')
   })
 
+  it('reads a list example in a flag’s description in linear time, however it is written', () => {
+    const [command] = cliSnapshot({ tools: [], jobs: [defineJob({ name: 'pick', summary: 'Pick', args: { tag: { type: 'string', multiple: true, description: `Tags, as [""${' ""'.repeat(40)}` } }, examples: [{ run: 'pick', about: 'Picks' }], run: async () => {} })] }).commands
+    const started = performance.now()
+    commandHelp('postbox', command as never, paintFor(false))
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
   it('shares its own flags with the kit’s audit, so the two can’t drift', () => {
     expect(Object.fromEntries(Object.entries(GLOBAL_FLAGS).map(([name, flag]) => [name, flag.value]))).toEqual(CLI_GLOBAL_FLAGS)
     expect(Object.fromEntries(Object.entries(RESOURCE_FLAGS).map(([name, flag]) => [name, flag.value]))).toEqual(CLI_RESOURCE_FLAGS)

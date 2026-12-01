@@ -471,6 +471,12 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### Unreleased (after 1.45.0)
+
+- **Fixed:** the CLI's help no longer backtracks exponentially on a list flag whose description holds a long run of
+  `""` (CodeQL js/redos in `sdk/cli/engine/help.ts`). Take it with `npx @escalay/kit cli --update`; an engine copied
+  by hand takes `help.ts` again.
+
 ### 1.45.0: the CLI waits for slow calls
 
 - **Changed: the CLI waits for a slow call until its run is done.** It declares the Tasks extension, so a server

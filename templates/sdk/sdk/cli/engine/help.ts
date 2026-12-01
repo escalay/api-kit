@@ -72,7 +72,7 @@ const flagNote = (flag: Flag, words: (text: string) => string) =>
  * takes a list, since a JSON array means nothing to a repeated flag.
  */
 const repeatHint = (flag: Flag): [string, string][] => {
-  const array = flag.multiple ? flag.description.match(/\[\s*(?:"[^"]*"\s*,?\s*)*\]/) : null
+  const array = flag.multiple ? flag.description.match(/\[\s*(?:"[^"]*"\s*(?:,\s*)?)*\]/) : null
   if (!array) return []
   const values = [...array[0].matchAll(/"([^"]*)"/g)].map(([, value]) => value!)
   const [first, second] = values.length >= 2 ? values : ['a.example', 'b.example']
