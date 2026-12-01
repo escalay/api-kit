@@ -30,7 +30,7 @@ const TOOLS = [
 const SKILL_FILES = {
   'skills/sample/SKILL.md': '---\nname: sample\ndescription: Use when finding apps.\n---\n\n# Sample\n',
   'skills/sample/references/take-notes.md': '---\ntoolsets: [core, notes]\n---\n\n# Take notes\n\nKeep a note on an app.\n\n1. `get_app`, then `add_note`.\n',
-  'skills/sample/references/look-around.md': '# Look around\n\nSee what there is.\n',
+  'skills/sample/references/look-around.md': '# Look around\n\nSee what there is, every app\nand every note.\n\n1. `list_apps`.\n',
 }
 
 const sampleApi = async (tools: McpTool[] = TOOLS, mcpPath = '/mcp', files: Record<string, string> = {}) => {
@@ -213,6 +213,8 @@ describe('toolsets in the guide', () => {
     const { prompts } = await guideSkills({ files: SKILL_FILES })
     const notes = prompts.find((one) => one.name === 'take-notes')!
     expect(notes).toMatchObject({ title: 'Take notes', description: 'Keep a note on an app.' })
+    // A paragraph wrapped over lines is read whole
+    expect(prompts.find((one) => one.name === 'look-around')).toMatchObject({ description: 'See what there is, every app and every note.' })
     expect(notes.text({})).toContain('connect to the MCP URL with `?tools=core,notes`')
   })
 

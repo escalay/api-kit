@@ -471,6 +471,12 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
+### 1.46.1
+
+- **Fixed:** a playbook's MCP prompt (and its skill resource) is described by its whole first paragraph. It took the
+  first line only, so a paragraph wrapped over lines stopped mid-sentence ("… or other Node app, or a"). Take it with
+  `npx @escalay/kit update`.
+
 ### 1.46.0
 
 - **New: `kit cli --sdk <dir>`** for an SDK in its own package (a monorepo's `packages/sdk` beside `apps/api`): `kit
