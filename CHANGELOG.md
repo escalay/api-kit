@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.45.2](https://github.com/escalay/api-kit/compare/v1.45.1...v1.45.2) (2026-12-01)
+
+
+### Fixed
+
+* **cli:** keep --dry-run out of a job's help and its arguments out of the hint ([#163](https://github.com/escalay/api-kit/issues/163)) ([5767580](https://github.com/escalay/api-kit/commit/5767580b552651728b3429cab66f8ea118cf20d6))
+
 ## [1.45.1](https://github.com/escalay/api-kit/compare/v1.45.0...v1.45.1) (2026-12-01)
 
 
