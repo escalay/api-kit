@@ -8,6 +8,8 @@ import type { Problem } from './job.js'
 export const PROTOCOL = '2026-07-28'
 export const PROBLEM_META = 'api-kit/problem'
 export const PENDING_META = 'api-kit/pending'
+/** The MCP Tasks extension: declared on every request, so a server that offers it answers a slow call with a task. */
+export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks'
 /** The kit's hash of the server's tool list, on each listed tool and every call's result. */
 export const TOOLS_HASH_META = 'api-kit/tools-hash'
 
@@ -41,6 +43,8 @@ export class CliError extends Error {
 /** A problem as one line: `404 not_found Not found: No such app.` (as the kit's tools write it). */
 export const problemLine = (problem: Problem) => `${problem.status} ${problem.code ?? ''} ${problem.title}: ${problem.detail ?? ''}`.replace(/\s+/g, ' ').replace(/:\s*$/, '').trim()
 
+/** A task (the Tasks extension) as `tools/call` and `tasks/get` answer it. */
+export type Task = { resultType?: 'task'; taskId: string; status: 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled'; statusMessage?: string; pollIntervalMs?: number; result?: ToolResult; _meta?: Record<string, any> }
 export type ToolResult = { content?: { type: string; text?: string; uri?: string; name?: string; title?: string }[]; structuredContent?: unknown; isError?: boolean; _meta?: Record<string, any> }
 type Rpc = { result?: any; error?: { code: number; message: string; data?: unknown } }
 
@@ -81,8 +85,9 @@ export const mcpClient = ({ url, bearer, refresh, fetch: send, signIn }: McpClie
           'mcp-method': method,
           ...(method === 'tools/call' ? { 'mcp-name': String(params.name) } : {}),
           ...(method === 'resources/read' ? { 'mcp-name': String(params.uri) } : {}),
+          ...(method.startsWith('tasks/') ? { 'mcp-name': String(params.taskId) } : {}),
         },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientCapabilities': {} } } }),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientCapabilities': { extensions: { [TASKS_EXTENSION]: {} } } } } }),
       })
     } catch (error) {
       if (signal?.aborted) throw signal.reason instanceof CliError ? signal.reason : new CliError('Stopped.', EXIT.interrupted)
@@ -116,7 +121,9 @@ export const mcpClient = ({ url, bearer, refresh, fetch: send, signIn }: McpClie
     discover: (signal?: AbortSignal) => post('server/discover', {}, signal) as Promise<{ serverInfo?: { name: string; version: string } }>,
     listTools: (signal?: AbortSignal) => post('tools/list', {}, signal) as Promise<{ tools: any[]; ttlMs?: number; _meta?: Record<string, any> }>,
     listTemplates: (signal?: AbortSignal) => post('resources/templates/list', {}, signal) as Promise<{ resourceTemplates: any[]; ttlMs?: number }>,
-    callTool: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => post('tools/call', { name, arguments: args }, signal) as Promise<ToolResult>,
+    /** A tool's result, or the task a server that offers tasks answers a slow call with. */
+    callTool: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => post('tools/call', { name, arguments: args }, signal) as Promise<ToolResult | Task>,
+    getTask: (taskId: string, signal?: AbortSignal) => post('tasks/get', { taskId }, signal) as Promise<Task>,
     readResource: (uri: string, signal?: AbortSignal) => post('resources/read', { uri }, signal) as Promise<{ contents: { uri: string; mimeType?: string; text?: string; blob?: string }[] }>,
   }
 }

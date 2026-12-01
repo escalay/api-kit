@@ -25,6 +25,9 @@ export type CallResult = { text: string; json: any; isError: boolean; problem: P
 /** A resource's parts: text (JSON parsed into `json` when it is JSON) and blobs as base64. */
 export type ReadResult = { text: string; json: any; contents: { uri: string; mimeType?: string; text?: string; blob?: string }[] }
 
+/** What `api` sends: JSON for a plain object or array, anything else as it is. */
+export type ApiBody = Uint8Array | ArrayBuffer | Blob | ReadableStream<Uint8Array> | URLSearchParams | string | Record<string, unknown> | unknown[]
+
 export type JobArg = { type: 'string' | 'number' | 'boolean'; description: string; required?: boolean; positional?: boolean; multiple?: boolean; default?: unknown }
 
 type ValueOf<Arg extends JobArg> = Arg['type'] extends 'number' ? number : Arg['type'] extends 'boolean' ? boolean : string
@@ -39,6 +42,19 @@ export type JobContext = {
   call: (tool: string, args?: Record<string, unknown>) => Promise<CallResult>
   /** Reads an MCP resource by its URI. */
   read: (uri: string) => Promise<ReadResult>
+  /**
+   * A REST call to the deployment, signed in as the command is, for what a tool can't carry: a file upload, a stream.
+   * `path` is the deployment's (`/api/v1/…`, or a link it gave on its own origin). A plain object or array goes as
+   * JSON; bytes, a string, a Blob or a stream go as they are, with the `content-type` in `headers`. Answers the raw
+   * `Response`, a failed status included; it throws only when the deployment can't be reached or no one is signed in.
+   *
+   * @example
+   * const sent = await ctx.api('PUT', `/api/v1/deployments/${name}/archive`, tarball, { 'content-type': 'application/gzip' })
+   * if (!sent.ok) ctx.fail({ ...(await sent.json()), status: sent.status })
+   * const events = await ctx.api('GET', `/api/v1/deployments/${name}/logs`, undefined, { accept: 'text/event-stream' })
+   * for await (const chunk of events.body!) process.stdout.write(chunk)
+   */
+  api: (method: string, path: string, body?: ApiBody, headers?: Record<string, string>) => Promise<Response>
   /** A line of the answer, on stdout. */
   print: (text: string) => void
   /** The answer as JSON on stdout, with `--json <fields>` applied. */

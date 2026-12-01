@@ -14,9 +14,9 @@ import { CLI_GLOBAL_FLAGS, CLI_RESOURCE_FLAGS, pathKeysOf } from '../src/core/cl
 import { GLOBAL_FLAGS, RESOURCE_FLAGS } from '../templates/sdk/sdk/cli/engine/args.js'
 import { cliWordsOf } from '../templates/sdk/sdk/cli/engine/commands.js'
 import { commandHelp, paintFor } from '../templates/sdk/sdk/cli/engine/help.js'
-import { cliGaps, cliSnapshot, guideGaps } from '../src/testing/index.js'
+import { approveSignIn, cliGaps, cliSnapshot, guideGaps } from '../src/testing/index.js'
 import { createCli, EXIT } from '../templates/sdk/sdk/cli/engine/index.js'
-import { configDirOf } from '../templates/sdk/sdk/cli/engine/auth.js'
+import { browserOpener, configDirOf } from '../templates/sdk/sdk/cli/engine/auth.js'
 import { defineJob } from '../templates/sdk/sdk/cli/engine/job.js'
 
 const { key, hash } = mintApiKey('test')
@@ -122,31 +122,6 @@ const sampleCli = async () => {
 }
 
 describe('the command line', () => {
-  it('never tells a user to run a command again when its run links its result: that would start the work over', async () => {
-    const app = createAgentApi({ title: 'Jobs', version: '1.0.0', description: 'Slow jobs.', tags: [{ name: 'Jobs', description: 'The jobs.' }], auth: { realm: 'jobs', keys: parseApiKeys(`tester:${hash}`) } })
-    let started = 0
-    app.post('/api/v1/jobs', (c) => (started++, c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r1' })))
-    app.post('/api/v1/reports', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r2' }))
-    app.get('/api/v1/runs/r1', (c) => c.json({ status: 'running', _links: { self: { href: '/api/v1/runs/r1' }, result: { href: '/api/v1/jobs/j1' } } }))
-    app.get('/api/v1/runs/r2', (c) => c.json({ status: 'running' }))
-    const tools = [
-      mcpTool({ name: 'start_job', title: 'Start a job', description: 'A slow job.', input: z.object({}), annotations: { readOnlyHint: false }, cli: { name: 'job start', examples: [{ run: 'job start', about: 'Starts one' }] }, call: () => ({ method: 'POST', path: '/api/v1/jobs' }), summarize: () => 'done' }),
-      mcpTool({ name: 'make_report', title: 'Make a report', description: 'A slow report.', input: z.object({}), annotations: { readOnlyHint: false }, cli: { name: 'report make', examples: [{ run: 'report make', about: 'Makes one' }] }, call: () => ({ method: 'POST', path: '/api/v1/reports' }), summarize: () => 'done' }),
-    ]
-    mountMcp(app, { factory: mcpServerFactory({ info: { name: 'jobs', version: '1.0.0' }, instructions: 'Jobs.', tools, callApi: inProcess(app), waitMs: 0 }), allowedHostnames: ['localhost'] })
-    const run = async (argv: string[]) => {
-      let err = ''
-      const cli = createCli({ name: 'jobs', envPrefix: 'JOBS', version: '1.0.0', snapshot: cliSnapshot({ app: 'jobs', version: '1.0.0', tools }), fetch: (input, init) => Promise.resolve(app.request(String(input), init)), io: { stdout: { write: () => true, isTTY: false }, stderr: { write: (text: string) => ((err += text), true), isTTY: false }, stdin: Readable.from(['']) as never, env: { JOBS_URL: 'http://localhost', JOBS_API_KEY: key }, configDir: await mkdtemp(join(tmpdir(), 'cli-')), interactive: false } })
-      return { code: await cli.run(argv), err }
-    }
-    const linked = await run(['job', 'start'])
-    expect(linked.code).toBe(EXIT.timeout)
-    expect(linked.err).toContain('running this command again would start the work over')
-    expect(linked.err).not.toContain('run the same command again')
-    expect(started).toBe(1)
-    expect((await run(['report', 'make'])).err).toContain('run the same command again to get the answer')
-  })
-
   it('gives the same commands from the snapshot and from the live tools/list', async () => {
     const { run, snapshot } = await sampleCli()
     const live = JSON.parse((await run(['commands', '--json'])).out)
@@ -500,6 +475,235 @@ describe('the command line', () => {
     expect((await run(['app', 'view', 'a1'], { env: {} })).out).toBe('Alpha (a1)\n')
     expect((await run(['auth', 'login', 'http://localhost', '--with-token', '--profile', 'bad'], { env: {}, stdin: 'test_nope\n' })).code).toBe(2)
     expect((await run(['app', 'view', 'a1'], { env: { SAMPLE_PROFILE: 'bad' } })).code).toBe(2)
+  })
+})
+
+/**
+ * Slow work behind the standard's 202: a run that ends after two looks and links its result (`job start`), one that
+ * doesn't (`report make`, which answers at once when called again), one that fails and one that never ends.
+ */
+const slowCli = async ({ tasks }: { tasks: boolean }) => {
+  const app = createAgentApi({ title: 'Jobs', version: '1.0.0', description: 'Slow jobs.', tags: [{ name: 'Jobs', description: 'The jobs.' }], auth: { realm: 'jobs', keys: parseApiKeys(`tester:${hash}`) } })
+  const seen = { started: 0, reports: 0, looks: new Map<string, number>(), mcp: [] as string[] }
+  const look = (run: string) => seen.looks.set(run, (seen.looks.get(run) ?? 0) + 1).get(run)!
+  app.post('/api/v1/jobs', (c) => (seen.started++, c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r1' })))
+  app.get('/api/v1/jobs/j1', (c) => c.json({ id: 'j1', output: 'all good' }))
+  app.post('/api/v1/reports', (c) => (seen.reports++ ? c.json({ id: 'rep1', pages: 3 }) : c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r2' })))
+  app.post('/api/v1/broken', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r3' }))
+  app.post('/api/v1/stuck', (c) => c.json({ status: 'running' }, 202, { location: '/api/v1/runs/r4' }))
+  app.get('/api/v1/runs/r1', (c) => c.json({ status: look('r1') > 2 ? 'done' : 'running', _links: { self: { href: '/api/v1/runs/r1' }, result: { href: '/api/v1/jobs/j1' } } }))
+  app.get('/api/v1/runs/r2', (c) => c.json({ status: look('r2') > 2 ? 'done' : 'running' }))
+  app.get('/api/v1/runs/r3', (c) => c.json({ status: look('r3') > 1 ? 'failed' : 'running', error: 'the disk is full' }))
+  app.get('/api/v1/runs/r4', (c) => c.json({ status: 'running' }))
+  const post = (name: string, cli: string, path: string, summarize: (json: any) => string) =>
+    mcpTool({ name, title: name, description: `${name}, slowly.`, input: z.object({}), annotations: { readOnlyHint: false }, cli: { name: cli, examples: [{ run: cli, about: 'Slowly' }] }, call: () => ({ method: 'POST', path }), summarize })
+  const tools = [
+    post('start_job', 'job start', '/api/v1/jobs', (json) => `Job ${json.id}: ${json.output}`),
+    post('make_report', 'report make', '/api/v1/reports', (json) => `Report ${json.id}, ${json.pages} pages`),
+    post('break_thing', 'thing break', '/api/v1/broken', () => 'never'),
+    post('stick', 'thing stick', '/api/v1/stuck', () => 'never'),
+  ]
+  mountMcp(app, { factory: mcpServerFactory({ info: { name: 'jobs', version: '1.0.0' }, instructions: 'Jobs.', tools, callApi: inProcess(app), waitMs: 0, ...(tasks ? {} : { tasks: false }) }), allowedHostnames: ['localhost'] })
+  const wait = defineJob({
+    name: 'wait-all',
+    summary: 'Starts a job and waits for it',
+    args: {},
+    examples: [{ run: 'wait-all', about: 'The job’s output' }],
+    run: async (ctx) => {
+      const job = await ctx.call('start_job')
+      if (job.isError) ctx.fail(job)
+      ctx.print(job.text)
+    },
+  })
+  const run = async (argv: string[]) => {
+    let out = ''
+    let err = ''
+    const cli = createCli({
+      name: 'jobs',
+      envPrefix: 'JOBS',
+      version: '1.0.0',
+      snapshot: cliSnapshot({ app: 'jobs', version: '1.0.0', tools, jobs: [wait] }),
+      jobs: [wait],
+      fetch: async (input, init) => {
+        if (String(input).endsWith('/mcp')) seen.mcp.push(new Headers(init?.headers).get('mcp-method')!)
+        return app.request(String(input), init)
+      },
+      io: { stdout: { write: (text: string) => ((out += text), true) }, stderr: { write: (text: string) => ((err += text), true) }, stdin: Readable.from(['']) as never, env: { JOBS_URL: 'http://localhost', JOBS_API_KEY: key }, configDir: await mkdtemp(join(tmpdir(), 'cli-')), interactive: false, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)) },
+    })
+    return { code: await cli.run(argv), out, err }
+  }
+  return { run, seen }
+}
+
+describe('long calls', () => {
+  it('declares tasks, polls tasks/get until the run is done, and starts the work once', async () => {
+    const { run, seen } = await slowCli({ tasks: true })
+    const done = await run(['job', 'start'])
+    expect(done).toMatchObject({ code: 0, out: 'Job j1: all good\n' })
+    expect(done.err).toBe('Run r1 is working; waiting for it to finish.\n')
+    expect(seen.started).toBe(1)
+    expect(seen.mcp.filter((method) => method === 'tasks/get').length).toBeGreaterThan(0)
+    expect(JSON.parse((await run(['report', 'make', '--json'])).out)).toEqual({ id: 'rep1', pages: 3 })
+    // A job's call waits the same way
+    expect((await run(['wait-all'])).out).toBe('Job j1: all good\n')
+  })
+
+  it('polls the run named in _meta where the server offers no tasks, then reads its linked result or calls again', async () => {
+    const { run, seen } = await slowCli({ tasks: false })
+    const linked = await run(['job', 'start'])
+    expect(linked.code).toBe(0)
+    expect(linked.out).toBe('id: j1\noutput: all good\n')
+    expect(seen.started).toBe(1)
+    expect(seen.mcp).not.toContain('tasks/get')
+    expect(JSON.parse((await run(['job', 'start', '--json'])).out)).toEqual({ id: 'j1', output: 'all good' })
+    // Not linked: once its run is done, the same call answers at once
+    expect(await run(['report', 'make'])).toMatchObject({ code: 0, out: 'Report rep1, 3 pages\n' })
+    expect(seen.reports).toBe(2)
+  })
+
+  it('fails with the run’s reason, with or without tasks', async () => {
+    for (const tasks of [true, false]) {
+      const failed = await (await slowCli({ tasks })).run(['thing', 'break'])
+      expect(failed.code, String(tasks)).toBe(EXIT.server)
+      expect(failed.err.trim().split('\n').at(-1), String(tasks)).toContain('The run failed: the disk is full')
+    }
+  })
+
+  it('stops at --timeout with exit 6, naming the run and how to look at it, never to run again what would start over', async () => {
+    const withTasks = await (await slowCli({ tasks: true })).run(['thing', 'stick', '--timeout', '1'])
+    expect(withTasks.code).toBe(EXIT.timeout)
+    expect(withTasks.err.trim().split('\n').at(-1)).toBe('Timed out after 1 seconds. Still working (run r4): `jobs api GET /api/v1/runs/r4` shows how it stands')
+    const plain = await slowCli({ tasks: false })
+    const stuck = await plain.run(['thing', 'stick', '--timeout', '1'])
+    expect(stuck.code).toBe(EXIT.timeout)
+    expect(stuck.err).toContain('once it is done, run the same command again to get the answer')
+  }, 10_000)
+})
+
+describe('jobs reaching the REST API', () => {
+  it('sends bytes as they are and JSON for objects, streams the answer back, and keeps the token on its own origin', async () => {
+    const app = createAgentApi({ title: 'Ship', version: '1.0.0', description: 'Uploads.', tags: [{ name: 'Ship', description: 'Ship.' }], auth: { realm: 'ship', keys: parseApiKeys(`tester:${hash}`) } })
+    app.put('/api/v1/deployments/:name/archive', async (c) => c.json({ name: c.req.param('name'), type: c.req.header('content-type'), bytes: (await c.req.arrayBuffer()).byteLength }))
+    app.post('/api/v1/notes', async (c) => c.json({ type: c.req.header('content-type'), body: await c.req.json() }, 201))
+    app.get('/api/v1/deployments/:name/logs', (c) =>
+      c.req.header('accept') === 'text/event-stream'
+        ? new Response(new ReadableStream({ start: (stream) => (stream.enqueue(new TextEncoder().encode('data: one\n\n')), stream.enqueue(new TextEncoder().encode('data: two\n\n')), stream.close()) }), { headers: { 'content-type': 'text/event-stream' } })
+        : c.json({ title: 'Not acceptable', status: 406 }, 406),
+    )
+    const ship = defineJob({
+      name: 'ship',
+      summary: 'Uploads an archive and prints its logs',
+      args: {},
+      examples: [{ run: 'ship', about: 'Ships it' }],
+      run: async (ctx) => {
+        const sent = await ctx.api('PUT', '/api/v1/deployments/web/archive', new Uint8Array([0x1f, 0x8b, 8, 0]), { 'content-type': 'application/gzip' })
+        ctx.print(JSON.stringify(await sent.json()))
+        const note = await ctx.api('POST', '/api/v1/notes', { text: 'hi' })
+        ctx.print(`${note.status} ${JSON.stringify(await note.json())}`)
+        const logs = await ctx.api('GET', 'http://localhost/api/v1/deployments/web/logs', undefined, { accept: 'text/event-stream' })
+        const decoder = new TextDecoder()
+        for await (const chunk of logs.body as unknown as AsyncIterable<Uint8Array>) ctx.print(decoder.decode(chunk).trim())
+        const refused = await ctx.api('GET', '/api/v1/deployments/web/logs')
+        ctx.print(String(refused.status))
+        await ctx.api('GET', 'https://elsewhere.example/steal')
+      },
+    })
+    let out = ''
+    let err = ''
+    const sent: { url: string; authorization: string | null }[] = []
+    const cli = createCli({
+      name: 'ship',
+      envPrefix: 'SHIP',
+      version: '1.0.0',
+      snapshot: { commands: [] },
+      jobs: [ship],
+      fetch: async (input, init) => (sent.push({ url: String(input), authorization: new Headers(init?.headers).get('authorization') }), app.request(String(input), init)),
+      io: { stdout: { write: (text: string) => ((out += text), true) }, stderr: { write: (text: string) => ((err += text), true) }, stdin: Readable.from(['']) as never, env: { SHIP_URL: 'http://localhost', SHIP_API_KEY: key }, configDir: await mkdtemp(join(tmpdir(), 'cli-')), interactive: false },
+    })
+    expect(await cli.run(['ship'])).toBe(EXIT.usage)
+    expect(out.split('\n')).toEqual(['{"name":"web","type":"application/gzip","bytes":4}', '201 {"type":"application/json","body":{"text":"hi"}}', 'data: one', 'data: two', '406', ''])
+    expect(err).toContain('https://elsewhere.example/steal is not a path on http://localhost')
+    expect(sent.every((one) => one.url.startsWith('http://localhost/') && one.authorization === `Bearer ${key}`)).toBe(true)
+  })
+})
+
+describe('signing in in the browser', () => {
+  /** A clock that jumps a minute at each wait, so a device code nobody approves expires at once. */
+  const clock = () => {
+    let at = Date.now()
+    return { now: () => at, sleep: async () => void (at += 60_000) }
+  }
+  /** The CLI at a terminal with a browser: `open` plays the person, approving (or not) on the consent page. */
+  const browserCli = async (open: ((url: string) => Promise<boolean>) | null, { interactive = true } = {}) => {
+    const { app, run, configDir } = await sampleCli()
+    let err = ''
+    let out = ''
+    const opened: string[] = []
+    const cli = createCli({
+      name: 'sample',
+      envPrefix: 'SAMPLE',
+      version: '1.0.0',
+      snapshot: { commands: [] },
+      fetch: async (input, init) => app.request(String(input), init),
+      io: { stdout: { write: (text: string) => ((out += text), true) }, stderr: { write: (text: string) => ((err += text), true) }, stdin: Readable.from(['']) as never, env: {}, configDir, interactive, ...clock(), openBrowser: open && (async (url) => (opened.push(url), open(url))) },
+    })
+    return { app, run, configDir, opened, login: async (argv: string[]) => ({ code: await cli.run(argv), out, err }) }
+  }
+  /** The browser: the owner decides on the consent page, then the page sends the browser to the CLI's loopback address. */
+  const person = (app: Awaited<ReturnType<typeof sampleCli>>['app'], decision: 'allow' | 'deny') => async (url: string) => {
+    const query = new URL(url).searchParams
+    // A stray request with another state is turned away, and the sign-in goes on waiting
+    const stray = new URL(query.get('redirect_uri')!)
+    stray.search = new URLSearchParams({ code: 'forged', state: 'other' }).toString()
+    expect((await fetch(stray)).status).toBe(400)
+    const answer = await approveSignIn(app, query, { headers: { 'x-test-owner': OWNER }, decision })
+    expect((await fetch(answer.headers.get('location')!)).status).toBe(decision === 'allow' ? 200 : 403)
+    return true
+  }
+
+  it('signs in with PKCE through a loopback redirect, keeps the profile at 0600 and calls with the token', async () => {
+    let app: Awaited<ReturnType<typeof sampleCli>>['app'] | undefined
+    const cli = await browserCli((url) => person(app!, 'allow')(url))
+    app = cli.app
+    const signedIn = await cli.login(['auth', 'login', 'localhost'])
+    expect(signedIn.code).toBe(0)
+    expect(signedIn.out).toBe('Signed in to http://localhost as profile localhost\n')
+    const authorize = new URL(cli.opened[0]!)
+    expect(authorize.origin + authorize.pathname).toBe('http://localhost/oauth/authorize')
+    expect(Object.fromEntries(authorize.searchParams)).toMatchObject({ response_type: 'code', code_challenge_method: 'S256', redirect_uri: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/callback$/), state: expect.any(String) })
+    expect(signedIn.err).toContain(`Opening ${cli.opened[0]} in your browser`)
+    const file = join(cli.configDir, 'profiles.json')
+    expect((await stat(file)).mode & 0o777).toBe(0o600)
+    expect(JSON.parse(await readFile(file, 'utf8')).profiles.localhost).toMatchObject({ url: 'http://localhost', clientId: expect.any(String), accessToken: expect.any(String), refreshToken: expect.stringMatching(/^rt_/) })
+    expect((await cli.run(['app', 'view', 'a1'], { env: {} })).out).toBe('Alpha (a1)\n')
+    // The loopback server is gone once the sign-in ended
+    await expect(fetch(new URL(cli.opened[0]!).searchParams.get('redirect_uri')!)).rejects.toThrow()
+  })
+
+  it('stops with exit 2 when the owner says no', async () => {
+    let app: Awaited<ReturnType<typeof sampleCli>>['app'] | undefined
+    const cli = await browserCli((url) => person(app!, 'deny')(url))
+    app = cli.app
+    const refused = await cli.login(['auth', 'login', 'localhost'])
+    expect(refused.code).toBe(EXIT.signIn)
+    expect(refused.err.trim().split('\n').at(-1)).toBe('The owner said no.')
+  })
+
+  it('uses the device flow with --device, without a terminal, and where no browser can open', async () => {
+    for (const [open, argv, interactive] of [[async () => true, ['--device'], true], [async () => true, [], false], [null, [], true]] as const) {
+      const cli = await browserCli(open, { interactive })
+      // The device code's first poll finds nothing approved; the code expiring ends it
+      const login = await cli.login(['auth', 'login', 'localhost', ...argv])
+      expect(cli.opened).toEqual([])
+      expect(login.err).toMatch(/check that it shows [A-Z]{4}-[A-Z]{4}/)
+    }
+  })
+
+  it('opens nothing over SSH or on Linux without a display', () => {
+    expect(browserOpener({ SSH_CONNECTION: '1 2 3 4' }, 'darwin')).toBeNull()
+    expect(browserOpener({}, 'linux')).toBeNull()
+    expect(browserOpener({ DISPLAY: ':0' }, 'linux')).toBeTypeOf('function')
+    expect(browserOpener({}, 'darwin')).toBeTypeOf('function')
   })
 })
 

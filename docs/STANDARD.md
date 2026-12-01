@@ -670,14 +670,17 @@ the deployment's `/mcp`, so it can't disagree with the tools.
   doesn't have is named on stderr; under `structured: 'withOutput'` a tool with no output schema prints `{ text }`). A resource's JSON reads as `key: value` lines without `--json`, under the app's
   untrusted-text note when it names `senderWritten` fields (`createCli({ untrusted })`). Errors are the problem as one line on stderr (JSON with
   `--json`) with stable exit codes: 0 done, 1 usage, 2 sign-in, 3 not found, 4 refused or a limit, 5 the server,
-  6 timed out or still working, 130 stopped. Nothing prompts without a terminal; a destructive tool needs `--yes` there.
+  6 timed out (`--timeout` passed while a run worked), 130 stopped. A slow call is waited for: over tasks
+  (`tasks/get`) where the server offers them, else by polling the run `_meta["api-kit/pending"]` names. Nothing prompts without a terminal; a destructive tool needs `--yes` there.
   `--dry-run` prints the call. `<app> commands --json` is the manifest, `<app> help agents` the rules on one screen.
   Help, summaries and error lines name commands, not MCP names: a tool's name, a route it calls (`GET /api/addresses`)
   and a resource URI read as the command (`` `<app> address list` ``), and a backticked argument of the command or of
   one named there as its flag (`` `after` `` → `--after`, `` `read: false` `` → `--no-read`). Each command carries its
   `route` for this. `--json` and the manifest stay exactly as the server wrote them.
-- **Sign-in**: `<app> auth login <url>` with a device code (RFC 8628, the `oauth` part; the CLI registers itself as a
-  public client), or `--with-token` with a key on stdin; profiles per deployment in the user's config folder, mode
+- **Sign-in**: `<app> auth login <url>` in the browser on this computer (authorization code with PKCE and a loopback
+  redirect on `127.0.0.1`, RFC 8252) when a person is at a terminal and a browser can open, else (and with `--device`)
+  with a device code (RFC 8628); either way the CLI registers itself as a public client with the `oauth` part. Or
+  `--with-token` with a key on stdin; profiles per deployment in the user's config folder, mode
   0600, tokens renewed under a lock (a refresh token sent twice revokes the sign-in). `<APP>_URL`, `<APP>_API_KEY`
   and `<APP>_PROFILE` override them. A sign-in that fails or ends (an expired or unknown code, a refresh refused) says
   the command to run, `` `<app> auth login <url>` again ``, never the OAuth endpoint the server's own error names.
@@ -688,7 +691,8 @@ the deployment's `/mcp`, so it can't disagree with the tools.
   it is called unknown, so a deploy never leaves the CLI on old names. `<app> doctor` reports drift between the
   snapshot and the server, and the cache's age and hash.
 - **Jobs**: one task, one top-level command (`sdk/cli/jobs/`, `defineJob`), written when the agent test shows agents
-  making the same few calls for one playbook step; the playbook then names the job.
+  making the same few calls for one playbook step; the playbook then names the job. `ctx.call` calls a tool,
+  `ctx.api` makes a REST call signed in as the command is (bytes, streams), and only to the deployment's origin.
 - **The guide** lists the commands with `{{cli.commands}}`, jobs first; `serveGuide({ commands: snapshot })` (the
   imported `commands.json`) lets it list the jobs, which the server can't see.
 - **A job that fails** throws: its numeric `exitCode` wins, else its problem's `status`, else 1; `ctx.fail(result)`

@@ -13,13 +13,13 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { completeArguments, GLOBAL_FLAGS, parseArguments, RESOURCE_FLAGS, splitLeadingFlags, type Globals } from './args.js'
-import { configDirOf, deviceLogin, profileNameOf, profileStore, refreshProfile, revokeProfile, type Profile } from './auth.js'
+import { browserLogin, browserOpener, configDirOf, deviceLogin, profileNameOf, profileStore, refreshProfile, revokeProfile, type Profile } from './auth.js'
 import { cliWordsOf, commandsFromListing, expandTemplate, jobCommand, kebab, missingFields, readableOf, selectFields, SENDER_WRITTEN, type CliWords, type Command, type ListedTool, type Snapshot } from './commands.js'
 import { agentsHelp, commandHelp, completion, nounHelp, nounsOf, overview, paintFor } from './help.js'
-import type { CallResult, Job, JobContext, Problem, ReadResult } from './job.js'
-import { CliError, EXIT, exitFor, mcpClient, PENDING_META, problemLine, problemOfResult, TOOLS_HASH_META, type ToolResult } from './mcp.js'
+import type { ApiBody, CallResult, Job, JobContext, Problem, ReadResult } from './job.js'
+import { CliError, EXIT, exitFor, mcpClient, PENDING_META, problemLine, problemOfResult, TOOLS_HASH_META, type Task, type ToolResult } from './mcp.js'
 
-export { defineJob, type Job, type JobContext } from './job.js'
+export { defineJob, type ApiBody, type Job, type JobContext } from './job.js'
 export { CliError, EXIT } from './mcp.js'
 
 type Out = { write: (text: string) => unknown; isTTY?: boolean }
@@ -38,7 +38,7 @@ export type CliOptions = {
   /** Said above a resource's text when its JSON names fields a stranger wrote (`senderWritten`): the app's own words. */
   untrusted?: string
   /** For tests: the streams, environment, config folder and clock the CLI uses instead of the process's. */
-  io?: { stdout?: Out; stderr?: Out; stdin?: In; env?: Record<string, string | undefined>; configDir?: string; interactive?: boolean; sleep?: (ms: number) => Promise<void>; now?: () => number }
+  io?: { stdout?: Out; stderr?: Out; stdin?: In; env?: Record<string, string | undefined>; configDir?: string; interactive?: boolean; sleep?: (ms: number) => Promise<void>; now?: () => number; openBrowser?: ((url: string) => Promise<boolean>) | null }
 }
 
 const usage = (message: string) => new CliError(message, EXIT.usage)
@@ -54,15 +54,20 @@ const distance = (a: string, b: string) => {
   return row[b.length]!
 }
 /**
- * What a command still working says: run it again, unless its run links a result, where a repeat would start the work over.
+ * What a command still working at its `--timeout` says: how to look at its run, and whether running it again answers
+ * (`result: false`) or would start the work over (`result: true`, the run links its result); unsaid when unknown.
  *
  * @example
- * stillWorkingLine({ run: 'run_1', result: true }) // '… running this command again would start the work over'
+ * stillWorkingLine({ run: 'run_1', location: '/api/v1/runs/run_1', result: true }, 'postbox')
+ * // 'Still working (run run_1): `postbox api GET /api/v1/runs/run_1` shows how it stands; running this command again would start the work over'
  */
-export const stillWorkingLine = (pending: { run?: string; result?: boolean }) =>
-  pending.result
-    ? `Still working (run ${pending.run}): wait for it as the answer says; running this command again would start the work over`
-    : `Still working (run ${pending.run}): run the same command again to get the answer`
+export const stillWorkingLine = (pending: { run?: string; location?: string; result?: boolean }, app?: string) => {
+  const path = pending.location?.replace(/^https?:\/\/[^/]+/, '')
+  const look = path && app ? `: \`${app} api GET ${path}\` shows how it stands` : ''
+  if (pending.result === true) return `Still working (run ${pending.run})${look}; running this command again would start the work over`
+  if (pending.result === false) return `Still working (run ${pending.run})${look}; once it is done, run the same command again to get the answer`
+  return `Still working (run ${pending.run})${look}`
+}
 
 const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 
@@ -77,6 +82,7 @@ export const createCli = (options: CliOptions) => {
   const sleep = io.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const now = io.now ?? Date.now
   const interactive = io.interactive ?? Boolean(stdin.isTTY && stderr.isTTY)
+  const openBrowser = io.openBrowser === undefined ? browserOpener(io.env ?? process.env) : io.openBrowser
   const colour = !env.NO_COLOR && env.TERM !== 'dumb'
   const paint = paintFor(colour && Boolean(stdout.isTTY))
   const errPaint = paintFor(colour && Boolean(stderr.isTTY))
@@ -134,6 +140,123 @@ export const createCli = (options: CliOptions) => {
       return result
     }
     return { ...client, callTool }
+  }
+
+  /**
+   * A REST call to the deployment with the target's bearer, renewed once on a 401 when the body can be sent again.
+   * `path` is the deployment's, or an absolute link on its own origin: the token never goes anywhere else.
+   */
+  const rest = async (target: Target, method: string, path: string, { body, headers = {}, signal }: { body?: ApiBody; headers?: Record<string, string>; signal?: AbortSignal } = {}, retried = false): Promise<Response> => {
+    if (!target.url) throw new CliError(`Not signed in: ${signInHint}`, EXIT.signIn)
+    const url = path.startsWith('/') && !path.startsWith('//') ? `${target.url}${path}` : path.startsWith(`${target.url}/`) ? path : null
+    if (!url) throw usage(`${path} is not a path on ${target.url}: give one starting with /`)
+    const named = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]))
+    const asJson = body !== undefined && body !== null && typeof body === 'object' && (Array.isArray(body) || Object.getPrototypeOf(body) === Object.prototype)
+    const stream = typeof ReadableStream !== 'undefined' && body instanceof ReadableStream
+    const token = signedIn(target) ? await bearerOf(target) : undefined
+    const init = {
+      method: method.toUpperCase(),
+      signal,
+      headers: { accept: 'application/json', ...(asJson ? { 'content-type': 'application/json' } : {}), ...named, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: asJson ? JSON.stringify(body) : (body as RequestInit['body']),
+      // A stream is sent as it is read (Node's fetch asks for it)
+      ...(stream ? { duplex: 'half' } : {}),
+    } as RequestInit
+    let response: Response
+    try {
+      response = await send(url, init)
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason instanceof CliError ? signal.reason : new CliError('Stopped.', EXIT.interrupted)
+      throw new CliError(`Could not reach ${target.url}: ${error instanceof Error ? error.message : String(error)}`, EXIT.server)
+    }
+    if (response.status === 401 && !retried && !stream && !target.apiKey && target.profileName && target.profile?.refreshToken) {
+      target.profile = await refreshProfile({ app, store, name: target.profileName, send, sleep, now, stale: target.profile.accessToken })
+      return rest(target, method, path, { body, headers, signal }, true)
+    }
+    return response
+  }
+
+  const jsonOf = async (response: Response) => {
+    const text = await response.text()
+    try {
+      return { text, json: JSON.parse(text) as any }
+    } catch {
+      return { text, json: undefined }
+    }
+  }
+  const problemOfResponse = (response: Response, { text, json }: { text: string; json: any }): Problem =>
+    json && typeof json === 'object' && 'title' in json ? { ...(json as Problem), status: response.status } : { title: text.slice(0, 200) || `HTTP ${response.status}`, status: response.status }
+
+  /** Waits `ms` (by the CLI's clock), or rejects with the signal's reason once it is aborted. */
+  const pause = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      const stop = () => reject(signal.reason)
+      if (signal.aborted) return stop()
+      signal.addEventListener('abort', stop, { once: true })
+      void sleep(ms).then(() => (signal.removeEventListener('abort', stop), resolve()))
+    })
+
+  /** `--timeout` passing while a run works: the timeout, said with how to look at the run. Any other failure as it is. */
+  const timedOut = (error: unknown, pending: { run?: string; location?: string; result?: boolean }, signal: AbortSignal) =>
+    signal.aborted && error === signal.reason && error instanceof CliError && error.exitCode === EXIT.timeout ? new CliError(`${error.message}. ${stillWorkingLine(pending, app)}`, EXIT.timeout) : error
+
+  const isTask = (answer: ToolResult | Task): answer is Task => (answer as Task).resultType === 'task'
+
+  /**
+   * A tool's final result. A slow call answers a task where the server offers tasks, polled with `tasks/get`; else it
+   * names its run in `_meta`, which is polled at its `Location` until done and then read (its linked result, or the
+   * call made again, which answers at once). Either way it waits until the run ends or the signal (`--timeout`,
+   * Ctrl-C) stops it.
+   */
+  const settle = async (target: Target, client: ReturnType<typeof clientFor>, name: string, args: Record<string, unknown>, signal: AbortSignal, told = false): Promise<ToolResult> => {
+    const answer = await client.callTool(name, args, signal)
+    if (isTask(answer)) {
+      const run = answer._meta?.[PENDING_META] as { run?: string; location?: string } | undefined
+      const pending = { run: run?.run ?? answer.taskId, location: run?.location }
+      if (!told) tell(`Run ${pending.run} is working; waiting for it to finish.`)
+      let task = answer
+      try {
+        while (task.status === 'working') {
+          await pause(task.pollIntervalMs ?? 5000, signal)
+          task = await client.getTask(task.taskId, signal)
+        }
+      } catch (error) {
+        throw timedOut(error, pending, signal)
+      }
+      if (task.status === 'completed' && task.result) return task.result
+      if (task.status === 'input_required') throw new CliError(`Run ${pending.run} asks for input, which this command can't give: \`${app} tool ${name}\` from an MCP client can`, EXIT.refused)
+      throw new CliError(task.status === 'cancelled' ? `Run ${pending.run} was cancelled.` : `Run ${pending.run} failed${task.statusMessage ? `: ${task.statusMessage}` : '.'}`, EXIT.server)
+    }
+    const named = answer._meta?.[PENDING_META] as { run?: string; location?: string; result?: boolean } | undefined
+    if (answer.isError || !named?.location) return answer
+    const pending = { ...named, result: Boolean(named.result) }
+    if (!told) tell(`Run ${pending.run} is working; waiting for it to finish.`)
+    try {
+      for (;;) {
+        const polled = await rest(target, 'GET', named.location.replace(/^https?:\/\/[^/]+/, ''), { signal })
+        const body = await jsonOf(polled)
+        if (!polled.ok) failWith(problemOfResponse(polled, body))
+        const status = (body.json as { status?: string } | undefined)?.status
+        if (status === 'failed') {
+          // As the server says it over tasks: the run's problem, else its reason under one title
+          if (body.json.title) failWith({ ...body.json, status: typeof body.json.status === 'number' && body.json.status >= 400 ? body.json.status : 500 })
+          const why = [body.json.detail, body.json.error, body.json.message].find((part) => typeof part === 'string' && part) ?? 'no reason given'
+          failWith({ title: 'The run failed', detail: String(why), status: 500 })
+        }
+        if (status === 'done') {
+          const href = body.json._links?.result?.href as string | undefined
+          if (!named.result || !href) return await settle(target, client, name, args, signal, true)
+          const linked = await rest(target, 'GET', href.replace(/^https?:\/\/[^/]+/, ''), { signal })
+          const result = await jsonOf(linked)
+          if (!linked.ok) failWith(problemOfResponse(linked, result))
+          return { content: [{ type: 'text', text: result.json === undefined ? result.text : readableOf(result.json) }], ...(result.json && typeof result.json === 'object' ? { structuredContent: result.json } : {}) }
+        }
+        const retry = Number(polled.headers.get('retry-after'))
+        await pause(retry > 0 ? retry * 1000 : 3000, signal)
+      }
+    } catch (error) {
+      throw timedOut(error, pending, signal)
+    }
   }
 
   // ---- The commands: live from the deployment (cached per profile until its ttl), else the snapshot ----
@@ -298,10 +421,8 @@ export const createCli = (options: CliOptions) => {
       const problem = problemOfResult(result)
       throw new CliError(cliWords(problemLine(problem), command), exitFor(problem.status), problem)
     }
-    const pending = result._meta?.[PENDING_META] as { run?: string; result?: boolean } | undefined
-    if (globals.json) printJson(chosen(result.structuredContent ?? { text: textOf(result), ...(pending ? { pending } : {}) }, globals.json))
+    if (globals.json) printJson(chosen(result.structuredContent ?? { text: textOf(result) }, globals.json))
     else if (textOf(result)) print(cliWords(textOf(result), command))
-    if (pending) throw new CliError(stillWorkingLine(pending), EXIT.timeout)
     return EXIT.ok
   }
 
@@ -324,7 +445,7 @@ export const createCli = (options: CliOptions) => {
     const { signal, done } = deadline(globals, command, outer)
     try {
       const client = clientFor(target)
-      if (!isResource) return answerTool(await waiting(command.summary, client.callTool(command.tool!, given, signal)), globals, command)
+      if (!isResource) return answerTool(await waiting(command.summary, settle(target, client, command.tool!, given, signal)), globals, command)
       const read = readResultOf((await waiting(command.summary, client.readResource(uri!, signal))).contents)
       const blobs = read.contents.filter((part) => part.blob !== undefined)
       if (out && blobs.length) {
@@ -357,8 +478,9 @@ export const createCli = (options: CliOptions) => {
     let client: ReturnType<typeof clientFor> | undefined
     const connected = () => (client ??= clientFor(target))
     const ctx: JobContext = {
-      call: async (tool, callArgs = {}) => callResultOf(await connected().callTool(tool, callArgs, signal), tool),
+      call: async (tool, callArgs = {}) => callResultOf(await settle(target, connected(), tool, callArgs, signal), tool),
       read: async (uri) => readResultOf((await connected().readResource(uri, signal)).contents),
+      api: (method, path, body, headers) => rest(target, method, path, { body, headers, signal }),
       print: (text) => void print(text),
       json: (value) => void printJson(chosen(value, globals.json)),
       progress: (text) => void tell(text),
@@ -405,7 +527,8 @@ export const createCli = (options: CliOptions) => {
     [
       `${paint.bold(`${name} auth`)}: sign in to a deployment`,
       '',
-      `  login <url>            a code to approve in a browser (any device); --with-token reads an API key from stdin`,
+      `  login <url>            in this computer's browser; --device: a code to approve from any device (the default`,
+      `                         without a terminal or a browser); --with-token reads an API key from stdin`,
       `  status                 who you are, and on which deployment`,
       `  token                  the current bearer token, on stdout`,
       `  switch [profile]       use another signed-in deployment; alone, list them`,
@@ -427,7 +550,7 @@ export const createCli = (options: CliOptions) => {
         return execute(command, rest, outer)
       }
     }
-    const spec = builtIn(`auth ${verb ?? ''}`.trim(), verb === 'login' ? ['url'] : verb === 'switch' || verb === 'logout' ? ['profile'] : [], verb === 'login' ? [{ name: 'with-token', key: 'withToken', type: 'boolean', description: '', required: false, multiple: false }] : [])
+    const spec = builtIn(`auth ${verb ?? ''}`.trim(), verb === 'login' ? ['url'] : verb === 'switch' || verb === 'logout' ? ['profile'] : [], verb === 'login' ? [{ name: 'with-token', key: 'withToken', type: 'boolean', description: '', required: false, multiple: false }, { name: 'device', key: 'device', type: 'boolean', description: '', required: false, multiple: false }] : [])
     const { values, globals } = parseArguments(spec, rest)
     if (globals.help || !verb) return print(AUTH_HELP(app)), EXIT.ok
     const profiles = store.read()
@@ -443,7 +566,11 @@ export const createCli = (options: CliOptions) => {
           if (!apiKey) throw usage('--with-token reads the API key from stdin, and it was empty')
           profile = { url, apiKey }
           await clientFor({ url, apiKey, from: 'stdin' }).listTools(outer)
-        } else profile = await deviceLogin({ url, app, send, tell, sleep, signal: outer, now })
+        } else {
+          // The browser on this computer when a person is here and one can open; a code to approve anywhere otherwise
+          const inBrowser = !values.device && interactive && openBrowser ? await browserLogin({ url, app, send, tell, signal: outer, now, open: openBrowser }) : null
+          profile = inBrowser ?? (await deviceLogin({ url, app, send, tell, sleep, signal: outer, now }))
+        }
         // Read again: the sign-in took minutes, and another process may have changed the file meanwhile
         store.write({ current: name, profiles: { ...store.read().profiles, [name]: profile } })
         print(`Signed in to ${url} as profile ${name}`)
@@ -459,7 +586,7 @@ export const createCli = (options: CliOptions) => {
         }
         const live = await liveOf(target, outer)
         const whoAmI = live?.tools.find((tool) => tool.name === 'who_am_i' || /^GET \S*\/me$/.test(String(tool._meta?.['api-kit/route'] ?? '')))
-        const who = whoAmI ? callResultOf(await clientFor(target).callTool(whoAmI.name, {}, outer)) : null
+        const who = whoAmI ? callResultOf(await settle(target, clientFor(target), whoAmI.name, {}, outer)) : null
         if (who?.isError) failWith(who.problem!)
         if (globals.json) return printJson({ signedIn: true, url: target.url, from: target.from, caller: who?.json ?? null, profiles: rows }), EXIT.ok
         rows.forEach((row) => print(`${row.current ? '*' : ' '} ${row.name}  ${row.url}  ${row.kind}${row.expiresAt ? ` (token until ${row.expiresAt})` : ''}`))
@@ -552,17 +679,10 @@ export const createCli = (options: CliOptions) => {
     if (globals.dryRun) return printJson({ method, url: `${target.url}${path}`, body: body ? JSON.parse(body) : undefined }), EXIT.ok
     const { signal, done } = deadline(globals, undefined, outer)
     try {
-      const token = signedIn(target) ? await bearerOf(target) : undefined
-      const response = await send(`${target.url}${path}`, { method, signal, headers: { accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body })
-      const text = await response.text()
-      const json = (() => {
-        try {
-          return JSON.parse(text) as unknown
-        } catch {
-          return undefined
-        }
-      })()
-      if (!response.ok) failWith(json && typeof json === 'object' && 'title' in json ? { ...(json as Problem), status: response.status } : { title: text.slice(0, 200) || `HTTP ${response.status}`, status: response.status })
+      const response = await rest(target, method, path, { body, headers: body ? { 'content-type': 'application/json' } : {}, signal })
+      const answer = await jsonOf(response)
+      const { text, json } = answer
+      if (!response.ok) failWith(problemOfResponse(response, answer))
       if (json !== undefined) printJson(chosen(json, globals.json))
       else if (text) print(text)
       return EXIT.ok
@@ -591,7 +711,7 @@ export const createCli = (options: CliOptions) => {
     const { signal, done } = deadline(globals, undefined, outer)
     try {
       await commandsOf(target, outer)
-      return answerTool(await waiting(String(values.name), clientFor(target).callTool(String(values.name), args, signal)), globals, commandOfTool(String(values.name)))
+      return answerTool(await waiting(String(values.name), settle(target, clientFor(target), String(values.name), args, signal)), globals, commandOfTool(String(values.name)))
     } finally {
       done()
     }

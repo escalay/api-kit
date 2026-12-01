@@ -6,7 +6,7 @@ description: Use when giving an API built on the Escalay api-kit its command lin
 # The app's command line
 
 Every kit app gets a CLI derived from its MCP tools: `<app> <noun> <verb>`, help with examples, `--json`, stable
-exit codes, device-code sign-in. The engine is the kit's; the app names its tools and writes its jobs. Standard:
+exit codes, sign-in in the browser or with a device code, slow calls waited for. The engine is the kit's; the app names its tools and writes its jobs. Standard:
 `docs/STANDARD.md` §19, design: `docs/decisions/0003-the-command-line.md`.
 
 ## Add it
@@ -84,6 +84,9 @@ List it in `sdk/cli/jobs/index.ts`, run `pnpm sdk:types`, then name the job in t
 - One task per job, one lowercase word. Jobs are listed first by `<app>` alone.
 - `ctx.print` / `ctx.json` write the answer (stdout); `ctx.progress` writes everything else (stderr).
 - `ctx.call` never throws for a failed call: check `isError` and `ctx.fail(result)` (its status picks the exit code).
+  A slow call waits for its run. What no tool carries (an upload, a stream) goes through `ctx.api(method, path, body?,
+  headers?)`, which answers the raw `Response` and never throws for its status:
+  `ctx.api('PUT', '/api/v1/archives/a1', bytes, { 'content-type': 'application/gzip' })`.
   Anything else a job throws exits with its numeric `exitCode` (`6` when nothing came in time), else its
   `problem.status`'s code, else 1; its message is the one line on stderr.
 - No prompts: `ctx.interactive` is false for agents. Mark a job `destructive: true` when it deletes things.
