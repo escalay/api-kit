@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRoute, z } from '@hono/zod-openapi'
@@ -1207,7 +1207,19 @@ describe('the copy-in CLI', () => {
       await writeFile(join(app, 'sdk/cli/engine/index.ts'), '// edited\n')
       expect(cli(parent, 'cli', '--app', 'demo-api', '--update').status).toBe(0)
       expect(await readFile(join(app, 'sdk/cli/engine/index.ts'), 'utf8')).toBe(await readFile(join(import.meta.dirname, '..', 'templates/sdk/sdk/cli/engine/index.ts'), 'utf8'))
-      expect(cli(parent, 'cli', '--app', 'edge-none').stderr).toContain('no sdk/package.json')
+      expect(cli(parent, 'cli', '--app', 'edge-none').stderr).toContain('edge-none/sdk/package.json')
+      // An SDK in its own package (a monorepo's packages/sdk): --sdk names it, and its test imports the app from there
+      await cp(join(app, 'sdk'), join(parent, 'demo-sdk'), { recursive: true })
+      await rm(join(parent, 'demo-sdk/cli'), { recursive: true })
+      await rm(join(parent, 'demo-sdk/test/cli.test.ts'))
+      expect(cli(parent, 'cli', '--app', 'demo-api', '--sdk', 'demo-sdk', '--bin', 'demo').status).toBe(0)
+      expect(await readFile(join(parent, 'demo-sdk/cli/bin.ts'), 'utf8')).toContain("name: 'demo', envPrefix: 'DEMO'")
+      const sdkTest = await readFile(join(parent, 'demo-sdk/test/cli.test.ts'), 'utf8')
+      expect(sdkTest).toContain("from '../../demo-api/src/app.js'")
+      expect(sdkTest).not.toContain("'../../src/")
+      await writeFile(join(parent, 'demo-sdk/cli/engine/index.ts'), '// edited\n')
+      expect(cli(parent, 'cli', '--sdk', 'demo-sdk', '--update').status).toBe(0)
+      expect(await readFile(join(parent, 'demo-sdk/cli/engine/index.ts'), 'utf8')).toBe(await readFile(join(import.meta.dirname, '..', 'templates/sdk/sdk/cli/engine/index.ts'), 'utf8'))
 
       expect(cli(parent, 'init', 'edge-api', '--runtime', 'cloudflare', '--no-install').status).toBe(0)
       for (const path of ['src/server.ts', 'Dockerfile', 'container']) expect(existsSync(join(parent, 'edge-api', path)), path).toBe(false)

@@ -650,7 +650,7 @@ A product people deploy for themselves may report its use once a day (`telemetry
 ## 19. The command line
 
 Every app's MCP tools are also its command line, for agents first and people too (decision 0003). The app ships it as
-the bin of its npm package (`sdk/`, made by `kit sdk`, or `kit cli` for an app that has one); it is an MCP client of
+the bin of its npm package (`sdk/`, made by `kit sdk`, or `kit cli` for an app that has one; `kit cli --sdk <dir>` for an SDK in its own package); it is an MCP client of
 the deployment's `/mcp`, so it can't disagree with the tools.
 
 - **Names are noun then verb**, as `gh` writes them, and each tool declares its own: `cli: { name: 'mail wait',
