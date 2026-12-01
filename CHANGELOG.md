@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.0](https://github.com/escalay/api-kit/compare/v1.45.2...v1.46.0) (2026-12-01)
+
+
+### New
+
+* **cli:** kit cli --sdk &lt;dir&gt; for an SDK in its own package ([#167](https://github.com/escalay/api-kit/issues/167)) ([dc6a3b5](https://github.com/escalay/api-kit/commit/dc6a3b5faadd1ddd7d0c155c475dbd58e1d44af1))
+
 ## [1.45.2](https://github.com/escalay/api-kit/compare/v1.45.1...v1.45.2) (2026-12-01)
 
 
