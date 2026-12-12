@@ -22,7 +22,7 @@ import { requestId } from 'hono/request-id'
 import { secureHeaders } from 'hono/secure-headers'
 import { authenticate, DEFAULT_SCOPES, DOCS_CLIENT, OAUTH_OPEN_PATHS, SCOPES, type OAuthServer } from './auth.js'
 import { cacheControl, CACHE, recentlyUsed } from './cache.js'
-import { idempotency, type AddressTrust, type GuardStore, type IdempotencyOptions } from './guards.js'
+import { idempotency, readWithin, type AddressTrust, type GuardStore, type IdempotencyOptions } from './guards.js'
 import { API_CATALOG_TYPE, apiCatalog, LINK_HEADER, markdownTokens, MARKDOWN_TYPE, poppyJson, publicOriginOf, recordMounted, robotsTxt, sendPublic, sitemapXml, WELL_KNOWN, wantsMarkdown, type AgentBrand, type DiscoveryConfig } from './discovery.js'
 import { HAL_JSON, originOf } from './hal.js'
 import { errorHandler, notFoundHandler, PROBLEMS, problemResponse, problemResponses, validationHook, type ProblemCode } from './problem.js'
@@ -63,7 +63,9 @@ export type AgentApiConfig = {
    * @example
    * guards: { store: await dbGuardStore(db), skip: ['/join/*'] }
    */
-  guards?: Pick<IdempotencyOptions, 'store' | 'keep' | 'skip'>
+  guards?: Pick<IdempotencyOptions, 'store' | 'keep' | 'skip' | 'maxReplayBytes'>
+  /** Maximum bytes before body hashing, decoding or validation. */
+  bodyLimit?: number
   /**
    * Where a caller's address is read for the guards and every part that counts by it (default 'headers': today's read,
    * as sent). Behind Cloudflare `{ header: 'cf-connecting-ip' }`, behind a proxy that appends
@@ -226,6 +228,20 @@ export const createAgentApi = (config: AgentApiConfig) => {
     if (c.res.status < 300 && c.req.path !== '/api/health' && c.res.headers.get('content-type')?.startsWith('application/json')) c.res.headers.set('content-type', HAL_JSON)
   })
   app.use('*', rejectUnknownQuery(app))
+  const { bodyLimit } = config
+  if (bodyLimit !== undefined) {
+    if (!Number.isSafeInteger(bodyLimit) || bodyLimit < 0) throw new RangeError('Invalid bodyLimit')
+    app.use('*', async (c, next) => {
+      const request = c.req.raw
+      if (!request.body) return next()
+      const tooLarge = () => problemResponse(c, 'payload_too_large', { detail: `Send a request body of at most ${bodyLimit} bytes.` })
+      if (Number(request.headers.get('content-length')) > bodyLimit) return tooLarge()
+      const bytes = await readWithin(request.body, bodyLimit)
+      if (!bytes) return tooLarge()
+      c.req.raw = new Request(request, { body: bytes })
+      return next()
+    })
+  }
   // After auth: a retried POST is recognised per caller
   app.use('*', idempotency(config.guards))
   app.onError(errorHandler)

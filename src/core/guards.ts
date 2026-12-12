@@ -23,7 +23,40 @@
 import { createHash } from 'node:crypto'
 import type { Context, MiddlewareHandler } from 'hono'
 import { matches, OAUTH_OPEN_PATHS } from './auth.js'
-import { problemResponse } from './problem.js'
+import { problemBody, problemResponse } from './problem.js'
+
+/**
+ * Reads at most the byte budget, cancelling the stream and returning null on overflow.
+ * @example const bytes = await readWithin(response.body, 1024)
+ */
+export const readWithin = async (body: ReadableStream<Uint8Array> | null, maxBytes: number) => {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError('The byte limit must be a non-negative integer.')
+  let bytes = new Uint8Array(0)
+  if (!body) return bytes
+  const reader = body.getReader()
+  let used = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return bytes.subarray(0, used)
+      const end = used + value.byteLength
+      if (end > maxBytes) {
+        // A cloned response has a second reader. Waiting for cancellation can block the original response.
+        void reader.cancel().catch(() => undefined)
+        return null
+      }
+      if (end > bytes.length) {
+        const grown = new Uint8Array(Math.min(maxBytes, Math.max(end, bytes.length * 2)))
+        grown.set(bytes)
+        bytes = grown
+      }
+      bytes.set(value, used)
+      used = end
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
 
 /**
  * The version on every answer kept since `showOnce`. An answer without it was kept whole by 1.30.0 or earlier, maybe
@@ -240,10 +273,19 @@ export const showOnce = (c: Context, replay: string) => {
 }
 
 /** What the guard keeps of this request's answer: only what a replay is told when it showed a secret once, else all of it. */
-const storedAnswerOf = async (c: Context, bodyHash: string): Promise<StoredAnswer> => {
+const storedAnswerOf = async (c: Context, bodyHash: string, maxReplayBytes?: number): Promise<StoredAnswer> => {
   const shownOnce = c.get(SHOWN_ONCE as never) as string | undefined
   if (shownOnce !== undefined) return { version: ANSWER_VERSION, bodyHash, shownOnce }
-  const body = Buffer.from(await c.res.clone().arrayBuffer()).toString('base64')
+  const copy = c.res.clone()
+  const bytes = maxReplayBytes === undefined ? new Uint8Array(await copy.arrayBuffer()) : await readWithin(copy.body, maxReplayBytes)
+  if (bytes === null) {
+    const receipt = problemBody(c, 'conflict', {
+      detail: 'The write succeeded. Its response was too large to replay. Read the saved resource or list the collection to retrieve it. Do not repeat the write.',
+      extensions: { completed: true, originalStatus: c.res.status },
+    })
+    return { version: ANSWER_VERSION, bodyHash, status: 409, headers: [['content-type', 'application/problem+json'], ['cache-control', 'no-store']], body: Buffer.from(JSON.stringify(receipt)).toString('base64') }
+  }
+  const body = Buffer.from(bytes).toString('base64')
   return { version: ANSWER_VERSION, bodyHash, status: c.res.status, headers: [...c.res.headers.entries()], body }
 }
 
@@ -278,6 +320,8 @@ const NEVER_KEPT_PATHS = [...OAUTH_OPEN_PATHS, '/agent/identity*']
 export type IdempotencyOptions = {
   ttlMs?: number
   lockMs?: number
+  /** A larger successful body is represented by a replayable 409 receipt. */
+  maxReplayBytes?: number
   store?: GuardStore
   /** Which statuses are kept to replay (default: below 400). `(status) => status < 500` keeps refusals too, as the kit once did; one that passes a 5xx keeps server errors as well. */
   keep?: (status: number) => boolean
@@ -291,8 +335,9 @@ export type IdempotencyOptions = {
  * @example
  * app.use('*', idempotency({ store: await dbGuardStore(db), skip: ['/join/*'] }))   // createAgentApi does this for you
  */
-export const idempotency = ({ ttlMs = 24 * 60 * 60 * 1000, lockMs = 60_000, store = memoryGuardStore(), keep = keepSuccess, skip = [] }: IdempotencyOptions = {}): MiddlewareHandler =>
+export const idempotency = ({ ttlMs = 24 * 60 * 60 * 1000, lockMs = 60_000, maxReplayBytes, store = memoryGuardStore(), keep = keepSuccess, skip = [] }: IdempotencyOptions = {}): MiddlewareHandler =>
   async (c, next) => {
+    if (maxReplayBytes !== undefined && (!Number.isSafeInteger(maxReplayBytes) || maxReplayBytes < 0)) throw new RangeError('Invalid maxReplayBytes')
     const key = c.req.header('idempotency-key')
     if (!key || (c.req.method !== 'POST' && c.req.method !== 'PATCH')) return answerUnkept(c, next)
     if ([...NEVER_KEPT_PATHS, ...skip].some((pattern) => matches(c.req.path, pattern))) return answerUnkept(c, next)
@@ -316,7 +361,7 @@ export const idempotency = ({ ttlMs = 24 * 60 * 60 * 1000, lockMs = 60_000, stor
     markShownOnce(c)
     // What isn't kept (a refusal, a server error, a relay's answer) frees the key: a retry with it runs again
     if (c.get(NEVER_KEPT as never) || !keep(c.res.status)) return void (await store.release(id))
-    await store.save(id, await storedAnswerOf(c, bodyHash), now + ttlMs)
+    await store.save(id, await storedAnswerOf(c, bodyHash, maxReplayBytes), now + ttlMs)
   }
 
 /**

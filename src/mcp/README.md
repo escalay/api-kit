@@ -98,6 +98,7 @@ mountMcp(app, { path: '/s/:space/mcp', factory: mcpServerFactory({ info, instruc
 | `waitMs` | number | 60 000 | how long a tool follows a slow route's run (202) before it answers "still working" (a client that takes tasks gets a task at once instead) |
 | `tasks` | `false` \| `{ store?, ttlMs? }` | on, in memory, a day | the MCP Tasks extension (`io.modelcontextprotocol/tasks`): a slow call answers a task to a client that declares it, polled with `tasks/get`. Several instances or Workers: pass a `store` they share (`dbOAuthStore(db)` fits); `false` turns it off |
 | `toolsTtlMs` | number | an hour | how long clients may cache `tools/list`; shorter when the tools change without a deploy |
+| `maxBytes` | number | unset | Cap each tool response before decoding, including task results. Large tools return an error with `_meta.truncated`. Resource reads count encoded bytes across parts and return only whole parts. |
 | `structured` | `'always'` \| `'withOutput'` | `'always'` | when a tool's JSON rides as `structuredContent`: always, or only for a tool with an `output` schema (the others answer text only, so the app's CLI prints `{ text }` for their `--json`) |
 | `brand` | `AgentBrand` | the app's | the brand, for a factory not mounted on the app (stdio) |
 
@@ -231,6 +232,8 @@ sequenceDiagram
 - Standard: `docs/STANDARD.md` §11, §19
 
 ## Failure modes
+
+Tool errors include field messages and the route's `Retry-After` when present. The original problem stays in `_meta`.
 
 | The caller sees | Why |
 |---|---|

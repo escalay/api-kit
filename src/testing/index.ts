@@ -21,6 +21,7 @@
  * expect(lintOpenApi(doc)).toEqual([])
  * expect(guideRoutes(guideFiles(AGENTS_DIR), doc)).toEqual([])
  */
+import { MODERN_PROTOCOL_VERSION as MCP_VERSION } from '../core/discovery.js'
 import { fillTemplate } from '../guide/guide.js'
 import type { ResourceLike, ToolLike } from '../core/discovery.js'
 import { pathWith } from '../core/hal.js'
@@ -298,8 +299,6 @@ export const connectAgent = async (
 /** What `callMcp` returns: the answer's status and text, and on a 200 its JSON-RPC `result` or `error`. */
 export type McpAnswer = { status: number; text: string; result: Record<string, unknown> | null; error: { code: number; message: string } | null }
 
-const MCP_VERSION = '2026-07-28'
-
 /**
  * One MCP request over HTTP, as an agent sends it on spec 2026-07-28: the version in `mcp-protocol-version` and in the
  * body's `_meta`, the method in `mcp-method`, a call's tool (or a read's uri) in `mcp-name`, JSON and an event stream
@@ -312,7 +311,7 @@ const MCP_VERSION = '2026-07-28'
  * expect((await callMcp(app, 'tools/list', { path: '/s/bakes/mcp', bearer: token })).status).toBe(401)
  */
 export const callMcp = async (app: RequestableApp, method: string, { path = '/mcp', params = {}, bearer, headers = {} }: { path?: string; params?: Record<string, unknown>; bearer?: string; headers?: Record<string, string> } = {}): Promise<McpAnswer> => {
-  const name = method === 'tools/call' || method === 'prompts/get' ? params.name : method === 'resources/read' ? params.uri : undefined
+  const name = method === 'tools/call' || method === 'prompts/get' ? params.name : method === 'resources/read' ? params.uri : method.startsWith('tasks/') ? params.taskId : undefined
   const answer = await app.request(path, {
     method: 'POST',
     headers: {

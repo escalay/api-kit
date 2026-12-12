@@ -15,7 +15,7 @@
  * serveStdio(mcpServerFactory({ info, instructions, tools, callApi: overHttp(origin, process.env.COOKBOOK_API_KEY!) }))
  */
 import { createMcpHandler, McpServer, MissingRequiredClientCapabilityError, originValidationResponse, ProtocolError, ProtocolErrorCode, ResourceTemplate, SERVER_INFO_META_KEY, SUPPORTED_PROTOCOL_VERSIONS, UriTemplate, type AuthInfo, type CallToolResult, type McpRequestContext, type McpServerFactory } from '@modelcontextprotocol/server'
-import type { SkillCatalog } from '@modelcontextprotocol/server/ext/skills'
+import { SKILLS_EXTENSION_ID, type SkillCatalog } from '@modelcontextprotocol/server/ext/skills'
 import { createHash } from 'node:crypto'
 import { z } from '@hono/zod-openapi'
 import type { Context, Hono } from 'hono'
@@ -23,7 +23,7 @@ import { CLI_META, cliOf, hintsOf, PENDING_META, PROBLEM_META, TOOLS_HASH_META, 
 import { attachSkills, instructionsWithSkills } from './skills.js'
 import { ALL_TOOLSETS, checkToolsets, chooseToolsets, CORE_TOOLSET, requestedToolsets, toolsetsOf, toolsetSizes, toolsetsText, type ToolsetChoice } from './toolsets.js'
 import { MODERN_PROTOCOL_VERSION, mountedOf, publicOriginOf, recordMounted, sendPublic, serverCard, SERVER_CARD_TYPE, WELL_KNOWN, type AgentBrand, type ServerIcon, type ToolsetSummary } from '../core/discovery.js'
-import { neverKeep } from '../core/guards.js'
+import { neverKeep, readWithin } from '../core/guards.js'
 import { randomLetters } from '../core/ids.js'
 import { memoryStore, type KeyValueStore } from '../core/kv.js'
 import { originOf, originOfRequest, pathWith } from '../core/hal.js'
@@ -106,8 +106,15 @@ export const serverInfoOf = (info: McpServerInfo, brand: AgentBrand | undefined,
 const HOUR = 3_600_000
 
 /** A problem+json body (or anything else) as one line an agent can act on. */
-export const problemText = (json: any, status: number) =>
-  json && typeof json === 'object' && 'title' in json ? `${json.status ?? status} ${json.code ?? ''} ${json.title}: ${json.detail ?? ''}`.replace(/\s+/g, ' ').trim() : `HTTP ${status}`
+export const problemText = (json: any, status: number, retryAfter?: string | null) => {
+  const title = json && typeof json === 'object' && 'title' in json ? `${json.status ?? status} ${json.code ?? ''} ${json.title}: ${json.detail ?? ''}` : `HTTP ${status}`
+  const fields = Array.isArray(json?.errors) ? json.errors.flatMap((issue: unknown) => {
+    if (!issue || typeof issue !== 'object' || !('message' in issue) || typeof issue.message !== 'string') return []
+    const path = 'path' in issue && typeof issue.path === 'string' ? issue.path : 'input'
+    return [`${path}: ${issue.message}`]
+  }) : []
+  return [title, ...fields, ...(retryAfter ? [`Retry-After: ${retryAfter}`] : [])].join(' ').replace(/\s+/g, ' ').trim()
+}
 
 type RoutedTool = { name: string; method: string; pattern: RegExp }
 const routedOf = new WeakMap<readonly McpTool[], RoutedTool[]>()
@@ -359,7 +366,7 @@ const toolAnswer = (tool: McpTool, response: Response, json: unknown, args: Reco
     // A run's body that is no problem still says why in the problem, so a client reading only _meta has the reason
     return { isError: true, content: [{ type: 'text', text: named(`The run failed: ${String(why)}`) }], _meta: { [PROBLEM_META]: run.title ? problemOf(json, 500) : { type: 'about:blank', title: 'The run failed', detail: String(why), status: 500 }, ...listed } }
   }
-  if (!response.ok) return { isError: true, content: [{ type: 'text', text: named(problemText(json, response.status)) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...listed } }
+  if (!response.ok) return { isError: true, content: [{ type: 'text', text: named(problemText(json, response.status, response.headers.get('retry-after'))) }], _meta: { [PROBLEM_META]: problemOf(json, response.status), ...(oversized.has(response) ? { truncated: true } : {}), ...listed } }
   return {
     content: [{ type: 'text', text: tool.summarize(json, args as never) }, ...(tool.links?.(json) ?? []).map((link) => ({ type: 'resource_link' as const, ...link }))],
     ...(json && typeof json === 'object' && (structured === 'always' || tool.output) ? { structuredContent: json as Record<string, unknown> } : {}),
@@ -425,6 +432,19 @@ const pollerOf = (tools: McpTool[], location: string) => {
 }
 
 /** What one connection lists: its tools (the same array for the same selection), the instructions for it, the tools-hash. */
+const oversized = new WeakSet<Response>()
+
+/** Bound the source before any polling or tool code clones or parses it. */
+const cappedApi = (callApi: CallApi, maxBytes: number): CallApi => async (call, auth) => {
+  const response = await callApi(call, auth)
+  if (!response.body) return response
+  const body = await readWithin(response.body, maxBytes)
+  if (body) return new Response(body, response)
+  const refusal = Response.json({ title: 'Result too large', status: 413, code: 'payload_too_large', detail: `The result exceeds ${maxBytes} bytes. Ask for a smaller page or fewer fields.` }, { status: 413 })
+  oversized.add(refusal)
+  return refusal
+}
+
 export type McpSelection = { tools: McpTool[]; instructions: string; hash: string; choice: ToolsetChoice | null }
 
 /**
@@ -432,7 +452,7 @@ export type McpSelection = { tools: McpTool[]; instructions: string; hash: strin
  * tools. `select(url)` is what a request to `url` lists (its `tools` query picks toolsets); `toolsets()` each set with
  * its size, `[]` when every tool is in `core`.
  */
-export type AgentMcpFactory = McpServerFactory & { info: McpServerInfo; tools: McpTool[]; resources: McpResource[]; instructions?: string; prompts?: McpPrompt[]; brand?: AgentBrand; select: (url?: string) => McpSelection; toolsets: () => ToolsetSummary[] }
+export type AgentMcpFactory = McpServerFactory & { extensions?: Record<string, object>; info: McpServerInfo; tools: McpTool[]; resources: McpResource[]; instructions?: string; prompts?: McpPrompt[]; brand?: AgentBrand; select: (url?: string) => McpSelection; toolsets: () => ToolsetSummary[] }
 
 /**
  * The MCP server over the tools. `toolsTtlMs`: how long clients may cache `tools/list` (default an hour); shorter when
@@ -446,10 +466,13 @@ export type AgentMcpFactory = McpServerFactory & { info: McpServerInfo; tools: M
  * @example
  * mcpServerFactory({ info, instructions, tools, callApi: inProcess(app), structured: 'withOutput' })
  */
-export const mcpServerFactory = ({ info, instructions, tools, resources = [], prompts = [], skills, callApi, waitMs = 60_000, toolsTtlMs = HOUR, structured = 'always', brand: ownBrand, tasks }: { info: McpServerInfo; instructions: string; tools: McpTool[]; resources?: McpResource[]; prompts?: McpPrompt[]; skills?: SkillCatalog; callApi: CallApi; waitMs?: number; toolsTtlMs?: number; structured?: 'always' | 'withOutput'; brand?: AgentBrand; tasks?: false | { store?: KeyValueStore; ttlMs?: number } }): AgentMcpFactory => {
+export const mcpServerFactory = ({ info, instructions, tools, resources = [], prompts = [], skills, callApi: rawApi, maxBytes, waitMs = 60_000, toolsTtlMs = HOUR, structured = 'always', brand: ownBrand, tasks }: { info: McpServerInfo; instructions: string; tools: McpTool[]; resources?: McpResource[]; prompts?: McpPrompt[]; skills?: SkillCatalog; callApi: CallApi; maxBytes?: number; waitMs?: number; toolsTtlMs?: number; structured?: 'always' | 'withOutput'; brand?: AgentBrand; tasks?: false | { store?: KeyValueStore; ttlMs?: number } }): AgentMcpFactory => {
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw new RangeError('maxBytes must be a positive integer')
+  const callApi = maxBytes === undefined ? rawApi : cappedApi(rawApi, maxBytes)
   // Tasks outlive one request (the server is stateless): kept in a store, in memory unless the app gives one
   const taskStore = tasks === false ? null : (tasks?.store ?? memoryStore())
   const taskTtlMs = (tasks && tasks.ttlMs) || DAY
+  const extensions = { ...(taskStore ? { [TASKS_EXTENSION]: {} } : {}), ...(skills ? { [SKILLS_EXTENSION_ID]: { directoryRead: true } } : {}) }
   if (taskStore && !(tasks && tasks.store) && globalThis.navigator?.userAgent === 'Cloudflare-Workers') console.warn('mcpServerFactory: MCP tasks are kept in memory; on Workers pass tasks: { store } in the database (dbOAuthStore(db) fits)')
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
   // A problem written for HTTP names the tool for each route it mentions: every tool, also one outside the selection
@@ -531,24 +554,31 @@ export const mcpServerFactory = ({ info, instructions, tools, resources = [], pr
       async (uri, variables, ctx) => {
         const auth = ctx.http?.authInfo
         const values = Object.fromEntries(Object.entries(variables).map(([key, value]) => [key, Array.isArray(value) ? value[0]! : String(value)]))
-        const parts = await Promise.all(
-          resource.read(values, callAtOf(auth)).map(async ({ optional, ...call }) => {
-            const response = await callApi(call, auth)
-            if (!response.ok && optional) return null
-            if (!response.ok) throw new Error(problemText(await response.json().catch(() => null), response.status))
-            const type = response.headers.get('content-type') ?? 'application/octet-stream'
-            return /json|text|markdown/.test(type)
-              ? { uri: uri.href, mimeType: type.split(';')[0]!, text: await response.text() }
-              : { uri: uri.href, mimeType: type.split(';')[0]!, blob: Buffer.from(await response.arrayBuffer()).toString('base64') }
-          }),
-        )
-        return { contents: parts.filter((part) => part !== null) }
+        const contents = []
+        let remaining = maxBytes
+        for (const { optional, ...call } of resource.read(values, callAtOf(auth))) {
+          const response = await rawApi(call, auth)
+          if (!response.ok && optional) {
+            void response.body?.cancel().catch(() => undefined)
+            continue
+          }
+          const type = response.headers.get('content-type')?.split(';')[0] ?? 'application/octet-stream'
+          const text = /json|text|markdown/.test(type)
+          const limit = remaining === undefined || text || !response.ok ? remaining : Math.floor(remaining / 4) * 3
+          const bytes = limit === undefined ? new Uint8Array(await response.arrayBuffer()) : await readWithin(response.body, limit)
+          if (!bytes) return { contents, _meta: { truncated: true, maxBytes } }
+          if (!response.ok) throw new Error(problemText(await new Response(bytes).json().catch(() => null), response.status, response.headers.get('retry-after')))
+          const part = text ? { text: new TextDecoder().decode(bytes) } : { blob: Buffer.from(bytes).toString('base64') }
+          contents.push({ uri: uri.href, mimeType: type, ...part })
+          if (remaining !== undefined) remaining -= part.blob?.length ?? bytes.byteLength
+        }
+        return { contents }
       },
     )
   }
   if (skills) attachSkills(server, skills)
   return server
-  }, { info, tools, resources, instructions: said, prompts, ...(ownBrand ? { brand: ownBrand } : {}), select, toolsets: () => (grouped ? toolsetSizes(tools).sets : []) })
+  }, { info, tools, resources, extensions, instructions: said, prompts, ...(ownBrand ? { brand: ownBrand } : {}), select, toolsets: () => (grouped ? toolsetSizes(tools).sets : []) })
 }
 
 /**
@@ -595,7 +625,12 @@ const modernInitialize = async (c: Context, factory: AgentMcpFactory, brand: Age
   const result = {
     protocolVersion: MODERN_PROTOCOL_VERSION,
     // As the server itself declares them: an app may announce changes on a listen stream (`handler.notify`)
-    capabilities: { tools: { listChanged: true }, ...(factory.prompts?.length ? { prompts: { listChanged: true } } : {}), ...(factory.resources.length ? { resources: { listChanged: true } } : {}) },
+    capabilities: {
+      ...(factory.select(c.req.url).tools.length ? { tools: { listChanged: true } } : {}),
+      ...(factory.prompts?.length ? { prompts: { listChanged: true } } : {}),
+      ...(factory.resources.length || factory.extensions?.[SKILLS_EXTENSION_ID] ? { resources: { listChanged: true } } : {}),
+      ...(factory.extensions && Object.keys(factory.extensions).length ? { extensions: factory.extensions } : {}),
+    },
     serverInfo: serverInfoOf(factory.info, brand, originOf(c)),
     instructions: `${factory.select(c.req.url).instructions}\n\nThis server speaks MCP ${MODERN_PROTOCOL_VERSION}, which is stateless: no initialize or session is needed. Call tools/list or any method directly with the MCP-Protocol-Version and Mcp-Method headers (server/discover returns this same information).`.trim(),
   }
