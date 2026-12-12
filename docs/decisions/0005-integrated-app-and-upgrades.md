@@ -1,6 +1,6 @@
 # 0005 How apps take kit changes
 
-Status: proposed (since v1.46.1).
+Status: accepted (since v1.47.0).
 
 ## Running the parts together
 

@@ -51,7 +51,7 @@ For the Cloudflare browser starter, take `cloudflare.config.ts` and `vite.config
 
 ## core
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Use Node 22.19 or later. Upgrade to Hono 5 and install the dependencies printed by `kit update`, including `@asteasolutions/zod-to-openapi`. Check JSON bodies as unknown values and handle missing query values.
 - The API now publishes OpenAPI 3.2.1 and Personal Agent Protocol 1.0 discovery. Regenerate SDK types and check any saved copies of the document.
@@ -182,7 +182,7 @@ For the Cloudflare browser starter, take `cloudflare.config.ts` and `vite.config
 
 ## db
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Run the new guards migration (step 3) to index expiry. Workers apps run `pnpm migrations` before deployment. File-backed SQLite connections now wait up to 250 ms on a locked database.
 - For PostgreSQL install `pg` and its types. Pass a URL to `openDb` on Node or a request-scoped pool through Hyperdrive on Workers. [Database setup](../src/db/README.md) covers migrations. New apps can pass `--database postgres` to `kit init`. Keep `HYPERDRIVE_ID` outside source control. Opening a different database does not transfer existing data.
@@ -219,7 +219,7 @@ For the Cloudflare browser starter, take `cloudflare.config.ts` and `vite.config
 
 ## oauth
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Apply OAuth step 3. It indexes existing task records by owner, time and ID. Keep old migrations unchanged.
 - `clientIdMetadata` enables trusted HTTPS client IDs. Use an allowlist and validate the metadata before serving it. Leave it unset to keep dynamic registration only.
@@ -444,7 +444,7 @@ Tokens, codes, refresh rows and claims from before grants keep working.
 
 ## pagination
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - New feature lists bind cursors to their path. If an old cursor fails, start again without it. Supply the same scope to `pageOf` and `decodeCursor` when adopting scoped pagination.
 
@@ -507,7 +507,7 @@ Nothing to do in any version recorded here.
 
 ## mcp
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Update the server SDK to 2.5.0 or later within v2. Task, resource and skill capabilities now appear on the compatibility greeting. Tool errors include validation details and retry timing.
 - Set `maxBytes` to cap a response before decoding. Check `_meta.truncated` and request a smaller page. Update the CLI engine with `kit cli --update` after reviewing local edits. Sign in again if the resource or issuer changes.
@@ -658,7 +658,7 @@ Nothing to do in any version recorded here.
 
 ## a2a
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Keep `A2A-Version: 1.0` for the 1.0.1 specification. Start a new list without an old numeric page token. Use the built-in stores for indexed pagination and concurrency. Check `maxTaskBytes` against your artifact sizes.
 
@@ -686,7 +686,7 @@ Nothing to do in any version recorded here.
 
 ## vectors
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Use `readVectorSpace` to stream existing ledgers into packed storage. With `strictBudget: true`, pass a reliable `maxBatchCost` and a budget. A batch that cannot reserve its maximum cost does not start.
 
@@ -699,7 +699,7 @@ Nothing to do in any version recorded here.
 
 ## vector-search
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Pass the app's shared store as `guards` for the paid routes. Set `imageTimeoutMs` for remote image reads. Use a request body limit that allows multipart or base64 framing.
 
@@ -726,7 +726,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## boards
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Apply step 2 before enabling ownership. Assign each existing board with `boardsRepo(db).assignOwner(boardId, ownerId)` and then set `ownerOf(caller)`. Keep owner IDs stable across sessions. Omit the option for a shared deployment.
 - With `pageSize` set, follow the next links on lists and items. Update the browser client with the server.
@@ -767,7 +767,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## keys
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - **Fixed:** A2A tasks, MCP tasks and replay records now use the ID of an issued key. Reusing a name no longer shares old results. Update core, keys and the relays together. Finish pending tasks and reconcile writes before switching, as old name-based records will no longer match. Custom `storedKeys` callbacks should return a stable `keyId`.
 - `kit add keys --wire` registers the routes and tools. The generated lookup caches missed hashes briefly. Issued keys still check the database on every use.
@@ -887,7 +887,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## telemetry
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - `kit add telemetry --wire` installs a local report preview. Configure the collector, report fields and schedule before enabling delivery.
 
@@ -908,7 +908,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## switches
 
-### Unreleased (after 1.46.1)
+### 1.47.0
 
 - Read current and former names together. A failed replacement now preserves the previous override. Keep the fresh read before an action that leaves the app.
 
