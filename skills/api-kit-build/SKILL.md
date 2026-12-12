@@ -73,9 +73,12 @@ part, what it needs and the order to add them: the kit's `docs/PARTS.md`):
 | One name and icon on every surface | `brand`, then `pnpm exec kit brand` |
 | Other people into one part of the app (invites, the owner's approval) | `sharing` (step 4 above); in the browser `sharing-client`, `sharing-react`, `sharing-ui` |
 
-Add one with `pnpm exec kit add <part> --dir src/kit --install` (browser parts take `--web-dir`), then read its
-`src/kit/<part>/README.md` and wire it in `src/app.ts`; `keys`, `telemetry`, `a2a` (`--skills <feature>`), `people`, `setup`, `boards` (`--items <feature>`) and
-`sharing` (`--spaces <feature>`) wire themselves with `--wire`, then `pnpm format`. A new feature the owner can switch off:
+Run `pnpm exec kit list` for the supported wiring command. In an installed starter, `pnpm exec kit add <part> --wire`
+connects the server and browser dependencies and appends local Worker migrations. The browser layers need
+`--preset app`, the file server needs Node. `pnpm exec kit add --wire --all` selects all compatible parts.
+Override the sample notes with `--items` for search and boards, `--spaces` for sharing and `--skills` for A2A.
+Choose a top-level feature for items and spaces. Run `pnpm gate`. Supply approved webhook destinations,
+sharing credentials and any paid search provider separately. A new feature the owner can switch off:
 `pnpm exec kit feature <plural-name> --switch` (`api-kit-feature`).
 
 ## An existing app

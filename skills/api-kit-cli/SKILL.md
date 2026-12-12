@@ -121,8 +121,8 @@ default; `--app` is the app's folder, `.` by default.
 | Command | What it does |
 |---|---|
 | `kit init <dir>` | a new app (`npm create escalay@latest <dir>` runs it): `--preset`, `--runtime both\|cloudflare\|node`, `--database sqlite\|postgres` (Node uses `DATABASE_URL`, Worker deployment uses `HYPERDRIVE_ID`, local Workers keep D1), `--title`, `--bare` (no `notes`), `--no-git`; then `pnpm install`, `format` and `migrations` (`--no-install` leaves them out) |
-| `kit add <part…>` | copies parts and dependencies. `--install`, `--web-dir` for browser parts. `--wire` registers `people`, `setup`, `boards` (`--items <feature>`), `sharing` (`--spaces <feature>`), `keys`, `telemetry` and `a2a` (`--skills <feature>`) in an app made by `init`. Installs dependencies unless passed `--no-install`. Safe to run again. Older apps get the edits to make. |
-| `kit list` | every part, what it needs, which are installed |
+| `kit add <part…>` | copies parts and dependencies. `--install`, `--web-dir` for browser parts. `--wire` connects dependencies and appends local Worker migrations. `--wire --all` selects all compatible parts using notes by default. Choose `--items` for search and boards, `--spaces` for sharing and `--skills` for A2A. `--no-install` defers installation and migrations. Older apps get the edits to make. |
+| `kit list` | every part, its runtime, prerequisites, wiring command and installation status |
 | `kit diff [--patch]` | per file: unchanged, you edited, the kit changed, both; `--patch` shows only the changed ones, from the app's (`app/`, -) to the kit's (`kit/`, +) |
 | `kit update [part…]` | keeps edits, stops on untracked collisions. `--force` takes the named parts (`kit` for `index.ts`), `--force --all` takes all. Check `update --help` before using new flags. `--merge` previews a patch, `--merge --apply <patch>` rechecks and applies it. `--scaffold` separately updates unedited tracked CI, hook and Dockerfile. |
 | `kit upgrading` | what changed for the parts in `kit.json` since its version (or `--from`) and what to do: their notes from the kit's `docs/upgrading.md`; `doctor` and `update` print it when the app is behind |

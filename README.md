@@ -166,10 +166,18 @@ the parts depend on each other, and which parts a goal takes, in the order they 
 If the app has no local CLI, choose a [supported version](docs/releasing.md#supported-kit-versions)
 with `pnpm add -D -E @escalay/kit@<version>`. Run the kit commands in that package.
 
-For an app made by `kit init`, run `pnpm exec kit add keys telemetry a2a --wire --skills notes`.
-This registers key management, a local report preview and a read-only A2A skill for notes. Replace
-`notes` with a feature you generated. The other wiring options are `people`, `setup`, `boards --items <feature>`
-and `sharing --spaces <feature>`.
+In a fresh starter, run `pnpm exec kit add --wire --all` and then `pnpm gate`. This uses the sample notes
+as board items, search results, shared spaces and the A2A lookup target. On a bare starter, create a feature
+first and pass `--items`, `--spaces` and `--skills` explicitly. Each can name a different feature.
+
+The [wiring table](docs/PARTS.md#automatic-wiring) covers all 33 parts. The browser preset connects 32.
+Node connects 22, including its file server. A Workers API without the browser preset connects 21.
+For just one integration, use `pnpm exec kit add webhooks --wire` or, in a browser starter,
+`pnpm exec kit add vector-search-ui --wire --items notes`. Each includes the parts it needs.
+
+Search compares words in the newest 100 visible records locally. The app supplies any paid embedding
+service, allowed webhook receivers, telemetry collector and sign-in settings. Run `pnpm exec kit list`
+for each part's command and runtime.
 
 ```bash
 pnpm exec kit add core db oauth guide mcp testing --dir apps/api/src/kit --install

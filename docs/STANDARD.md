@@ -30,6 +30,11 @@ parts an app copies in (`npx @escalay/kit add`, see the README); its `testing` p
   on Workers, `openDb(drizzle(env.DB))`; Turso by passing its Drizzle database), and only a feature's repo queries it, never a handler. Each feature
   brings its tables and its migration steps (`migrate(db, feature, steps)`, recorded in `kit_migrations`); a step
   never changes once shipped. Read-only catalogs (a built store, JSON in memory) stay behind their own store module.
+- **Wiring.** Every part belongs to a starter or declares how `kit add --wire` connects it. Wire required
+  integrations before their consumers. Check feature targets, runtime compatibility, links and edits before
+  copying. A conflict leaves the app unchanged. On a fresh installed Worker starter, append local D1 migration
+  files without dropping older steps. Repeating the same command after formatting must leave the app unchanged.
+  `kit add --wire --all` selects every compatible part. Only this shorthand defaults to the sample `notes` feature.
 - **PostgreSQL** runs through `openDb(postgresUrl)` on Node and a request-scoped pool through Hyperdrive on Workers.
   Keep caller-owned pools out of the isolate cache. Use `migrationSteps` for dialect differences. Each step number
   keeps its original meaning on SQLite and D1. Test the same store contracts against PostgreSQL.
@@ -593,6 +598,9 @@ generically: both stay public.
 
 Where items have pictures or prose worth searching by sense, not by keyword (`vectors.ts`, `vector-search.ts`):
 
+- **Local starter.** Automatic wiring uses word overlap on the newest 100 cards the caller can list, with up to
+  8,192 characters per card. The source feature’s switch also gates its search routes. Keep this text adapter
+  local. Only enable picture search and paid embeddings when the app supplies its own catalog and provider.
 - **Model and spaces.** Gemini Embedding 2 through the app's own capped OpenRouter key, 768 dimensions, unit vectors.
   `look` = the item's picture (flattened onto white, at most 384 px); `meaning` = its words as
   `title: … | text: …` (`documentText`); queries as `task: search result | query: …`. Text and pictures share the
@@ -638,6 +646,9 @@ Where items have pictures or prose worth searching by sense, not by keyword (`ve
   tools if any); the browser app lives under `/app` behind Access (which gates only `/app`, `/oauth/authorize` unless the app passes `approve` (§7), `/oauth/claim` and `/oauth/device`);
   the app's old addresses and `/?query` deep links redirect there; `frontDoorOpen` lists what auth leaves open. The
   app's calls carry Access's cookie, so the browser never holds a key.
+- A browser recipe connects the corresponding server routes and adds clients and hooks to `web/lib/`.
+  Only requested blocks add panels to the home page. Reuse the app's UI primitives where present.
+  The Node `web` part uses local files. Workers serve the browser preset with their asset binding.
 - **Headless first.** Search logic for browsers is `search-client.ts` (no framework: a typed client for §15's routes, a
   controller with debouncing and cancellation, paste and drop of pictures) and `search-react.ts` (`useVectorSearch`,
   `usePictureInput`, `useSimilar`). They render nothing; each app draws its own UI.
@@ -658,6 +669,8 @@ The owner's own collections of a catalog's items (`boards.ts`, `boards-client.ts
   `PUT|DELETE /api/boards/{id}/items/{ref}` (idempotent, also when two arrive together; a note per item: left out
   keeps it, `null` clears it), and `/suggestions` when the app can say
   what is alike (e.g. the centroid of the board's look vectors). Writes need `write`.
+- In a generated board, check each ref against its type and resolve it through the source route with the caller's
+  credentials. The source feature's switch applies to board routes and their MCP tools too.
 - By default a deployment shares one set of boards. Before enabling `ownerOf(caller)`, assign each old board
   a stable app-defined owner through `boardsRepo(db).assignOwner`. An unmapped caller cannot access private boards.
   The list and item routes support scoped cursors. Set `pageSize` to bound the default page.
@@ -808,7 +821,8 @@ never switchable.
   holds that is no feature is listed as `unknownOff`. A switch another provider decides is changed there: the API
   answers 409 naming it.
 - `GET /api/features` lists every feature, on or off for the caller, what decided it (`source`, `reason`) and the
-  stored switches; agents get `list_features` and `switch_feature`.
+  stored switches. The browser uses `canSwitch` to show controls and defaults to read-only when absent. Check
+  ownership again on every write. Agents get `list_features` and `switch_feature`.
 - A feature that is on but cannot do its work now, for want of something outside the switches (a setting, a binding),
   says so in the list as `unavailable` (one sentence, from the app's `unavailable` hook), and so do the features that
   need it. It gates nothing: the feature stays on and its own routes answer as they would, saying the same.
@@ -919,6 +933,8 @@ an invite's link opens (and the browser remembering it), and asking to join (the
 A job that writes as it goes (a build log, an export, a model's tokens) keeps one append-only log, and every way of
 reading it uses the same byte offsets, so a client can switch between them without losing or repeating a byte.
 
+- The wired starter keeps up to 100 private logs per app instance, each capped at 64 KiB. Apps supply the
+  producer and use shared storage for cross-instance reads.
 - **Read by offset.** `GET …/output?offset=N&limit=M` answers JSON: `text`, `offset`, `nextOffset`, `size`,
   `skipped`, `eof`, and a `note` saying why an empty answer is empty and where to read next. Re-reading an offset gives
   the same bytes. The text never splits a UTF-8 character: a cut one is left for the next read. `_links.next` is the
@@ -956,6 +972,9 @@ nothing and sees nothing twice.
   whole resource. `owner` says who may see it (none: everyone), and every read a caller makes is held to theirs.
 - **Kept for a while.** A feed keeps a bounded window (days and rows) and its guide says how long; it is not an
   archive.
+- Wired feeds, output logs and subscriptions bind ownership to the signed-in person, issued key ID, deployment
+  key name or OAuth grant. The application approves each exact HTTPS destination and provides the delivery
+  function. There are no default destinations. Worker maintenance shares one scheduled handler across parts.
 - **Webhooks, signed.** A post carries Standard Webhooks' headers, `webhook-id` (the event's id, the same on every
   attempt, for the receiver to dedupe on), `webhook-timestamp` and `webhook-signature` (`v1,` HMAC-SHA256 over
   `id.timestamp.body`), and the envelope `{ type, timestamp, data }`. The secret (`whsec_…`) is in the answer that

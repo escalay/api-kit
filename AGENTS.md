@@ -59,7 +59,10 @@ Every part is a folder under `src/`. A feature with routes and data keeps the on
 `templates/wire/<part>/`) into an app made by `init`, at
 the `// kit:*` markers its templates carry and in whole statements compared without their layout, so a formatted app
 takes it and a second run changes nothing, and formats what it wrote with the app's own `oxfmt` once installed; an app without the markers, or with a statement the kit did not write, is
-told every edit and nothing is written (`test/kit.test.ts` and `scripts/starter-check.mjs` wire people, setup, boards, sharing, keys, telemetry and A2A).
+told every edit and nothing is written. `kit add --wire --all` uses notes or the supplied feature names.
+`test/wire-*.test.mjs` covers the registry, guest access, conflicts, search, events and browser behavior.
+`scripts/starter-check.mjs` wires every compatible recipe on both presets from the packed CLI. Their union must
+match [the registry](docs/PARTS.md#automatic-wiring).
 
 ## Commands
 

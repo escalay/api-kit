@@ -62,6 +62,9 @@ One `registry:item` per part in `registry.json`; `kit add`, `kit list` and the s
   import line that expression needs; `local`, how `kit env` makes a local value: `random:<bytes>`, `es256` or
   `origin`), `uses` (the parts whose settings it needs too, as people, setup and sharing name `oauth` for its key), `cron` (`schedule`, and `calls`: what the scheduled handler calls), and `wire`,
   what `kit add <part> --wire` writes, `__over_*__` and `__name__`/`__title__` filled in:
+  - `requires`: wiring prerequisites, including the server feature behind a browser layer. `runtime` can require `node`.
+  - `provide`: shared browser files to supply only if absent, under `templates/wire/browser/`.
+  - `scheduled`: the Worker maintenance call for the part's `cron`. The CLI combines these in one handler.
   - `over`: the feature it works over, named by `flag` (`--spaces`), with `what` it is and an `example` that makes one;
   - `after`: a line `--wire` prints once it has written (where the part's routes are);
   - `files`: its new files, each from `templates/wire/<part>/<the same path>`;
@@ -99,7 +102,7 @@ A browser part is one file in `src/browser/`, with `meta: { "entry": true, "web"
 
 - **The standard.** A rule an app must keep is a `docs/STANDARD.md` section (or a line in one) and the code that
   enforces it, never only one of them; the checklist (§13) names it.
-- **New apps.** Does every new app need it? Then it joins `APP_MODULES` in `cli.mjs` (`WEB_APP_MODULES` for the
+- **New apps.** Each part must ship in a starter or supply a tested wiring recipe. Does every new app need it? Then it joins `APP_MODULES` in `cli.mjs` (`WEB_APP_MODULES` for the
   `app` preset's browser), the generator test's `kit.json` modules, and the starter's wiring in `templates/app`.
   Most parts do not: an app adds them with `kit add`.
 - **The map.** `docs/PARTS.md` and the root README's parts and skills tables are generated from `registry.json`
