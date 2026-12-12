@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       # Before setup-node: its pnpm cache needs pnpm on the PATH
       - run: corepack enable
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -43,13 +43,29 @@ jobs:
         with:
           persist-credentials: false
       - run: corepack enable
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Starter scaffolds, installs and passes its own CI's checks
         run: pnpm test:starter
+
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:docker
+      - run: pnpm test:catalog
 
   # The title becomes the squash commit, and so a line in the release notes
   title:
@@ -71,7 +87,7 @@ jobs:
   # rules for main require (read from the rules at that moment) as one, and auto-merge can go ahead
   dispatched:
     if: github.event_name == 'workflow_dispatch'
-    needs: [test, starter, workflows, secrets]
+    needs: [test, starter, containers, workflows, secrets]
     permissions:
       statuses: write
     uses: escalay/.github/.github/workflows/required-statuses.yml@80402442d5f4d5c5e09e4bcaa6736a3b632677ef # v1.0.2
