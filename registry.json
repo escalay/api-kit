@@ -457,7 +457,34 @@
         "entry": true,
         "standard": [
           11
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "over": {
+              "flag": "--skills",
+              "what": "the feature whose read tool becomes an A2A skill",
+              "example": "kit feature recipes --fields \"name:string\""
+            },
+            "edits": [
+              {
+                "file": "src/app.ts",
+                "import": "./kit/a2a/index.js",
+                "names": [
+                  "mountA2A"
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "at": "kit:mounts",
+                "lines": [
+                  "  const lookup = TOOLS.find((tool) => tool.name === 'get___over_snake_singular__' && tool.annotations?.readOnlyHint)",
+                  "  if (!lookup) throw new Error('A2A needs the read tool get___over_snake_singular__')",
+                  "  mountA2A(app, { info: { name: '__name__', description: 'Look up __over_labels__ by id.', version: VERSION }, skills: [{ tool: lookup, text: 'id', tags: ['__over_name__'] }], callApi: inProcess(app), store: await dbOAuthStore(db), oauth: Boolean(oauth) })"
+                ]
+              }
+            ]
+          }
+        }
       }
     },
     {
@@ -684,7 +711,48 @@
       "meta": {
         "standard": [
           7
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "files": [
+              "src/features/keys/index.ts"
+            ],
+            "features": [
+              {
+                "name": "keys"
+              }
+            ],
+            "edits": [
+              {
+                "file": "src/app.ts",
+                "import": "./kit/index.js",
+                "names": [
+                  "storedKeysOf"
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "auth:",
+                "object": "auth:",
+                "entries": [
+                  {
+                    "key": "storedKeys",
+                    "value": "storedKeysOf(db, { missTtlMs: 1000 })"
+                  }
+                ]
+              },
+              {
+                "file": "src/features/switches/index.ts",
+                "if": "caller?.kind === 'key' ||",
+                "statement": "const isOwner =",
+                "was": "const isOwner = (caller: Caller | undefined) => caller?.kind === 'key' || (caller?.kind === 'person' && caller.role === 'owner')",
+                "to": [
+                  "const isOwner = (caller: Caller | undefined) => (caller?.kind === 'key' && (caller.scopes?.includes('admin') ?? false)) || (caller?.kind === 'person' && caller.role === 'owner')"
+                ]
+              }
+            ]
+          }
+        }
       }
     },
     {
@@ -859,7 +927,21 @@
       "meta": {
         "standard": [
           18
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "files": [
+              "src/features/telemetry/index.ts"
+            ],
+            "features": [
+              {
+                "name": "telemetry"
+              }
+            ],
+            "edits": [],
+            "after": "Telemetry is a preview until you configure a collector and schedule sendDaily."
+          }
+        }
       }
     },
     {

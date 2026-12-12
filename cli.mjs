@@ -9,7 +9,7 @@
  *   kit <command> --help                      that command's lines from this list (-h too)
  *   kit list                                  parts, what they need, which are installed; then the root items
  *   kit add core guide mcp testing [--dir src/kit] [--web-dir ../web] [--install]
- *   kit add people setup boards sharing --wire [--items <feature>] [--spaces <feature>] [--no-install]
+ *   kit add people setup boards sharing keys telemetry a2a --wire [--items <feature>] [--spaces <feature>] [--skills <feature>] [--no-install]
  *                                             --wire also wires each part into an app made by init: its feature files,
  *                                             src/app.ts, server.ts, worker.ts, the settings' files, at the markers init
  *                                             leaves; twice changes nothing. An app without them (or with the kit's

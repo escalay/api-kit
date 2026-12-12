@@ -73,7 +73,7 @@ part, what it needs and the order to add them: the kit's `docs/PARTS.md`):
 | Other people into one part of the app (invites, the owner's approval) | `sharing` (step 4 above); in the browser `sharing-client`, `sharing-react`, `sharing-ui` |
 
 Add one with `npx @escalay/kit add <part> --dir src/kit --install` (browser parts take `--web-dir`), then read its
-`src/kit/<part>/README.md` and wire it in `src/app.ts`; `people`, `setup`, `boards` (`--items <feature>`) and
+`src/kit/<part>/README.md` and wire it in `src/app.ts`; `keys`, `telemetry`, `a2a` (`--skills <feature>`), `people`, `setup`, `boards` (`--items <feature>`) and
 `sharing` (`--spaces <feature>`) wire themselves with `--wire`, then `pnpm format`. A new feature the owner can switch off:
 `npx @escalay/kit feature <plural-name> --switch` (`api-kit-feature`).
 
@@ -95,12 +95,20 @@ Add one with `npx @escalay/kit add <part> --dir src/kit --install` (browser part
 1. `npx @escalay/kit upgrading`: it prints, for the parts in `src/kit/kit.json`, every upgrade note after the
    version it records: what each part changed and what the app must do. After `update`, the `--from` it prints
    still finds them.
-2. `npx @escalay/kit doctor`: one line per file that is missing, edited, or behind, each with its fix.
+2. `npx @escalay/kit doctor` lists each problem and its fix. Pin the CLI version in CI and use `--json` for the
+   installed and target versions, file status, scaffold, notes and findings.
 3. `npx @escalay/kit diff --patch`: each changed file from the app's (-) to the kit's (+), as `update` goes.
 4. `npx @escalay/kit update`: writes what the kit changed and keeps every file you edited. When it exits 1, the
    kit's [Taking a new version](https://github.com/escalay/api-kit/blob/main/docs/upgrading.md#taking-a-new-version)
    says what to do.
 5. Record each edit you mean to keep with `doctor --keep <file>` (`update` ends with that line, the files named). Done when `doctor` exits 0 and `pnpm test` passes.
+
+For a three-way merge instead of step 4, first check `kit update --help` for `--merge` and `--scaffold`.
+Older versions silently ran a plain update. Save `kit update --merge > /tmp/kit.patch` outside the app.
+Git compares each edited file to its SHA-verified npm source (`--base <old src>` for local files). Resolve
+conflicts in the patch's added lines, then `kit update --merge --apply /tmp/kit.patch`. Any stale input means
+preview again. Use `kit update --scaffold` separately to refresh unchanged tracked CI, pre-push hook and Dockerfile.
+Review customizations and `AGENTS.md` yourself.
 
 ## Shipping
 
@@ -115,7 +123,7 @@ Add one with `npx @escalay/kit add <part> --dir src/kit --install` (browser part
 
 ## Pitfalls
 
-- `node:sqlite` needs Node 22.16 or newer.
+- Use Node 22.19 or newer. For PostgreSQL pass `--database postgres` to `kit init`, then set `DATABASE_URL` on Node or deploy with Hyperdrive on Workers.
 - A migration step never changes once it has run anywhere. A change is a new step at the end.
 - Anchor `.gitignore` rules (`/assets/`): an unanchored `assets/` also hides `src/features/assets/`.
 - A recursive zod schema sends the OpenAPI generator into a loop. Describe children in words.

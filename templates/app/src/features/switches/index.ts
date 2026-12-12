@@ -8,7 +8,7 @@ import { CATALOG } from '../catalog.js'
 import type { Feature } from '../index.js'
 
 const [first] = Object.keys(CATALOG)
-const isOwner = (caller: Caller | undefined) => caller?.kind === 'key' || (caller?.kind === 'person' && caller.role === 'owner')
+const isOwner = (caller: Caller | undefined) => (caller?.kind === 'key' && (caller.scopes?.includes('admin') ?? false)) || (caller?.kind === 'person' && caller.role === 'owner')
 
 export const feature: Feature = {
   name: 'switches',
