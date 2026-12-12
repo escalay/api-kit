@@ -17,6 +17,7 @@
  * mcpServerFactory({ tools: [...vectorSearchTools({ path: '/api/search', similarPath: '/api/recipes/{slug}/similar', noun: 'recipes', label: (recipe) => recipe.title }), …], … })
  */
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi'
+import type { Context } from 'hono'
 import { singularOf } from '../core/cli.js'
 import { rateLimit, readWithin, type GuardStore } from '../core/guards.js'
 import { EXAMPLE_ORIGIN, HAL_JSON, linksOf, LinksSchema, originOf, pathWith } from '../core/hal.js'
@@ -38,6 +39,8 @@ export type VectorSearchConfig = {
   name: string
   /** Plural, for descriptions: `recipes`. */
   noun: string
+  /** Scope and cost of text and similarity searches in the API and MCP descriptions. */
+  description?: string
   tag: string
   /** The OpenAPI schema of one result's `item`. */
   item: z.ZodTypeAny
@@ -78,6 +81,13 @@ export type VectorSearchConfig = {
   /** The spaces this catalog has at all (default both): a text-only catalog offers `['meaning']`, so `by=look` isn't advertised. */
   offers?: SearchSpace[]
   fetchImpl?: typeof fetch
+}
+
+type Catalog = Pick<VectorSearchConfig, 'spaces' | 'itemOf'>
+/** A text catalog scoped to one request. @example { pictures: false, catalogFor: async (c) => visibleWords(c) } */
+export type RequestVectorSearchConfig = Omit<VectorSearchConfig, keyof Catalog | 'embedder'> & {
+  pictures: false
+  catalogFor: (c: Context) => Promise<(Catalog & { query: Float32Array }) | Response>
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
@@ -169,7 +179,7 @@ const PICTURE_MIN_Z = 2.5
 /** How many of the nearest rows below the bar an empty answer shows, so an agent can judge for itself. */
 const CLOSEST = 3
 
-const rank = (config: VectorSearchConfig, spaces: Partial<Record<SearchSpace, VectorSpace>>, by: By, query: Float32Array, filters: Filters, limit: number, picture = false, loose = false) => {
+const rank = (config: VectorSearchConfig | RequestVectorSearchConfig, spaces: Partial<Record<SearchSpace, VectorSpace>>, by: By, query: Float32Array, filters: Filters, limit: number, picture = false, loose = false) => {
   const keep = config.filters?.keep(filters)
   // Matches merge on how far they stand out; rows below the bar, on raw similarity
   const measure = (row: { score: number; z: number | null }) => (loose ? row.score : (row.z ?? -Infinity))
@@ -190,10 +200,10 @@ const rank = (config: VectorSearchConfig, spaces: Partial<Record<SearchSpace, Ve
   return [...best.values()].sort((a, b) => measure(b) - measure(a)).slice(0, limit)
 }
 
-const spacesFor = (config: VectorSearchConfig, by: By) => {
-  const spaces = config.spaces()
+const spacesFor = (catalog: Catalog, noun: string, by: By) => {
+  const spaces = catalog.spaces()
   const wanted = by === 'both' ? (['look', 'meaning'] as const) : [by]
-  if (!wanted.some((space) => spaces[space])) throw new ProblemError('unavailable', { detail: `The ${wanted.join(' and ')} vectors for ${config.noun} are not built yet. Try again later or use the other routes.`, headers: { 'retry-after': '3600' } })
+  if (!wanted.some((space) => spaces[space])) throw new ProblemError('unavailable', { detail: `The ${wanted.join(' and ')} vectors for ${noun} are not built yet. Try again later or use the other routes.`, headers: { 'retry-after': '3600' } })
   return spaces
 }
 
@@ -201,7 +211,7 @@ const spacesFor = (config: VectorSearchConfig, by: By) => {
  * Registers search by words (GET), by picture (POST) and likeness on the app, rate-limited per caller on the two that
  * cost an embedding. Call it after `createAgentApi`.
  */
-export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfig) => {
+export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfig | RequestVectorSearchConfig) => {
   const { path, similarPath, name, noun, tag } = config
   const filterShape = config.filters?.shape ?? {}
   const fetchImpl = config.fetchImpl ?? fetch
@@ -221,7 +231,7 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
       _embedded: z.object({
         results: z.array(
           z.object({
-            score: z.number().openapi({ description: 'Cosine similarity (−1 to 1). Gemini’s scores sit in a narrow band; compare within one answer only.' }),
+            score: z.number().openapi({ description: 'Cosine similarity (−1 to 1). Compare within one answer only.' }),
             z: z.number().nullable().openapi({ description: 'How many standard deviations above the catalog’s mean this row scored; null for likeness.' }),
             space: z.enum(['look', 'meaning']).openapi({ description: 'The space it matched in.' }),
             item: config.item,
@@ -235,7 +245,7 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
     })
     .openapi(`${name}SearchResults`, {
       description: `${noun} that match, best first.`,
-      example: { query: config.example ?? 'a fox made of triangles', by: 'both', count: config.itemExample ? 1 : 0, _links: { self: { href: `${EXAMPLE_ORIGIN}${path}?q=${encodeURIComponent(config.example ?? 'a fox made of triangles')}` } }, _embedded: { results: config.itemExample ? [{ score: 0.41, z: 3.2, space: 'look', item: config.itemExample.card }] : [] } },
+      example: { query: config.example ?? 'a fox made of triangles', by: both ? 'both' : offers[0], count: config.itemExample ? 1 : 0, _links: { self: { href: `${EXAMPLE_ORIGIN}${path}?q=${encodeURIComponent(config.example ?? 'a fox made of triangles')}` } }, _embedded: { results: config.itemExample ? [{ score: 0.41, z: 3.2, space: offers[0], item: config.itemExample.card }] : [] } },
     })
   const answer = (origin: string, self: string, query: string | null, chosen: By, results: Result[], closest?: () => Result[]) => ({
     query,
@@ -244,9 +254,9 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
     _links: linksOf(origin, { self, search: { path: `${path}?q={q}`, templated: true, title: `Search ${noun} by words` } }),
     _embedded: { results, ...(!results.length && closest ? { closest: closest() } : {}) },
   })
-  const withItems = (origin: string, rows: { key: string; score: number; z: number | null; space: SearchSpace }[]) =>
+  const withItems = (catalog: Catalog, origin: string, rows: { key: string; score: number; z: number | null; space: SearchSpace }[]) =>
     rows.flatMap(({ key, score, z, space }) => {
-      const item = config.itemOf(key, origin)
+      const item = catalog.itemOf(key, origin)
       return item === undefined ? [] : [{ score, z, space, item }]
     })
 
@@ -269,17 +279,19 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
       operationId: `search${name}s`,
       tags: [tag],
       summary: `${noun[0]!.toUpperCase()}${noun.slice(1)} for a description`,
-      description: `${noun} that match words: what they show or are about (\`meaning\`) or what they look like (\`look\`). Only matches that stand out from the whole catalog come back, so an empty answer means nothing fits. Costs one query embedding; repeats are cached.`,
+      description: config.description ?? `${noun} that match words: what they show or are about (\`meaning\`) or what they look like (\`look\`). Only matches that stand out from the whole catalog come back, so an empty answer means nothing fits. Costs one query embedding; repeats are cached.`,
       request: { query: z.object({ q: z.string().min(2).max(500).openapi({ description: 'What you are looking for, in words.', example: config.example ?? 'a fox made of triangles' }), by: by('both', ['both', 'look', 'meaning']), limit, ...filterShape }) },
       responses: { ...ok('Matches, best first.'), ...problemResponses(400, 401, 429, 503) },
     }),
     async (c) => {
       const { q, by: chosen, limit: count, ...filters } = c.req.valid('query') as { q: string; by: By; limit: number } & Filters
-      const spaces = spacesFor(config, chosen)
-      const query = await embedding(config.embedder(), (embedder) => embedder.query(q))
+      const catalog = 'catalogFor' in config ? await config.catalogFor(c) : config
+      if (catalog instanceof Response) return catalog as never
+      const spaces = spacesFor(catalog, noun, chosen)
+      const query = 'query' in catalog ? catalog.query : await embedding(catalog.embedder(), (embedder) => embedder.query(q))
       const origin = originOf(c)
-      const results = withItems(origin, rank(config, spaces, chosen, query, filters, count))
-      return c.json(answer(origin, pathWith(path, c.req.query()), q, chosen, results, () => withItems(origin, rank(config, spaces, chosen, query, filters, CLOSEST, false, true))), 200)
+      const results = withItems(catalog, origin, rank(config, spaces, chosen, query, filters, count))
+      return c.json(answer(origin, pathWith(path, c.req.query()), q, chosen, results, () => withItems(catalog, origin, rank(config, spaces, chosen, query, filters, CLOSEST, false, true))), 200)
     },
   )
 
@@ -307,7 +319,7 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
     }),
     async (c) => {
       const { by: chosen, limit: count, ...filters } = c.req.valid('query') as { by: By; limit: number } & Filters
-      const spaces = spacesFor(config, chosen)
+      const spaces = spacesFor(config, noun, chosen)
       const upload = (c.req.header('content-type') ?? '').startsWith('multipart/form-data')
       const given = upload ? (await c.req.parseBody())['image'] : ((await c.req.json().catch(() => ({}))) as { image?: unknown }).image
       const origin = originOf(c)
@@ -317,8 +329,8 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
         fetch: (own, signal) => Promise.resolve(app.request(own, { headers: credentials, signal })),
       }, config.imageTimeoutMs ?? 10_000)
       const query = await embedding(config.embedder(), (embedder) => embedder.image(picture))
-      const results = withItems(origin, rank(config, spaces, chosen, query, filters, count, true))
-      return c.json(answer(origin, pathWith(path, c.req.query()), null, chosen, results, () => withItems(origin, rank(config, spaces, chosen, query, filters, CLOSEST, true, true))), 200)
+      const results = withItems(config, origin, rank(config, spaces, chosen, query, filters, count, true))
+      return c.json(answer(origin, pathWith(path, c.req.query()), null, chosen, results, () => withItems(config, origin, rank(config, spaces, chosen, query, filters, CLOSEST, true, true))), 200)
     },
   )
 
@@ -331,15 +343,17 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
       operationId: `listSimilar${name}s`,
       tags: [tag],
       summary: `${noun[0]!.toUpperCase()}${noun.slice(1)} like one`,
-      description: `${noun} like this one: \`look\` finds the same forms and style, \`meaning\` the same subject in any style. Always answers, closest first. Free.`,
+      description: config.description ?? `${noun} like this one: \`look\` finds the same forms and style, \`meaning\` the same subject in any style. Always answers, closest first. Free.`,
       request: { params: z.object({ [param]: z.string().openapi({ description: 'The item’s id, or its board ref (`type:id`).', ...(config.itemExample ? { example: config.itemExample.id } : {}) }) }), query: z.object({ by: z.enum(offers as [SearchSpace, ...SearchSpace[]]).optional().openapi({ description: both ? 'Compare by what it looks like (`look`, the default when look vectors exist) or what it is about (`meaning`).' : `Only \`${offers[0]}\` here.` }), limit, ...filterShape }) },
       responses: { ...ok('Similar items, closest first.'), ...problemResponses(400, 401, 404, 503) },
     }),
-    (c) => {
+    async (c) => {
       const id = (c.req.valid('param') as Record<string, string>)[param]!
       const { by: asked, limit: count, ...filters } = c.req.valid('query') as { by?: SearchSpace; limit: number } & Filters
-      const chosen = asked ?? (config.spaces().look ? 'look' : 'meaning')
-      const vectors = spacesFor(config, chosen)[chosen]!
+      const catalog = 'catalogFor' in config ? await config.catalogFor(c) : config
+      if (catalog instanceof Response) return catalog as never
+      const chosen = asked ?? (catalog.spaces().look ? 'look' : 'meaning')
+      const vectors = spacesFor(catalog, noun, chosen)[chosen]!
       // An id may itself hold a colon (`episode:intro`); a board ref adds a type prefix (`recipe:soup`) to a bare id
       const key = [id, id.replace(/^[a-z][\w-]*:/, '')].map((candidate) => config.keyOf?.(candidate) ?? candidate).find((candidate) => vectorOf(vectors, candidate)) ?? id
       const vector = vectorOf(vectors, key)
@@ -347,12 +361,14 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
       const keep = config.filters?.keep(filters)
       const rows = nearest(vectors, vector, { limit: count, keep: (other) => other !== key && (keep?.(other) ?? true), groupOf: config.groupOf, perGroup: config.perGroup })
       const origin = originOf(c)
-      return c.json(answer(origin, pathWith(c.req.path, c.req.query()), null, chosen, withItems(origin, rows.map((row) => ({ ...row, z: null, space: chosen })))), 200)
+      return c.json(answer(origin, pathWith(c.req.path, c.req.query()), null, chosen, withItems(catalog, origin, rows.map((row) => ({ ...row, z: null, space: chosen })))), 200)
     },
   )
 }
 
-type ToolConfig = Pick<VectorSearchConfig, 'path' | 'similarPath' | 'noun' | 'imageHosts' | 'pictures' | 'offers'> & {
+type ToolConfig = Pick<VectorSearchConfig, 'path' | 'similarPath' | 'noun' | 'description' | 'imageHosts' | 'pictures' | 'offers'> & {
+  /** The command's noun when the feature uses a custom singular, e.g. `shelf`. */
+  singular?: string
   /** One line naming a result's item, e.g. its title. */
   label: (item: any) => string
   /** The same filters as the routes, as tool arguments. */
@@ -361,12 +377,12 @@ type ToolConfig = Pick<VectorSearchConfig, 'path' | 'similarPath' | 'noun' | 'im
   names?: Partial<Record<'search' | 'image' | 'similar', string>>
 }
 
-const summary = (label: ToolConfig['label']) => (json: { query: string | null; by: string; _embedded: { results: Result[]; closest?: Result[] } }) => {
+const summary = (label: ToolConfig['label'], both: boolean) => (json: { query: string | null; by: string; _embedded: { results: Result[]; closest?: Result[] } }) => {
   const line = (result: Result, n: number) => `${n + 1}. ${label(result.item)} · ${result.space} ${result.score}${result.z === null ? '' : ` (z ${result.z})`} · ${(result.item as { _links?: { self?: { href: string } } })._links?.self?.href ?? ''}`.trim()
   const results = json._embedded.results
   if (!results.length) {
     const closest = json._embedded.closest ?? []
-    return [`Nothing stands out${json.query ? ` for "${json.query}"` : ''} by ${json.by}. Try other words, by=both, or fewer filters.`, ...(closest.length ? ['Nearest below the bar (not matches):', ...closest.map(line)] : [])].join('\n')
+    return [`Nothing stands out${json.query ? ` for "${json.query}"` : ''} by ${json.by}. Try other words${both ? ', by=both,' : ''} or fewer filters.`, ...(closest.length ? ['Nearest below the bar (not matches):', ...closest.map(line)] : [])].join('\n')
   }
   return results.map(line).join('\n')
 }
@@ -384,14 +400,14 @@ export const vectorSearchTools = (config: ToolConfig): McpTool[] => {
   const offers = config.offers ?? (['look', 'meaning'] as SearchSpace[])
   const by = offers.length > 1 ? z.enum(['both', 'look', 'meaning']).optional().describe('look: appearance; meaning: subject; both (default for words).') : z.enum([offers[0]!] as [SearchSpace]).optional().describe(`Only ${offers[0]} here.`)
   const limit = z.number().int().min(1).max(100).optional().describe('At most this many (default 24).')
-  const summarize = summary(config.label)
+  const summarize = summary(config.label, offers.length > 1)
   // The command line's noun: one of the things searched (`recipes` → `recipe`)
-  const thing = singularOf(noun.toLowerCase().trim().replace(/\s+/g, '-'))
+  const thing = config.singular ?? singularOf(noun.toLowerCase().trim().replace(/\s+/g, '-'))
   const tools: McpTool[] = [
     mcpTool({
       name: config.names?.search ?? `search_${noun}`,
       title: `Search ${noun} by words`,
-      description: `${noun} that match a description of what they show or look like, best first. Returns only clear matches: an empty answer means nothing fits.`,
+      description: config.description ?? `${noun} that match a description of what they show or look like, best first. Returns only clear matches: an empty answer means nothing fits.`,
       input: z.object({ q: z.string().min(2).describe('What you are looking for, in words.'), by, limit, ...filters }),
       annotations: { readOnlyHint: true, openWorldHint: false },
       cli: { name: `${thing} search`, examples: [{ run: `${thing} search --q "something warm and red"`, about: `${noun} by what they show` }] },
@@ -415,7 +431,7 @@ export const vectorSearchTools = (config: ToolConfig): McpTool[] => {
       mcpTool({
         name: config.names?.similar ?? `similar_${noun}`,
         title: `${noun[0]!.toUpperCase()}${noun.slice(1)} like one`,
-        description: `${noun} like one you have the id of: by look (same forms and style) or meaning (same subject). Always answers, closest first.`,
+        description: config.description ?? `${noun} like one you have the id of: by look (same forms and style) or meaning (same subject). Always answers, closest first.`,
         input: z.object({ [param]: z.string().describe(`The item’s ${param}, from a search result or its link (a board ref like \`type:${param}\` works too).`), by: z.enum(offers as [SearchSpace, ...SearchSpace[]]).optional().describe(offers.length > 1 ? 'look or meaning.' : `Only ${offers[0]} here.`), limit, ...filters }),
         annotations: { readOnlyHint: true, openWorldHint: false },
         cli: { name: `${thing} similar`, examples: [{ run: `${thing} similar ${param}-from-a-result --limit 5`, about: `Five ${noun} like one` }] },

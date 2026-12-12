@@ -18,11 +18,27 @@ Embeddings with Gemini Embedding 2 through OpenRouter: what things look like (`l
 npx @escalay/kit add vectors
 ```
 
-Needs nothing else from the kit, and an OpenRouter key per app. `imageDataUrl` needs `sharp` in the app
+The local adapter needs no API key. Model embeddings use the app's OpenRouter key. `imageDataUrl` needs `sharp` in the app
 (`pnpm add sharp`), loaded on first use: a build that embeds pictures calls it, and so does vector-search's picture
 route for every picture sent. An app that embeds only text never needs it.
 
 ## Wire it
+
+In a starter, `pnpm exec kit add vectors --wire` creates `src/features/vectors/words.ts`.
+Use it to rank a page locally by shared words. It sends nothing to a provider. The generated search feature
+uses the same adapter when you run `pnpm exec kit add vector-search --wire --items notes`.
+
+```ts
+import { wordSpace } from './features/vectors/words.js'
+import { nearest } from './kit/index.js'
+
+const { space, query } = wordSpace([{ id: 'a', text: 'Night garden' }, { id: 'b', text: 'Coffee' }], 'coffee')
+const matches = nearest(space, query, { limit: 1 })
+```
+
+The adapter compares whole words after Unicode normalization and lowercasing. It reads the first 8,192
+characters of each text and uses up to 768 distinct query terms. Build a new space for each query.
+For semantic search across a full catalog, build the model ledger separately.
 
 ```ts
 import { createEmbedder, documentText, embedMissing, embedRequest, readVectorSpace, vectorOf, nearest } from './kit/index.js'
