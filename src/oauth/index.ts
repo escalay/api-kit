@@ -162,6 +162,8 @@ export type OAuthConfig = {
    * ticketTtl: 300   // pages close sooner
    */
   ticketTtl?: number
+  /** Resolve a trusted HTTPS client ID to its public client metadata. The kit never fetches a caller-supplied URL. */
+  clientIdMetadata?: (clientId: string) => Promise<unknown>
   /** Extra fields for the authorization server metadata, e.g. `poppy_domains`. */
   metadata?: Record<string, unknown>
   /**
@@ -620,6 +622,7 @@ input{background:var(--bg);color:var(--fg);letter-spacing:.3em;width:9ch;text-al
     authorization_endpoint: `${origin}/oauth/authorize`,
     token_endpoint: `${origin}/oauth/token`,
     registration_endpoint: `${origin}/oauth/register`,
+    ...(config.clientIdMetadata ? { client_id_metadata_document_supported: true } : {}),
     revocation_endpoint: `${origin}/oauth/revoke`,
     jwks_uri: `${origin}/.well-known/jwks.json`,
     scopes_supported: [...SCOPES],
@@ -638,7 +641,7 @@ input{background:var(--bg);color:var(--fg);letter-spacing:.3em;width:9ch;text-al
     bearer_methods_supported: ['header'],
     // Personal Agent Protocol (3.2): the resources this issuer speaks for, and the domains it confirms
     protected_resources: config.listResources?.(origin) ?? [origin, `${origin}${mcpPath}`],
-    poppy_domains: [new URL(origin).hostname],
+    poppy_domains: [new URL(origin).host],
     agent_auth: {
       skill: `${origin}/auth.md`,
       register_uri: `${origin}/agent/identity`,
@@ -716,12 +719,43 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
 | \`access_denied\` | the owner said no |
 `
 
+  const clientFor = async (c: Context, id: string | undefined, grant = 'authorization_code') => {
+    if (!id || typeof id !== 'string') return null
+    if (id === DOCS_CLIENT) return grant === DEVICE_GRANT ? null : { name: `${config.name} API docs`, redirectUris: [`${issuerOf(c)}/docs`] }
+    if (!URL.canParse(id)) return store.get('client', id)
+    if (!config.clientIdMetadata) return null
+    const url = new URL(id)
+    if (url.protocol !== 'https:' || url.pathname === '/' || url.username || url.password || id.includes('#')) return null
+    const result = await config.clientIdMetadata(id).catch(() => null)
+    if (!result || typeof result !== 'object' || Array.isArray(result)) return null
+    const doc = result as Record<string, unknown>
+    const redirects = doc.redirect_uris
+    if (doc.client_id !== id || typeof doc.client_name !== 'string' || !doc.client_name.trim()) return null
+    if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') return null
+    const methods = doc.token_endpoint_auth_methods_supported
+    if (methods !== undefined && (!Array.isArray(methods) || methods.length !== 1 || methods[0] !== 'none')) return null
+    const grants = doc.grant_types === undefined ? ['authorization_code'] : doc.grant_types
+    if (!Array.isArray(grants) || !grants.includes(grant)) return null
+    if (grant === 'authorization_code' && doc.response_types !== undefined && (!Array.isArray(doc.response_types) || !doc.response_types.includes('code'))) return null
+    if (!Array.isArray(redirects) || !redirects.length || !redirects.every((uri) => typeof uri === 'string' && redirectAllowed(uri) && !new URL(uri).username && !new URL(uri).password)) return null
+    return { name: doc.client_name.trim().slice(0, 80), redirectUris: redirects, native: doc.application_type === 'native' }
+  }
+
+  /** RFC 8252 §7.3 lets a native client choose the port on a registered loopback IP. Everything else stays literal. */
+  const registeredRedirect = (client: Record<string, unknown>, uri: string) => {
+    const redirects = client.redirectUris as string[]
+    if (redirects.includes(uri)) return true
+    const loopback = /^(http:\/\/(?:127\.0\.0\.1|\[::1\]))(?::[0-9]+)?(?=\/)/
+    if (!client.native || !loopback.test(uri) || !redirectAllowed(uri)) return false
+    return redirects.some((registered) => registered.replace(loopback, '$1') === uri.replace(loopback, '$1'))
+  }
+
   /** Whether a sign-in request can go on, and its client and scopes; `redirect` marks an error the client may hear at its redirect. */
   const authorizeParams = async (c: Context, params: Record<string, string>) => {
     // The docs page signs in as a built-in client: nothing to register, and its code only returns to this origin's /docs
-    const client = params.client_id === DOCS_CLIENT ? { name: `${config.name} API docs`, redirectUris: [`${issuerOf(c)}/docs`] } : params.client_id ? await store.get('client', params.client_id) : null
+    const client = await clientFor(c, params.client_id)
     if (!client) return { error: 'This app is not registered here, or its registration expired. Remove this connection in your app and add it again.' }
-    if (!(client.redirectUris as string[]).includes(params.redirect_uri ?? '')) return { error: 'The redirect_uri is not one this client registered.' }
+    if (!registeredRedirect(client, params.redirect_uri ?? '')) return { error: 'The redirect_uri is not one this client registered.' }
     if (params.response_type !== 'code') return { error: 'Only response_type=code is supported.', redirect: true }
     if (!params.code_challenge || params.code_challenge_method !== 'S256') return { error: 'PKCE is required: code_challenge with code_challenge_method=S256.', redirect: true }
     const scopes = (params.scope || DEFAULT_SCOPES.join(' ')).split(' ').filter((scope) => (SCOPES as readonly string[]).includes(scope))
@@ -971,7 +1005,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
 
     // The sign-in page: the app's (`approve`) or the kit's own, behind the single sign-on, where the owner check runs too
     app.get('/oauth/authorize', async (c) => {
-      const params = c.req.query()
+      const params = Object.fromEntries(Object.entries(c.req.query()).filter((pair): pair is [string, string] => pair[1] !== undefined))
       // With approve, the app decides who signs in: the owner is asked only if it shows no page of its own
       const owner = config.approve ? null : await config.owner(c)
       if (!config.approve && !owner) return signInFirst(c)
@@ -1109,7 +1143,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
     // RFC 8628: a device without a browser gets a code for the owner to type, then polls the token endpoint
     app.post('/oauth/device_authorization', async (c) => {
       const body = await bodyOf(c)
-      const client = body.client_id ? await store.get('client', body.client_id) : null
+      const client = await clientFor(c, body.client_id, DEVICE_GRANT)
       if (!client) return oauthError(c, 401, 'invalid_client', 'This client is not registered here (or its registration expired). Register at /oauth/register first.')
       const scopes = (body.scope || DEFAULT_SCOPES.join(' ')).split(' ').filter((scope) => (SCOPES as readonly string[]).includes(scope))
       if (!scopes.length) return oauthError(c, 400, 'invalid_scope', `Ask for any of: ${SCOPES.join(', ')}.`)
@@ -1155,7 +1189,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
         return { refused: c.html(deviceForm(c, typed, 'That code doesn’t match a device waiting here. Check it, or ask the device for a new one.'), 400) }
       }
       // The client was revoked (or its registration expired) while the device waited: nothing to approve
-      const [client, revoked] = await Promise.all([store.get('client', String(record.client)), store.get('revoked-client', String(record.client))])
+      const [client, revoked] = await Promise.all([clientFor(c, String(record.client), DEVICE_GRANT), store.get('revoked-client', String(record.client))])
       if (!client || revoked) return { refused: c.html(page(c, 'No longer allowed', '<h1>This device can’t be connected</h1><p>Its app was revoked or its registration expired. Start again on the device.</p>'), 400) }
       return { record, client, deviceKey: String(entry.device) }
     }
@@ -1363,6 +1397,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
           }
           if (decision?.status === 'denied') return oauthError(c, 400, 'access_denied', 'The owner said no.')
           if (decision?.status === 'approved') {
+            if (URL.canParse(String(record.client)) && !(await clientFor(c, String(record.client), DEVICE_GRANT))) return oauthError(c, 400, 'invalid_grant', 'This device is no longer registered.')
             const issued = { client: String(record.client), name: String(record.name), owner: String(decision.owner), scopes: record.scopes as string[], grant: newGrant(), ...boundOf(record) }
             return firstTokens('device', issued, undefined, async () => {
               await usedClient(issued.client)

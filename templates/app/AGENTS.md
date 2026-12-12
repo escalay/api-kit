@@ -9,11 +9,13 @@ an MCP tool.
 `pnpm install` · `pnpm test` · `pnpm typecheck` · `pnpm lint` (oxlint) · `pnpm format` (oxfmt) · `pnpm guide` (after editing `guide/`) · `npx @escalay/kit brand` (after editing `brand/`; needs `pnpm add -D @resvg/resvg-js`; text in the OG card and the monogram takes this machine's sans-serif font)
 
 - `pnpm dev`: the API on Node at http://localhost:4400 (`/docs`, `/llms.txt`, `/mcp`) <!-- runtime:node -->
+- Set `DATABASE_URL` to a PostgreSQL connection string before starting Node. SQLite remains available for isolated tests. <!-- runtime:node --> <!-- runtime:postgres -->
 - `pnpm __worker_dev__`: the Worker locally over a local D1 (`/docs`, `/llms.txt`, `/mcp`) <!-- preset:api --> <!-- runtime:workers -->
 - `pnpm dev`: Vite runs both sides at http://localhost:5173, the browser app at `/app/` with hot reload and the Worker over a local D1 for everything else (`/docs`, `/llms.txt`, `/mcp`); `pnpm build` then `pnpm preview` serves the built result <!-- preset:app -->
-- `pnpm migrations` after adding a migration step; `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own command): guide, migrations, `wrangler d1 migrations apply`, `wrangler deploy` <!-- preset:api --> <!-- runtime:workers -->
-- `pnpm migrations` after adding a migration step; `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own command): guide, migrations, `vite build`, `wrangler d1 migrations apply`, `wrangler deploy` <!-- preset:app -->
-- `pnpm run deploy:env`: the same for a real deployment whose settings live outside the repository: `CLOUDFLARE_ACCOUNT_ID`, `D1_<BINDING>_ID`, every `vars` entry left `""` in `wrangler.jsonc`, optional `PUBLIC_HOST`, from the environment (a secret store's `run`). It writes the git-ignored `wrangler.deploy.jsonc`, makes missing queues and deploys. A repository that may go public keeps no account id or real domain: deploy it this way <!-- runtime:workers -->
+- `pnpm migrations` after adding a migration step; `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own command): guide, migrations, `wrangler d1 migrations apply`, `wrangler deploy` <!-- preset:api --> <!-- runtime:workers --> <!-- runtime:sqlite -->
+- `pnpm migrations` after adding a migration step; `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own command): guide, migrations, `vite build`, `wrangler d1 migrations apply`, `wrangler deploy` <!-- preset:app --> <!-- runtime:sqlite -->
+- `pnpm run deploy:env`: the same for a real deployment whose settings live outside the repository: `CLOUDFLARE_ACCOUNT_ID`, `D1_<BINDING>_ID`, every `vars` entry left `""` in `wrangler.jsonc`, optional `PUBLIC_HOST`, from the environment (a secret store's `run`). It writes the git-ignored `wrangler.deploy.jsonc`, makes missing queues and deploys. A repository that may go public keeps no account id or real domain: deploy it this way <!-- runtime:workers --> <!-- runtime:sqlite -->
+- For a PostgreSQL deployment, set `CLOUDFLARE_ACCOUNT_ID` and `HYPERDRIVE_ID`, then run `pnpm run deploy:env`. Keep caching off on the Hyperdrive binding. `pnpm run deploy` uses the same script. Local Worker development and tests use D1. <!-- runtime:workers --> <!-- runtime:postgres -->
 - `npx skills add escalay/api-kit -y` (`-y`, or the installer stops to ask): the kit's skills for your coding agent: `api-kit-build` (parts, who may see what, a newer kit), `api-kit-feature` (a feature, its switch), `api-kit-review` (is it ready for agents), `api-kit-cli` (the command line, every `kit` command), `api-kit-skills` (this product's own skills). It skips `api-kit-part` (for the kit's own repository) and `npm-release` (for a repository that publishes to npm: `npx skills add escalay/api-kit --skill npm-release -y` adds it)
 
 A new feature: `npx @escalay/kit feature <plural-name> --fields "name:string minutes:int tags:string[] notes:text?"`
@@ -70,7 +72,7 @@ first feature in `src/features/index.ts`.
 - Dependabot opens one grouped pull request a month per ecosystem, for versions out at least a week, and security
   fixes at once. Merge it when green; a red one found a real break, so fix it there and never merge it red.
 - Deploy with `pnpm run deploy:env` from a machine that has the secrets, after the merge. <!-- runtime:workers -->
-- Anyone else deploys it with the README's Deploy to Cloudflare button (public repository only): `npx @escalay/kit button --check` must pass, so keep ids and the account out of `wrangler.jsonc` and give every setting the form asks for a description under `cloudflare.bindings` in `package.json`; `--smoke` proves it on a real account. <!-- runtime:workers -->
+- Anyone else deploys it with the README's Deploy to Cloudflare button (public repository only): `npx @escalay/kit button --check` must pass, so keep ids and the account out of `wrangler.jsonc` and give every setting the form asks for a description under `cloudflare.bindings` in `package.json`; `--smoke` proves it on a real account. <!-- runtime:workers --> <!-- runtime:sqlite -->
 - CI's actions are pinned to commit SHAs with the version in a comment; Dependabot moves them. A new action is pinned
   the same way, and the `workflows / lint` check (actionlint, zizmor) must stay green. `workflows`, `secrets` and
   `title` call escalay/.github's shared workflows, pinned the same way.
@@ -84,14 +86,16 @@ first feature in `src/features/index.ts`.
 | Path | What |
 |---|---|
 | `src/server.ts` | Node: env → `openDb` → `createApp` → listen | <!-- runtime:node -->
-| `src/worker.ts`, `wrangler.jsonc` | Workers: the D1 binding → `openDb(drizzle(env.DB))` → the same `createApp`; bindings and secrets | <!-- runtime:workers -->
+| `src/worker.ts`, `wrangler.jsonc` | Workers: the D1 binding → `openDb(drizzle(env.DB))` → the same `createApp`; bindings and secrets | <!-- runtime:workers --> <!-- runtime:sqlite -->
+| `src/worker.ts`, `wrangler.jsonc` | D1 for local development and tests, a request-scoped PostgreSQL pool through Hyperdrive when deployed. | <!-- runtime:workers --> <!-- runtime:postgres -->
 | `src/guide.gen.ts` | `guide/` as a module (`pnpm guide`), served the same on both runtimes; a test fails when it is older than `guide/` |
-| `migrations/`, `scripts/migrations.ts` | Workers: one D1 migration file per kit and feature step, written by `pnpm migrations`, applied at deploy | <!-- runtime:workers -->
+| `migrations/`, `scripts/migrations.ts` | Workers: one D1 migration file per kit and feature step, written by `pnpm migrations`, applied at deploy | <!-- runtime:workers --> <!-- runtime:sqlite -->
+| `migrations/`, `scripts/migrations.ts` | `pnpm migrations` keeps local D1 files current. PostgreSQL applies its own steps with `migrate` at startup. | <!-- runtime:workers --> <!-- runtime:postgres -->
 | `src/app.ts` | the wiring only: auth and OAuth, every feature, the guide, MCP |
 | `web/`, `index.html`, `vite.config.ts` | the browser app, served under `/app`: `main.tsx` (entry), `router.tsx`, `routes/` (one file per page, TanStack Router; `routeTree.gen.ts` is written by Vite), `styles.css` (Tailwind), tests beside the code as `*.test.tsx`. Checked by `tsconfig.web.json` | <!-- preset:app -->
 | `src/features/index.ts` | `FEATURES`, the one list of features, and the `Feature` shape |
 | `src/features/<name>/` | one feature: `schema.ts` (tables + migration steps) · `repo.ts` (the only queries) · `routes.ts` (OpenAPI contracts) · `handlers.ts` (request → repo → HAL) · `tools.ts` (MCP tools) · `index.ts` (register, tools, sample tool arguments) · `<name>.test.ts` |
-| `src/kit/` | the copied kit, owned by this app; `kit.json` records its version, and each part's `README.md` says what it is for and its rules (start with `core`, `db`, `mcp`, `testing`). A newer kit: `npx @escalay/kit upgrading` prints what changed for these parts since `kit.json`'s version and what to do; then `diff --patch`, then `update`, then the `doctor --keep <files>` it ends with for the edits you keep |
+| `src/kit/` | The app owns the copy. Read each part's README. `kit.json` tracks versions, files and generated configuration. Run `npx @escalay/kit upgrading`, `doctor --json` and `diff --patch` before `update`. Check `update --help` for support before using new flags. `update --merge` previews a patch on stdout. Resolve conflicts there, then `update --merge --apply <patch>`. Use `update --scaffold` separately for untouched CI, hook and Dockerfile. |
 | `guide/` | the agent guide: templates whose `{{api.endpoints}}` and `{{mcp.tools}}` are generated from the code |
 | `brand/` | the brand: `brand.ts` (name, title, a description of at most 100 characters, the accent) and `icon.svg` (add `icon-dark.svg` for dark backgrounds); MCP, the Server Card, the docs, the A2A card, the guide's `{{brand.*}}` and the favicon all read it |
 | `src/brand.gen.ts` | `brand/` rendered (`npx @escalay/kit brand`): the favicon, PNG icons and OG card as base64, committed so nothing renders at runtime; the SVG alone until the first render. `npx @escalay/kit doctor` says when it is stale |

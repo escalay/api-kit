@@ -2,7 +2,17 @@
 import { z } from '@hono/zod-openapi'
 import { inToolset, mcpTool, type McpTool } from '../mcp/index.js'
 
-type BoardJson = { id: string; name: string; items: number; description?: string | null; _embedded?: { items: { ref: string; note: string | null; item: unknown }[] } }
+type PageLinks = { _links?: { next?: { href: string } } }
+type BoardJson = PageLinks & { id: string; name: string; items: number; description?: string | null; _embedded?: { items: { ref: string; note: string | null; item: unknown }[] } }
+
+const paging = {
+  limit: z.number().int().min(1).max(200).optional().describe('Entries per page (1–200).'),
+  cursor: z.string().max(2048).optional().describe('Continue with the cursor from the last page, keeping the same filter.'),
+}
+const more = ({ _links }: PageLinks) => {
+  const cursor = _links?.next && new URL(_links.next.href).searchParams.get('cursor')
+  return cursor ? `\nMore: repeat this call with cursor ${cursor}` : ''
+}
 
 /**
  * The MCP tools for the same routes, so an agent can keep what it finds for the owner: list, make, open, save to and
@@ -24,11 +34,11 @@ export const boardTools = ({ path = '/api/boards', noun, label, refExample, sugg
       name: 'list_boards',
       title: 'The owner’s boards',
       description: `Every board (a named collection of ${noun} for a project) with how much is on it; give \`item\` to see which boards hold one.`,
-      input: z.object({ item: z.string().optional().describe(`Only boards holding this ref (\`<type>:<id>\`${refExample ? `, e.g. \`${refExample}\`` : ''}).`) }),
+      input: z.object({ ...paging, item: z.string().optional().describe(`Only boards holding this ref (\`<type>:<id>\`${refExample ? `, e.g. \`${refExample}\`` : ''}).`) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
       cli: { name: 'board list', examples: [{ run: 'board list', about: 'Every board' }] },
-      call: ({ item }) => ({ path, query: item ? { item } : {} }),
-      summarize: (json: { _embedded: { boards: BoardJson[] } }) => json._embedded.boards.map(line).join('\n') || 'No boards yet. create_board makes one.',
+      call: (query) => ({ path, query }),
+      summarize: (json: PageLinks & { _embedded: { boards: BoardJson[] } }) => (json._embedded.boards.map(line).join('\n') || 'No boards yet. create_board makes one.') + more(json),
     }),
     mcpTool({
       name: 'create_board',
@@ -44,11 +54,11 @@ export const boardTools = ({ path = '/api/boards', noun, label, refExample, sugg
       name: 'get_board',
       title: 'Open a board',
       description: `A board and the ${noun} on it, newest first, with their notes.`,
-      input: z.object({ id: z.string().describe('The board’s id.') }),
+      input: z.object({ id: z.string().describe('The board’s id.'), ...paging }),
       annotations: { readOnlyHint: true, openWorldHint: false },
       cli: { name: 'board view', examples: [{ run: 'board view brd_a1b2', about: 'A board and what is on it' }] },
-      call: ({ id }) => ({ path: `${path}/${encodeURIComponent(id)}` }),
-      summarize: (json: BoardJson) => [line(json), ...(json._embedded?.items ?? []).map((entry) => `- ${entry.item ? label(entry.item) : `${entry.ref} (no longer in the catalog)`}${entry.note ? ` — ${entry.note}` : ''}`)].join('\n'),
+      call: ({ id, ...query }) => ({ path: `${path}/${encodeURIComponent(id)}`, query }),
+      summarize: (json: BoardJson) => [line(json), ...(json._embedded?.items ?? []).map((entry) => `- ${entry.item ? label(entry.item) : `${entry.ref} (no longer in the catalog)`}${entry.note ? ` — ${entry.note}` : ''}`)].join('\n') + more(json),
     }),
     mcpTool({
       name: 'save_to_board',

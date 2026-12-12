@@ -18,7 +18,7 @@ const NO_STORE = { 'cache-control': 'no-store' }
  * person. A key made through the API may not, so a leaked app key can't make itself a spare; nor may an OAuth token.
  */
 export const holderOf = (caller: Caller | undefined, fixedKeys: string[]) => {
-  if (caller?.kind === 'key' && fixedKeys.includes(caller.name)) return caller.name
+  if (caller?.kind === 'key' && !caller.keyId && fixedKeys.includes(caller.name)) return caller.name
   // A member of a team may not; a person with no role (an app without a team) keeps today's rights
   if (caller?.kind === 'person' && caller.role !== 'member') return caller.email
   throw new ProblemError('forbidden', { detail: 'Only a key set in the deployment (API_KEYS) or a signed-in person can make or revoke keys. Keys made through the API and OAuth tokens cannot: ask the owner.' })
@@ -45,10 +45,10 @@ export const keyHandlers = (repo: KeysRepo, { path, mePath, fixedKeys, keyPrefix
   const me: RouteHandler<KeyRoutes['me']> = async (c) => {
     const caller = c.get('caller' as never) as Caller
     const name = caller.kind === 'person' ? caller.email : caller.name
-    const fixed = caller.kind === 'key' && fixedKeys.includes(name)
-    const stored = caller.kind === 'key' && !fixed ? await repo.named(name) : undefined
+    const fixed = caller.kind === 'key' && !caller.keyId && fixedKeys.includes(name)
+    const keyId = caller.kind === 'key' && !fixed ? caller.keyId ?? (await repo.named(name))?.id : null
     return c.json(
-      { kind: caller.kind, name, keyId: stored?.id ?? null, canManageKeys: fixed || (caller.kind === 'person' && caller.role !== 'member'), role: caller.kind === 'person' ? (caller.role ?? null) : null, scopes: SCOPES.filter((scope) => hasScope(caller, scope)), _links: linksOf(originOf(c), { self: mePath, ...(stored ? { key: `${path}/${stored.id}` } : {}) }) },
+      { kind: caller.kind, name, keyId: keyId ?? null, canManageKeys: fixed || (caller.kind === 'person' && caller.role !== 'member'), role: caller.kind === 'person' ? (caller.role ?? null) : null, scopes: SCOPES.filter((scope) => hasScope(caller, scope)), _links: linksOf(originOf(c), { self: mePath, ...(keyId ? { key: `${path}/${keyId}` } : {}) }) },
       200,
       NO_STORE,
     )

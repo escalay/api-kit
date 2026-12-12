@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
       # Before setup-node: its pnpm cache needs pnpm on the PATH
       - run: corepack enable
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - run: corepack enable
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -57,16 +57,16 @@ jobs:
   # (workflows / lint, secrets / gitleaks, title / conventional); Dependabot moves the pin.
   # actionlint for mistakes, zizmor for the ways a workflow can be turned against its repository
   workflows:
-    uses: escalay/.github/.github/workflows/workflows.yml@77927b958181cff87d6fd903f7d9c32afc087617 # v1.0.1
+    uses: escalay/.github/.github/workflows/workflows.yml@80402442d5f4d5c5e09e4bcaa6736a3b632677ef # v1.0.2
 
   # gitleaks over the whole history (a key committed and then removed is still found), with .gitleaks.toml
   secrets:
-    uses: escalay/.github/.github/workflows/secrets.yml@77927b958181cff87d6fd903f7d9c32afc087617 # v1.0.1
+    uses: escalay/.github/.github/workflows/secrets.yml@80402442d5f4d5c5e09e4bcaa6736a3b632677ef # v1.0.2
 
   # The title is a Conventional Commit: it becomes the commit on main
   title:
     if: github.event_name == 'pull_request'
-    uses: escalay/.github/.github/workflows/title.yml@77927b958181cff87d6fd903f7d9c32afc087617 # v1.0.1
+    uses: escalay/.github/.github/workflows/title.yml@80402442d5f4d5c5e09e4bcaa6736a3b632677ef # v1.0.2
 
   # Dependency review: a pull request that adds a dependency with a known high-severity vulnerability fails. GitHub's
   # free plan has it on public repositories only, so it is skipped while the repository is private
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           comment-summary-in-pr: on-failure

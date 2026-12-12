@@ -4,7 +4,8 @@
  * (git-ignored) from `wrangler.jsonc` plus:
  *
  *   CLOUDFLARE_ACCOUNT_ID     the account to deploy to (CLOUDFLARE_API_TOKEN is read by wrangler itself)
- *   D1_<BINDING>_ID           each D1 database's id, e.g. D1_DB_ID (D1_DATABASE_ID also fills the first)
+ *   D1_<BINDING>_ID           each D1 database's id, e.g. D1_DB_ID (D1_DATABASE_ID also fills the first) // runtime:sqlite
+ *   HYPERDRIVE_ID             the PostgreSQL binding, configured with caching disabled // runtime:postgres
  *   <VAR>                     every `vars` entry left "" in wrangler.jsonc must be set; any other is replaced when set
  *   PUBLIC_HOST               optional: a custom domain the Worker answers on, e.g. api.example.com
  *
@@ -46,6 +47,8 @@ const parseJsonc = (text: string) => {
 
 const config = parseJsonc(readFileSync('wrangler.jsonc', 'utf8'))
 config.account_id = need('CLOUDFLARE_ACCOUNT_ID')
+config.hyperdrive = [{ binding: 'HYPERDRIVE', id: need('HYPERDRIVE_ID') }] // runtime:postgres
+config.d1_databases = (config.d1_databases ?? []).filter(({ binding }: { binding: string }) => binding !== 'DB') // runtime:postgres
 for (const [index, database] of (config.d1_databases ?? []).entries())
   database.database_id = env(`D1_${database.binding}_ID`) ?? (index === 0 ? env('D1_DATABASE_ID') : undefined) ?? fail(`D1_${database.binding}_ID is not set`)
 config.vars = Object.fromEntries(Object.entries(config.vars ?? {}).map(([name, value]) => [name, env(name) ?? (value === '' ? need(name) : value)]))
@@ -63,7 +66,7 @@ const run = (command: string, args: string[], extra: Record<string, string> = {}
 const vite = existsSync('vite.config.ts')
 run('pnpm', ['guide'])
 run('pnpm', ['migrations'])
-if (vite) run('pnpm', ['exec', 'vite', 'build'], { WRANGLER_CONFIG: OUT })
+if (vite) run('pnpm', ['exec', 'vite', 'build'])
 if (config.d1_databases?.length) for (const { binding } of config.d1_databases) run('pnpm', ['exec', 'wrangler', 'd1', 'migrations', 'apply', binding, '--remote', '-c', OUT])
 // Every queue the config names must exist before the deploy that binds it; a queue is made once per account
 const queues = new Set<string>((config.queues?.producers ?? []).map((producer: { queue: string }) => producer.queue))
@@ -71,5 +74,4 @@ if (queues.size) {
   const known = execFileSync('pnpm', ['exec', 'wrangler', 'queues', 'list', '-c', OUT], { encoding: 'utf8', env: process.env })
   for (const queue of queues) if (!known.includes(queue)) run('pnpm', ['exec', 'wrangler', 'queues', 'create', queue, '-c', OUT])
 }
-// With Vite, the build wrote the deploy config next to itself and wrangler finds it; without, wrangler reads ours
-run('pnpm', ['exec', 'wrangler', 'deploy', ...(vite ? [] : ['-c', OUT])])
+run('pnpm', ['exec', 'wrangler', 'deploy', '-c', OUT, ...(vite ? ['--assets', '.cloudflare/output/v1/workers/default/assets'] : [])])

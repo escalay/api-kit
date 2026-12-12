@@ -1,7 +1,6 @@
 /**
- * The app's database, through Drizzle: one handle every feature's repo queries, opened from where the data lives, so
- * the same queries run on a local SQLite file today and on Turso or D1 later. Only repos (`<feature>/repo.ts`) touch
- * it; handlers never do.
+ * The app's database through Drizzle. Only repos (`<feature>/repo.ts`) touch it.
+ *   a PostgreSQL URL or { postgres: pool }                                      → PostgreSQL (pg)
  *   'file:./state.sqlite', a plain path, ':memory:', or an open `DatabaseSync`  → node:sqlite (built in, no native
  *                                                                                 module), through Drizzle's proxy driver
  *   any async Drizzle SQLite database                                           → used as it is: Turso / libSQL
@@ -22,13 +21,16 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { is, sql } from 'drizzle-orm'
 import { DrizzleD1Database } from 'drizzle-orm/d1'
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core'
-import { drizzle } from 'drizzle-orm/sqlite-proxy'
+import { drizzle, type RemoteCallback } from 'drizzle-orm/sqlite-proxy'
+import { isPostgres, openPostgres, type PostgresPool } from './postgres.js'
 
-/** Any async Drizzle SQLite database: node:sqlite through the proxy, libSQL, D1. */
+export { closeDb, isPostgres, type PostgresPool } from './postgres.js'
+
+/** The shared query surface used by the kit's repos. @example const db: Db = await openDb(':memory:') */
 export type Db = BaseSQLiteDatabase<'async', unknown>
 
-/** Where the data lives: a URL or path, an open node:sqlite database, or a Drizzle database already made. */
-export type DbSource = string | DatabaseSync | Db
+/** A file, PostgreSQL URL or pool, open SQLite handle or Drizzle SQLite instance. @example const source: DbSource = { postgres: pool } */
+export type DbSource = string | DatabaseSync | Db | { postgres: PostgresPool }
 
 // node:sqlite is loaded only when a source needs it, so the module imports on Workers (where it is a stub)
 const isDb = (source: DbSource): source is Db => typeof source === 'object' && 'select' in source
@@ -38,10 +40,10 @@ const isDatabaseSync = (source: DbSource): source is DatabaseSync => typeof sour
 type D1Statement = { bind: (...values: unknown[]) => D1Statement }
 type D1Client = { prepare: (query: string) => D1Statement; batch: (statements: D1Statement[]) => Promise<unknown> }
 
-/** Drizzle over node:sqlite: rows come back as arrays, so columns with the same name in a join stay apart. */
+/** Drizzle over an open node:sqlite handle. @example const db = nodeSqlite(sqlite) */
 export const nodeSqlite = (sqlite: DatabaseSync): Db => {
   sqlite.exec('pragma foreign_keys = on')
-  return drizzle(async (query, params, method) => {
+  const execute = (query: string, params: unknown[], method: Parameters<RemoteCallback>[2]) => {
     const statement = sqlite.prepare(query)
     const values = params as SQLInputValue[]
     if (method === 'run') {
@@ -50,20 +52,34 @@ export const nodeSqlite = (sqlite: DatabaseSync): Db => {
     }
     statement.setReturnArrays(true)
     return method === 'get' ? { rows: statement.get(...values) as unknown as unknown[] } : { rows: statement.all(...values) as unknown as unknown[] }
+  }
+  // Keep the entire batch synchronous so another request cannot enter the same transaction.
+  return drizzle(async (...args) => execute(...args), async (batch) => {
+    sqlite.exec('savepoint kit_batch')
+    try {
+      const results = batch.map(({ sql, params, method }) => execute(sql, params, method))
+      sqlite.exec('release kit_batch')
+      return results
+    } catch (error) {
+      sqlite.exec('rollback to kit_batch; release kit_batch')
+      throw error
+    }
   }) as unknown as Db
 }
 
-/** Opens the database a source names (see the module comment). */
+/** Opens the database a source names. @example const db = await openDb(postgresUrl) */
 export const openDb = async (source: DbSource): Promise<Db> => {
   if (isDb(source)) return source
   if (isDatabaseSync(source)) return nodeSqlite(source)
+  if (typeof source !== 'string') return openPostgres(source.postgres)
+  if (/^postgres(?:ql)?:\/\//i.test(source)) return openPostgres(source)
   if (/^[a-z]+:\/\//.test(source)) throw new Error(`openDb: ${source.split('//')[0]}// is not a file; open it with its Drizzle driver and pass the database in (Turso: drizzle-orm/libsql, D1: drizzle(env.DB) from drizzle-orm/d1)`)
   const { DatabaseSync } = await import('node:sqlite')
   if (source === ':memory:') return nodeSqlite(new DatabaseSync(source))
   const sqlite = new DatabaseSync(source.replace(/^file:/, ''))
   // A file writes through a write-ahead log, synced at checkpoints rather than on every commit: on a disk with slow
   // syncs a write goes from milliseconds to tens of microseconds. A power cut can lose the last commits, never the file
-  sqlite.exec('pragma journal_mode = wal; pragma synchronous = normal')
+  sqlite.exec('pragma busy_timeout = 250; pragma journal_mode = wal; pragma synchronous = normal')
   return nodeSqlite(sqlite)
 }
 
@@ -108,14 +124,51 @@ const READ_RECORDS = 'select feature, step from kit_migrations'
  */
 const recordedByDb = new WeakMap<Db, Map<string, Set<number>>>()
 
+type Steps = readonly string[] & { readonly postgres?: readonly string[] }
+
+/**
+ * Pairs the SQLite steps used by D1's file generator with the corresponding PostgreSQL steps.
+ * @example const STEPS = migrationSteps(['create table t (n integer)'], ['create table t (n bigint)'])
+ */
+export function migrationSteps<const T extends readonly string[]>(sqlite: T, postgres: readonly string[]): T & Steps {
+  if (sqlite.length !== postgres.length) throw new Error('Each SQLite migration needs a corresponding PostgreSQL step')
+  return Object.defineProperty([...sqlite], 'postgres', { value: [...postgres] }) as unknown as T & Steps
+}
+
+/**
+ * Serializes a write by name on PostgreSQL. SQLite already serializes writes, so there the callback must issue one statement.
+ * @example await serializedWrite(db, 'events', (tx) => tx.insert(events).values(event).returning())
+ */
+export const serializedWrite = async <T>(db: Db, name: string, write: (tx: Db) => Promise<T>): Promise<T> => {
+  if (!isPostgres(db)) return write(db)
+  return db.transaction(async (tx) => {
+    await tx.run(sql`select pg_advisory_xact_lock(hashtext(current_schema()), hashtext(${name}))`)
+    return write(tx)
+  })
+}
+
 const d1Of = (db: Db) => (is(db, DrizzleD1Database) ? (db as unknown as { $client: D1Client }).$client : null)
 
 /** Reads every record (making the table first): one batch on D1, the create and the read elsewhere. */
 const readRecorded = async (db: Db) => {
   const d1 = d1Of(db)
-  const rows = d1
-    ? ((await d1.batch([d1.prepare(CREATE_RECORDS), d1.prepare(READ_RECORDS)])) as { results: unknown[] }[])[1]!.results
-    : await db.run(sql.raw(CREATE_RECORDS)).then(() => db.all(sql.raw(READ_RECORDS)))
+  let rows: unknown[]
+  if (d1) {
+    rows = ((await d1.batch([d1.prepare(CREATE_RECORDS), d1.prepare(READ_RECORDS)])) as { results: unknown[] }[])[1]!.results
+  } else if (isPostgres(db)) {
+    try {
+      rows = await db.all(sql.raw(READ_RECORDS))
+    } catch (error) {
+      if ((error as { cause?: { code?: string } }).cause?.code !== '42P01') throw error
+      rows = await serializedWrite(db, 'kit_migrations', async (tx) => {
+        await tx.run(sql.raw(CREATE_RECORDS))
+        return tx.all(sql.raw(READ_RECORDS))
+      })
+    }
+  } else {
+    await db.run(sql.raw(CREATE_RECORDS))
+    rows = await db.all(sql.raw(READ_RECORDS))
+  }
   const recorded = new Map<string, Set<number>>()
   for (const row of rows as ([string, number] | { feature: string; step: number })[]) {
     const [feature, step] = Array.isArray(row) ? row : [row.feature, row.step]
@@ -134,6 +187,14 @@ const applyStep = async (db: Db, feature: string, number: number, step: string) 
     await d1.batch([...statementsOf(step).map((statement) => d1.prepare(statement)), record])
     return
   }
+  if (isPostgres(db)) {
+    return serializedWrite(db, 'kit_migrations', async (tx) => {
+      const applied = await tx.get(sql`select 1 from kit_migrations where feature = ${feature} and step = ${number}`)
+      if (applied) return
+      await tx.run(sql.raw(step))
+      await tx.run(sql`insert into kit_migrations (feature, step, applied_at) values (${feature}, ${number}, ${appliedAt})`)
+    })
+  }
   await db.transaction(async (tx) => {
     for (const statement of statementsOf(step)) await tx.run(sql.raw(statement))
     await tx.run(sql`insert into kit_migrations (feature, step, applied_at) values (${feature}, ${number}, ${appliedAt})`)
@@ -149,7 +210,8 @@ const applyStep = async (db: Db, feature: string, number: number, step: string) 
  * isolate or caller recorded it meanwhile (the primary key keeps it to once), the records are read again and the
  * migration goes on.
  */
-export const migrate = async (db: Db, feature: string, steps: readonly string[]) => {
+export const migrate = async (db: Db, feature: string, migrations: Steps) => {
+  const steps = isPostgres(db) && migrations.postgres ? migrations.postgres : migrations
   const isRecorded = (recorded: Map<string, Set<number>> | null | undefined, number: number) => Boolean(recorded?.get(feature)?.has(number))
   if (steps.every((_, index) => isRecorded(recordedByDb.get(db), index + 1))) return
   if (!recordedByDb.has(db)) await readRecorded(db)

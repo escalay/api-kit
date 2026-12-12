@@ -48,15 +48,52 @@ export type Task = { resultType?: 'task'; taskId: string; status: 'working' | 'i
 export type ToolResult = { content?: { type: string; text?: string; uri?: string; name?: string; title?: string }[]; structuredContent?: unknown; isError?: boolean; _meta?: Record<string, any> }
 type Rpc = { result?: any; error?: { code: number; message: string; data?: unknown } }
 
-/** The JSON-RPC answer in a body that is JSON or a server-sent event stream. */
-const answerOf = (type: string, text: string): Rpc => {
-  if (!type.includes('event-stream')) return JSON.parse(text) as Rpc
-  const events = text.split(/\n\n/).map((event) => event.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n')).filter(Boolean)
-  const found = events.map((data) => JSON.parse(data) as Rpc & { id?: unknown }).find((message) => message.id !== undefined)
-  if (!found) throw new CliError('The server sent no answer in its event stream.', EXIT.server)
-  return found
+/** Read up to the reply to our request, skipping progress notifications on the same stream. */
+const answerOf = async (response: Response): Promise<Rpc> => {
+  if (!response.headers.get('content-type')?.includes('event-stream')) return await response.json() as Rpc
+  const reader = response.body?.getReader()
+  if (!reader) throw new CliError('The server sent an empty event stream.', EXIT.server)
+  const decoder = new TextDecoder()
+  let pending = ''
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      const events = (pending + decoder.decode(value, { stream: !done })).split(/\r?\n\r?\n/)
+      pending = done ? '' : events.pop()!
+      for (const event of events) {
+        const data = event.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n')
+        if (!data) continue
+        const message = JSON.parse(data) as Rpc & { id?: unknown }
+        if (message.id === 1 || (message.id == null && message.error)) return message
+      }
+      if (done) throw new CliError('The server sent no answer in its event stream.', EXIT.server)
+    }
+  } finally {
+    void reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
 }
 
+/**
+ * The same envelope for unauthenticated discovery during sign-in and the authenticated client.
+ * @example await fetch(endpoint, mcpRequest('server/discover', {}))
+ */
+export const mcpRequest = (method: string, params: Record<string, unknown>, token?: string, signal?: AbortSignal): RequestInit => ({
+  method: 'POST',
+  redirect: 'error',
+  signal,
+  headers: {
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': PROTOCOL,
+    'mcp-method': method,
+    ...(method === 'tools/call' ? { 'mcp-name': String(params.name) } : {}),
+    ...(method === 'resources/read' ? { 'mcp-name': String(params.uri) } : {}),
+    ...(method.startsWith('tasks/') ? { 'mcp-name': String(params.taskId) } : {}),
+  },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientCapabilities': { extensions: { [TASKS_EXTENSION]: {} } } } } }),
+})
 export type McpClientOptions = {
   url: string
   /** The bearer to send; called again after `refresh` says it found a new one. */
@@ -74,46 +111,37 @@ export const mcpClient = ({ url, bearer, refresh, fetch: send, signIn }: McpClie
     const token = await bearer()
     let response: Response
     try {
-      response = await send(endpoint, {
-        method: 'POST',
-        signal,
-        headers: {
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          'mcp-protocol-version': PROTOCOL,
-          'mcp-method': method,
-          ...(method === 'tools/call' ? { 'mcp-name': String(params.name) } : {}),
-          ...(method === 'resources/read' ? { 'mcp-name': String(params.uri) } : {}),
-          ...(method.startsWith('tasks/') ? { 'mcp-name': String(params.taskId) } : {}),
-        },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientCapabilities': { extensions: { [TASKS_EXTENSION]: {} } } } } }),
-      })
+      response = await send(endpoint, mcpRequest(method, params, token, signal))
     } catch (error) {
       if (signal?.aborted) throw signal.reason instanceof CliError ? signal.reason : new CliError('Stopped.', EXIT.interrupted)
       throw new CliError(`Could not reach ${url}: ${error instanceof Error ? error.message : String(error)}`, EXIT.server)
     }
-    if ((response.status === 401 || response.status === 403) && !retried && refresh && (await refresh())) return post(method, params, signal, true)
-    const text = await response.text()
+    if ([401, 403, 404].includes(response.status)) void response.body?.cancel().catch(() => undefined)
+    if (response.status === 401 && !retried && refresh && (await refresh())) return post(method, params, signal, true)
     if (response.status === 401 || response.status === 403) throw new CliError(`${response.status === 401 ? 'Not signed in' : 'Not allowed'} at ${url}: ${signIn}`, EXIT.signIn, { title: 'Not signed in', status: response.status })
     if (response.status === 404) throw new CliError(`No MCP server at ${endpoint} (404): check the address`, EXIT.server)
-    if (!response.ok) {
-      const problem = (() => {
-        try {
-          return JSON.parse(text) as Problem
-        } catch {
-          return undefined
-        }
-      })()
-      throw new CliError(problem?.title ? problemLine({ ...problem, status: response.status }) : `${endpoint} answered ${response.status}`, exitFor(response.status), problem ? { ...problem, status: response.status } : undefined)
+    const answer = await answerOf(response).catch((error: unknown) => {
+      if (signal?.aborted) throw signal.reason instanceof CliError ? signal.reason : new CliError('Stopped.', EXIT.interrupted)
+      if (error instanceof CliError) throw error
+      throw new CliError(`${endpoint} answered ${response.status} without a valid MCP response`, response.ok ? EXIT.server : exitFor(response.status))
+    })
+    if (!answer || typeof answer !== 'object' || ('id' in answer && answer.id !== 1 && !(answer.id == null && answer.error))) throw new CliError('The MCP response did not match the request.', EXIT.server)
+    if (answer.error?.code === -32022) {
+      const versions = (answer.error.data as { supported?: unknown } | undefined)?.supported
+      const supported = Array.isArray(versions) ? versions.filter((v) => typeof v === 'string').join(', ') : ''
+      throw new CliError(`This CLI speaks MCP ${PROTOCOL}. ${endpoint} supports ${supported || 'a different version'}. Install a compatible CLI.`, EXIT.server)
     }
-    const answer = answerOf(response.headers.get('content-type') ?? '', text)
+    if (!response.ok && !answer.error) {
+      const problem = answer as Partial<Problem>
+      throw new CliError(problem.title ? problemLine({ ...problem, status: response.status } as Problem) : `${endpoint} answered ${response.status}`, exitFor(response.status), problem.title ? { ...problem, status: response.status } as Problem : undefined)
+    }
     if (answer.error) {
       // A route's failure inside a read comes back as `404 not_found …` in the message
       const status = Number(answer.error.message.match(/^(\d{3}) /)?.[1] ?? 0)
       if (status) throw new CliError(answer.error.message, exitFor(status), { title: answer.error.message, status })
       throw new CliError(answer.error.message, answer.error.code === -32602 ? EXIT.usage : EXIT.server)
     }
+    if (!answer.result || typeof answer.result !== 'object') throw new CliError(`${endpoint} sent no MCP result.`, EXIT.server)
     return answer.result
   }
 

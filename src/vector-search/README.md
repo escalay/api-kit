@@ -61,7 +61,9 @@ Routes: `GET {path}?q=&by=look|meaning|both` (words, one embedding), `POST {path
 | `minZ` | `{ look?, meaning?, picture? }` | `max(3.5, √(2 ln n) − 0.5)`; `picture` 2.5 | how far a row must stand out, per space for words, and for a picture |
 | `minScore` | `{ look?, meaning? }` | none | a raw-similarity floor on top of `minZ`, per space |
 | `imageHosts` | string[] | none | exact hostnames a JSON `image` URL may come from over https (no redirects); data URLs and the API's own image links always work |
-| `hourlyLimit` | number | 600 | calls per caller per hour on the paid routes (words and pictures); 0 turns the limit off |
+| `hourlyLimit` | number | 600 | calls per caller per hour on the paid routes (words and pictures). Set to 0 to turn off |
+| `guards` | `GuardStore` | in memory | pass `await dbGuardStore(db)` to share a caller's limit across instances |
+| `imageTimeoutMs` | number | 10,000 | deadline in milliseconds for image URLs, including reading the body |
 | `pictures` | boolean | true | false for a catalog with no pictures: no picture route, no picture tool |
 | `example` | string | `'a fox made of triangles'` | the example query in the spec and the guide: one this catalog answers well |
 | `offers` | `('look' \| 'meaning')[]` | both | the spaces this catalog has at all: a text-only catalog offers `['meaning']`, so `by=look` isn't advertised |
@@ -113,6 +115,8 @@ sequenceDiagram
   hold a colon (`episode:<slug>`) work. It always answers, closest first, without the item itself.
 - A picture by URL is one of the API's own image links (fetched in-process with the caller's credentials) or an https
   URL on `imageHosts`; a server never fetches an arbitrary URL.
+- On apps that accept an `Idempotency-Key`, set `createAgentApi({ bodyLimit: 12 * 1024 * 1024, … })` so the global
+  guard bounds requests before hashing. This example allows room for base64 and JSON around an 8 MiB picture.
 - Standard: `docs/STANDARD.md` §15
 
 ## Failure modes
@@ -126,7 +130,8 @@ sequenceDiagram
 | 503 `upstream` | the embedding service failed for another reason: retry in a minute |
 | 400 "A picture by URL must be one of this API's own image links…" | a URL not on `imageHosts`, not https, or not the API's own |
 | 400 "Could not fetch an image from …" | the URL didn't answer an image |
-| 413 | a picture over 8 MB |
+| 413 | a picture over 8 MiB or a request larger than the encoded image and JSON wrapper |
+| 503 `upstream` when loading a picture | the image request timed out or was cancelled. Retry or upload the picture directly |
 | 415 | an upload that is not PNG, JPEG, WebP or GIF |
 | 404 "No look vector for …" | the likeness route's id is not in the catalog, or not embedded yet |
 | 200 with no results and `_embedded.closest` | nothing stands out: the nearest rows below the bar, which are not matches |
@@ -135,8 +140,9 @@ sequenceDiagram
 
 - Every search scores every row of a space in memory: the cost grows with the catalog.
 - z is measured over the whole catalog, filters applied after: a narrow filter can leave few rows above a z bar.
-- `hourlyLimit` counts in the in-memory guard store, so per process (per isolate on Workers).
-- A picture: PNG, JPEG, WebP or GIF, at most 8 MB; turning it into a data URL needs `sharp` (vectors part).
+- Without `guards`, each process or Worker isolate counts its own paid calls. Likeness by ID stays free.
+- Upload PNG, JPEG, WebP or GIF up to 8 MiB. The route bounds the request before parsing, checks the file or
+  decoded data URL and stops reading an oversized remote image. Converting pictures needs `sharp` (vectors part).
 
 ## Tests
 
@@ -144,6 +150,7 @@ sequenceDiagram
   three tools.
 - `test/vector-search.test.ts` over `test/logos-fixture.ts`: words, pictures, likeness, the bar, filters, failures, the
   tools.
+- `test/vector-limits.test.ts` covers shared quotas, upload limits, base64 padding and stalled responses.
 
 ## Upgrading
 

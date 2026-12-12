@@ -17,7 +17,7 @@ export const keysRepo = (db: Db) => ({
     if (!row) return undefined
     const now = new Date()
     if (!row.lastUsedAt || now.getTime() - Date.parse(row.lastUsedAt) >= HOUR) await db.update(apiKeys).set({ lastUsedAt: now.toISOString() }).where(eq(apiKeys.id, row.id))
-    return { name: row.name, scopes: row.scopes.split(' ').filter(Boolean) }
+    return { keyId: row.id, name: row.name, scopes: row.scopes.split(' ').filter(Boolean) }
   },
 })
 

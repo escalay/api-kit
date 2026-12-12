@@ -1,0 +1,28 @@
+name: Protocol revisions
+on:
+  schedule:
+    - cron: '27 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Compare supported versions and schemas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '### Protocol revisions' >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          node scripts/check-protocols.mjs | tee /dev/stderr | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"

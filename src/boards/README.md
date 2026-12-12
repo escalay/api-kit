@@ -1,6 +1,6 @@
 # boards
 
-The owner's own collections of the app's items for a project, with a note per item: the part of a read-only catalog you can write, as routes and MCP tools, and the reference shape of a kit feature (`kit feature` makes the same folders).
+Boards collect catalog items and a note per item. The same operations work over HTTP and MCP.
 
 ## Use it when
 
@@ -9,8 +9,7 @@ The owner's own collections of the app's items for a project, with a note per it
 
 ## Don't use it when
 
-- Each person needs their own boards: **boards are single-owner**, one set per deployment, and every caller with
-  `read` sees every board. Keep your own feature, in this shape, with an owner column.
+- Each board needs a membership list and roles. Keep a membership table and your own feature for that policy.
 - The boards also list other things (curated collections beside the owner's): keep your own feature, in this shape.
 
 ## Add it
@@ -19,7 +18,7 @@ The owner's own collections of the app's items for a project, with a note per it
 npx @escalay/kit add boards
 ```
 
-Needs `db` and `mcp` (and through them `core`). Imported from `./kit/index.js`, like `people` and `setup`. The browser side is
+Needs `db`, `mcp` and `pagination` (and through them `core`). Imported from `./kit/index.js`, like `people` and `setup`. The browser side is
 `boards-client` and `boards-react` (browser README).
 
 ## Wire it
@@ -30,6 +29,31 @@ import { boardTools, registerBoards } from './kit/index.js'
 await registerBoards(app, { db, item: RecipeCardSchema, refExample: 'recipe:soup', itemOf: (ref, origin) => cardOfRef(ref, origin), suggestions })
 const tools = boardTools({ noun: 'recipes', label: (recipe) => recipe.title, refExample: 'recipe:soup', suggestions: true })
 ```
+
+### Separate boards by owner
+
+Give `ownerOf` a stable mapping from each authenticated caller to the account that owns its boards. A person
+and their agent can share the same ID. Return `null` to deny access. The API never accepts an owner ID in a request.
+For an existing deployment, pause board writes and assign each existing board before enabling the mapping.
+An assignment succeeds only once. The shared collection sees only unassigned rows.
+
+```ts
+await migrate(db, 'boards', BOARDS_MIGRATIONS)
+const shared = boardsRepo(db)
+for (const { boardId, ownerId } of assignments) await shared.assignOwner(boardId, ownerId)
+
+await registerBoards(app, {
+  db, item: RecipeCardSchema, refExample: 'recipe:soup', itemOf: cardOfRef, pageSize: 50,
+  ownerOf: (caller) => accountIdFor(caller),
+})
+```
+
+### Request a page
+
+Use `GET /api/boards?limit=20` to page boards and `GET /api/boards/{id}?limit=20` to page the entries
+on one board. Follow `_links.next.href` until it disappears. A board's `items` counts all its entries.
+The `list_boards` and `get_board` tools accept `limit` and `cursor`. Repeat the call with the same
+filter and the cursor in the reply. The browser client collects the pages for `list` and `get`.
 
 ### In an app made by `kit init`
 
@@ -80,6 +104,8 @@ Writes need `write`. A PUT with no body, whatever its `content-type`, is `{}`: t
 | Option | Type | Default | What it does |
 |---|---|---|---|
 | `db` | `Db` | required | the app's database; the boards tables are migrated into it |
+| `ownerOf` | `(caller: Caller) => string \| null`, or a promise of it | shared collection | resolves a stable owner ID for every request |
+| `pageSize` | integer from 1 to 200 | all | default number of boards or items per page when the request omits `limit` |
 | `item` | zod schema | required | the OpenAPI schema of an item's card |
 | `itemOf` | `(ref, origin) => card \| null`, or a promise of it | required | a ref → the app's card, or null when it left the catalog (a save of it is a 404); awaited, so it may look the ref up in the database |
 | `refExample` | string | required | the app's own ref (`recipe:soup`), shown in the routes' parameters |
@@ -105,7 +131,7 @@ The feature shape (copy it for your own features):
 | File | What |
 |---|---|
 | `schema.ts` | the Drizzle tables (`boards`, `boardItems`) and `BOARDS_MIGRATIONS` (step 1 = its tables) |
-| `repo.ts` | `boardsRepo(db)`: the only queries, nothing about HTTP |
+| `repo.ts` | `boardsRepo(db, ownerId?)` scopes queries to one owner or the shared collection. `boardsRepo(db).assignOwner(id, ownerId)` assigns an unowned board and returns whether it changed |
 | `routes.ts` | `boardRoutes(config)`: the `createRoute` contracts and their schemas |
 | `handlers.ts` | `boardHandlers(config, repo)`: request → repo → HAL; a missing board or item is a `ProblemError` |
 | `tools.ts` | `boardTools`: `list_boards`, `create_board`, `get_board`, `save_to_board`, `remove_from_board`, `board_suggestions`; on the command line `board list`, `board create`, `board view`, `board save`, `board remove`, `board suggestions`; `toolset` puts them in an MCP toolset (`{ toolset: 'admin' }`), else they stay in `core` |
@@ -137,8 +163,8 @@ sequenceDiagram
 
 - A ref is `<type>:<id>`; the id may hold colons (`segment:episode:intro:2`). Build and read refs with
   `boardRef` / `parseBoardRef`, never by hand.
-- **Boards are single-owner**: one set per deployment, and every caller with `read` (a key, an agent, a member) sees
-  every board; every caller with `write` changes them.
+- By default every caller with `read` sees the shared boards and every caller with `write` can change them.
+  With `ownerOf`, only callers mapped to the same owner can see, suggest or change that owner's boards.
 - `PUT …/items/{ref}` adds the item or changes its note, idempotent also when two arrive together (the insert
   decides: one is 201, the other 200). Its note: left out (or blank) keeps the one it has, `null` clears it, text sets
   it. `save_to_board` and the browser client's `save(id, ref, note)` take the same three.
@@ -148,14 +174,16 @@ sequenceDiagram
 
 | The caller sees | Why |
 |---|---|
-| 404 "No board …" | the board id doesn't exist: `GET /api/boards` lists them |
+| 404 "No board …" | the board is absent or belongs to someone else |
+| 403 on a board request | `ownerOf` returned no owner for this caller |
+| `registerBoards` reports unassigned boards | assign all existing boards before enabling `ownerOf` |
 | 404 "No item … in the catalog" | `itemOf` gave null for the ref: add items by the ref their search results and links give |
 | 400 on `ref` | the ref doesn't match `refPattern` (`<type>:<id>`): a bare id, say |
 | 403 `insufficient_scope` | a write with a `read` token |
 
 ## Limits
 
-- One set of boards per deployment (single-owner).
+- A page holds 1 to 200 entries. A cursor belongs to one path, owner, sort and item filter.
 - A board's items are references: deleting a board leaves the catalog as it was, and an item that left the catalog shows
   with `item: null`.
 - Node and Workers, on any database `openDb` opens.
@@ -163,6 +191,7 @@ sequenceDiagram
 ## Tests
 
 - `toolsRun` (testing part) runs the board tools: make a board first, put deleting tools last.
+- `test/boards-owners.test.ts` checks assignment, isolation and paging.
 - `test/boards.test.ts` (routes, racing PUTs, notes), `test/boards-ui.test.tsx` (the browser client and hooks), and
   `test/db.test.ts` (a state file from before Drizzle adopted).
 

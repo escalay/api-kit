@@ -22,6 +22,10 @@ Needs `db` and `mcp` (for the tool).
 
 ## Wire it
 
+### In an app made by `kit init`
+
+`kit add telemetry --wire` adds a local report preview and a tool to inspect it. Set the collector URL and report fields in `src/features/telemetry/index.ts` before scheduling `sendDaily`. The generated app sends nothing.
+
 ```ts
 const usage = telemetry({
   product: 'notes', schemaVersion: 1, version: VERSION, url: 'https://pulse.example.com',

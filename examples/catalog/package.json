@@ -1,0 +1,45 @@
+{
+  "name": "forma-catalog",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "kit": "node scripts/kit.mjs",
+    "build": "pnpm kit && vite build",
+    "start": "node --import tsx src/server.ts",
+    "check": "pnpm build && tsc --noEmit && vitest run",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
+    "@hono/node-server": "^2.1.11",
+    "@hono/zod-openapi": "^1.6.4",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@scalar/hono-api-reference": "^0.12.31",
+    "@simplewebauthn/server": "^14.2.0",
+    "drizzle-orm": "0.45.4",
+    "hono": "^5.0.1",
+    "jose": "^6.3.1",
+    "sharp": "^0.35.6",
+    "tsx": "4.23.15",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "packageManager": "pnpm@12.29.0"
+}

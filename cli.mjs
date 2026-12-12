@@ -9,7 +9,7 @@
  *   kit <command> --help                      that command's lines from this list (-h too)
  *   kit list                                  parts, what they need, which are installed; then the root items
  *   kit add core guide mcp testing [--dir src/kit] [--web-dir ../web] [--install]
- *   kit add people setup boards sharing --wire [--items <feature>] [--spaces <feature>] [--no-install]
+ *   kit add people setup boards sharing keys telemetry a2a --wire [--items <feature>] [--spaces <feature>] [--skills <feature>] [--no-install]
  *                                             --wire also wires each part into an app made by init: its feature files,
  *                                             src/app.ts, server.ts, worker.ts, the settings' files, at the markers init
  *                                             leaves; twice changes nothing. An app without them (or with the kit's
@@ -23,19 +23,26 @@
  *                                             --force takes the kit's file over your edit in the parts named (`kit` names
  *                                             the generated index.ts), and names each edit it overwrites or keeps; naming
  *                                             no part, it refuses while it would overwrite an edit: --force --all takes them all
+ *   kit update --merge [--dir src/kit] [--base <old src>] [--apply <patch>]
+ *                                             preview a three-way merge on stdout (Git, and npm unless --base).
+ *                                             Save the patch, resolve conflicts there and pass it to --apply.
+ *   kit update --scaffold [--dir src/kit]     refresh only tracked, unedited CI, pre-push hook and Dockerfile
  *   kit upgrading [--dir src/kit] [--from <version>]
  *                                             what changed for the parts in kit.json since its version (or --from), up to
  *                                             this kit, and what to do: their notes from the kit's docs/upgrading.md, part by part;
  *                                             first, each edit the kit changed too in a part whose notes name a fix
- *   kit doctor [--dir src/kit] [--adopt] [--keep <file…>]
+ *   kit doctor [--dir src/kit] [--json] [--adopt] [--keep <file…>]
+ *                                             --json reports versions, file states, scaffold, notes and findings without writing
  *                                             missing files, edited files, parts behind this kit; exits 1 with a fix per line (a note never fails it),
  *                                             the count naming where they are; first, this kit's version when the copy is another's;
  *                                             --keep records those edited files as kept in kit.json: a note while they stay so
  *   kit adopt [--dir src/kit]                 write kit.json for parts copied without it (by the shadcn CLI)
- *   kit init <dir> [--preset api|app] [--title "My API"] [--runtime both|cloudflare|node] [--bare] [--no-git] [--no-install] [--yes]
+ *   kit init <dir> [--preset api|app] [--title "My API"] [--runtime both|cloudflare|node] [--database sqlite|postgres] [--bare] [--no-git] [--no-install] [--yes]
  *                                             a new app: features/, the kit in src/kit, tests; Node (server.ts, a
  *                                             container) and/or Workers (worker.ts, D1); then pnpm install, format and
  *                                             migrations, so its gate passes as made (--no-install leaves them to you).
+ *                                             --database postgres needs DATABASE_URL on Node and HYPERDRIVE_ID at
+ *                                             Worker deploy. Local Worker development and tests still use D1.
  *                                             It never asks; --yes is accepted
  *   kit feature <plural-name> [--app .] [--switch] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
  *                                             a new feature folder (schema, repo, routes, handlers, tools), listed;
@@ -97,7 +104,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -144,6 +151,12 @@ const dirArg = valueOf('--dir') ?? 'src/kit'
 const webDirArg = valueOf('--web-dir')
 /** Flags that take the next argument as their value, so it is never read as a name. */
 const VALUE_FLAGS = new Set([...ITEMS.flatMap((item) => item.meta?.wiring?.wire?.over?.flag ?? []), '--fields', '--singular', '--under', '--toolset', '--set', '--dir', '--web-dir', '--title', '--runtime', '--preset', '--app', '--from', '--out', '--package', '--bin', '--repo', '--merge', '--checks', '--branch', '--subdir', '--private', '--public', '--product', '--licensee', '--plan', '--grants', '--days', '--instance'])
+if (command === 'init') VALUE_FLAGS.add('--database')
+if (command === 'update') {
+  VALUE_FLAGS.delete('--merge')
+  VALUE_FLAGS.add('--base')
+  VALUE_FLAGS.add('--apply')
+}
 const names = rest.filter((arg, index) => !arg.startsWith('--') && !VALUE_FLAGS.has(rest[index - 1]))
 const dir = resolve(process.cwd(), dirArg)
 /** The app the kit folder belongs to: `--app`, else the nearest folder at or above `--dir` with a package.json; null when none. */
@@ -184,12 +197,12 @@ const sourceOf = (key) => (key.startsWith(WEB) ? key.slice(WEB.length) : key)
 const pathOf = (key, webDir) => (key.startsWith(WEB) && webDir ? join(resolve(dir, webDir), key.slice(WEB.length)) : join(dir, key))
 
 /** index.ts re-exports every installed module that isn't its own entry point (mcp, testing, the browser modules). */
-const indexFor = (modules) =>
+const indexFor = (modules, registry = REGISTRY) =>
   modules
-    .filter((name) => !REGISTRY[name].entry)
+    .filter((name) => !registry[name].entry)
     .flatMap((name) => {
-      const own = REGISTRY[name].files.find((file) => file.endsWith('/index.ts'))
-      return own ? [own] : REGISTRY[name].files.filter((file) => /\.tsx?$/.test(file))
+      const own = registry[name].files.find((file) => file.endsWith('/index.ts'))
+      return own ? [own] : registry[name].files.filter((file) => /\.tsx?$/.test(file))
     })
     .sort()
     .map((file) => `export * from './${file.replace(/\.ts$/, '.js')}'`)
@@ -206,14 +219,52 @@ const expectedFiles = (modules, webDir) => {
 const readLock = () => {
   if (!existsSync(lockPath)) return null
   const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
+  for (const file of [...Object.keys(lock.files), ...Object.keys(lock.kept ?? {})]) {
+    if (!/^(?:@web\/)?(?:[\w.-]+\/)*[\w.-]+$/.test(file) || file.split('/').some((part) => part === '.' || part === '..')) throw new Error('Invalid file path in kit.json')
+  }
   if (!lock.webDir) return lock
   const flat = { 'web/search-client.ts': 'browser/search-client.ts', 'web/search-react.ts': 'browser/search-react.ts', 'web/boards-client.ts': 'browser/boards-client.ts', 'web/boards-react.ts': 'browser/boards-react.ts', 'web/refs.ts': 'boards/refs.ts', 'web/vector-search-block.tsx': 'browser/vector-search-block.tsx' }
   const keyFor = (key) => (flat[key] ? `${WEB}${flat[key]}` : key.startsWith('web/') && WEB_FILES.has(key.slice(4)) ? WEB + key.slice(4) : key)
   return { ...lock, files: Object.fromEntries(Object.entries(lock.files).map(([key, hash]) => [keyFor(key), flat[key] ? null : hash]).filter(([, hash]) => hash !== null)) }
 }
-/** `kept` is the edits `doctor --keep` recorded: each file's hash as it was kept. */
-const writeLock = (modules, hashes, webDir, version = VERSION, kept = {}) =>
-  writeFileSync(lockPath, JSON.stringify({ $comment: 'Written by @escalay/kit; hashes are of the files as the kit last wrote them.', source: SOURCE, version, modules, ...(webDir ? { webDir } : {}), files: Object.fromEntries(Object.entries(hashes).sort()), ...(Object.keys(kept).length ? { kept: Object.fromEntries(Object.entries(kept).sort()) } : {}) }, null, 2) + '\n')
+/** Only a partial upgrade needs per-file versions. The common version still determines the notes an app sees. */
+const writeLock = (modules, hashes, webDir, version = VERSION, kept = {}, prior = null) => {
+  const files = Object.fromEntries(Object.entries(hashes).sort())
+  const fileVersions = {}
+  if (prior && version !== VERSION) {
+    for (const [file, hash] of Object.entries(files)) {
+      const base = prior.files[file] === hash ? prior.fileVersions?.[file] ?? prior.version : VERSION
+      if (base !== version) fileVersions[file] = base
+    }
+  }
+  const keptIndex = prior?.files?.['index.ts'] && prior.files['index.ts'] === files['index.ts'] && files['index.ts'] !== sha(indexFor(modules))
+  const lock = {
+    $comment: 'Written by @escalay/kit; hashes are of the files as the kit last wrote them.',
+    source: SOURCE, version, modules, ...(webDir ? { webDir } : {}), files,
+    ...(keptIndex ? { indexModules: prior.indexModules ?? prior.modules } : {}),
+    ...(Object.keys(kept).length ? { kept: Object.fromEntries(Object.entries(kept).sort()) } : {}),
+    ...(Object.keys(fileVersions).length ? { fileVersions } : {}),
+    ...(prior?.scaffold ? { scaffold: prior.scaffold } : {}),
+  }
+  saveLock(lockPath, lock)
+}
+
+/** Stage a replacement alongside the original so an interrupted write leaves the old file intact. */
+const replaceFile = (path, text) => {
+  const temp = path + '.' + randomBytes(8).toString('hex')
+  try {
+    writeFileSync(temp, text, { flag: 'wx', mode: lstatSync(path, { throwIfNoEntry: false })?.mode })
+    renameSync(temp, path)
+  } catch (error) {
+    if (error.code !== 'EEXIST') rmSync(temp, { force: true })
+    throw error
+  }
+}
+
+const saveLock = (path, lock) => {
+  const text = JSON.stringify(lock, null, 2) + '\n'
+  if (textOf(path) !== text) replaceFile(path, text)
+}
 
 const localHash = (key, webDir) => (existsSync(pathOf(key, webDir)) ? sha(readFileSync(pathOf(key, webDir), 'utf8')) : null)
 /** The kept edits still on disk as they were kept: one taken from the kit, or changed since, is no longer kept. */
@@ -277,12 +328,15 @@ const statusOf = (lock, expected) =>
     const local = existsSync(path) ? sha(readFileSync(path, 'utf8')) : null
     const recorded = lock.files[file] ?? null
     const kit = expected[file] === undefined ? null : sha(expected[file])
-    if (local !== null && local === kit) return { file, state: 'unchanged', edited: false, changed: false }
-    const edited = local !== null && recorded !== null && local !== recorded
-    // A part's file is fixed per kit version, so at kit.json's version an edited one's other hash is a wrong record; index.ts also follows the parts
-    const changed = kit !== recorded && !(edited && lock.version === VERSION && file !== 'index.ts')
-    const state = local === null ? 'missing' : recorded === null ? 'new in kit' : kit === null ? 'dropped by kit' : edited && changed ? 'both changed' : edited ? 'you edited' : changed ? 'kit changed' : 'unchanged'
-    return { file, state, edited, changed }
+    if (local !== null && local === kit) return { file, local, state: 'unchanged', edited: false, changed: false }
+    const edited = local !== null && local !== recorded
+    // Older CLIs could stamp a new version while retaining a real earlier hash. Only malformed hashes are repairable here.
+    const malformed = recorded && !/^[a-f0-9]{64}$/.test(recorded)
+    const changed = kit !== recorded && !(edited && malformed && lock.version === VERSION && file !== 'index.ts')
+    if (kit === null) return { file, local, state: 'dropped by kit', edited, changed }
+    if (recorded === null) return { file, local, state: local === null ? 'new in kit' : 'untracked', edited, changed }
+    if (local === null) return { file, local, state: 'missing', edited, changed }
+    return { file, local, state: edited ? (changed ? 'both changed' : 'you edited') : 'kit changed', edited, changed }
   })
 
 /** What to do with files you edited that the kit changed too; `--force` names their parts, so it overwrites no other edit. */
@@ -308,7 +362,10 @@ const findingsOf = (lock) => {
   return [
     ...statuses.filter(({ state }) => state === 'missing').map(({ file }) => `missing  ${file}: \`kit update --dir ${dirArg}\` writes it again`),
     ...statuses
-      .filter(({ edited }) => edited)
+      .filter(({ state }) => state === 'untracked')
+      .map(({ file }) => `untracked ${file}: this path already belongs to the app. Move it before updating or explicitly take \`${forceCommand([partOf(file, lock.modules)])}\``),
+    ...statuses
+      .filter(({ state }) => state === 'you edited' || state === 'both changed')
       .map(({ file, state }) => (state === 'both changed' ? `edited   ${file}: you edited it, and kit ${VERSION} changed it: ${keptFix([partOf(file, lock.modules)])}` : `edited   ${file}: yours to keep; \`kit diff --dir ${dirArg} --patch\` shows the change, \`${forceCommand([partOf(file, lock.modules)])}\` takes the kit's`)),
     ...behind.map((part) => `behind   ${part} was copied from kit ${lock.version} and kit ${VERSION} changed it: \`kit diff --dir ${dirArg} --patch\`, then \`kit update --dir ${dirArg}\``),
     ...(lock.version !== VERSION && !behind.length && !kept.length ? [`behind   kit.json says kit ${lock.version}, this is ${VERSION} with the same files: \`kit update --dir ${dirArg}\` records it`] : []),
@@ -328,7 +385,7 @@ const keepEdits = (lock) => {
   if (!names.length) fail(`name the edited files to keep, as doctor names them: \`kit doctor --dir ${dirArg} --keep core/guards.ts\``)
   const edited = statusOf(lock, expectedFiles(lock.modules, lock.webDir)).filter(({ state }) => state === 'you edited').map(({ file }) => file)
   for (const file of names) if (!edited.includes(file)) fail(`${file} is not an edit doctor can keep (only "edited … yours to keep" lines): ${edited.join(', ') || 'none here'}`)
-  writeLock(lock.modules, lock.files, lock.webDir, lock.version, { ...keptOf(lock), ...Object.fromEntries(names.map((file) => [file, localHash(file, lock.webDir)])) })
+  writeLock(lock.modules, lock.files, lock.webDir, lock.version, { ...keptOf(lock), ...Object.fromEntries(names.map((file) => [file, localHash(file, lock.webDir)])) }, lock)
   console.log(`Kept ${names.join(', ')} in kit.json: doctor notes ${names.length === 1 ? 'it' : 'them'} until ${names.length === 1 ? 'it changes' : 'they change'} or the kit changes ${names.length === 1 ? 'it' : 'them'} too`)
 }
 
@@ -389,14 +446,178 @@ const adopt = () => {
   if (absent.length) console.log(`Recorded ${absent.join(', ')} too (they are required): \`kit update --dir ${dirArg}\` copies them`)
 }
 
+// ---- Upgrading an edited copy ----
+
+const updateOptions = () => {
+  const allowed = ['--dir', '--app', '--force', '--all', '--merge', '--base', '--apply', '--scaffold']
+  for (const arg of rest.filter((one) => one.startsWith('--'))) {
+    const option = arg.split('=')[0]
+    if (!allowed.includes(option) || (arg.includes('=') && !VALUE_FLAGS.has(option))) fail(`unknown option for update: ${arg}`)
+    if (VALUE_FLAGS.has(option) && (!valueOf(option) || valueOf(option).startsWith('--'))) fail(`update ${option} needs a value`)
+  }
+  if (flags.has('--scaffold') && (names.length || ['--merge', '--force', '--all'].some((key) => flags.has(key)))) fail('update --scaffold takes no parts, --force or --merge')
+  if (flags.has('--merge') && (flags.has('--force') || flags.has('--all'))) fail('update --merge refuses --force and --all')
+  if ((valueOf('--apply') || valueOf('--base')) && !flags.has('--merge')) fail('--apply and --base need update --merge')
+  if (flags.has('--all') && !flags.has('--force')) fail('--all needs --force')
+}
+
+/** A linked destination isn't a kit-owned file, even if its contents match the recorded hash. */
+const linked = (root, path) => {
+  for (let at = path; ; at = dirname(at)) {
+    if (lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return true
+    if (at === root) return false
+    if (at === dirname(at)) return true
+  }
+}
+
+const writableCopy = (file, webDir) => {
+  const root = file.startsWith(WEB) && webDir ? resolve(dir, webDir) : dir
+  if (linked(root, pathOf(file, webDir))) fail(`refusing to write through a link: ${file}`)
+}
+
+/** Read the old source from an explicit directory or the exact published package. No package code runs. */
+const oldSource = (work, lock, file) => {
+  const version = lock.fileVersions?.[file] ?? lock.version
+  const name = sourceOf(file)
+  const base = valueOf('--base')
+  let text
+  const indexModules = lock.indexModules ?? lock.modules
+  const generated = name === 'index.ts' && indexModules.every((part) => REGISTRY[part]) ? indexFor(indexModules) : null
+  if (generated && sha(generated) === lock.files[file]) return generated
+  if (base) text = textOf(join(base, name))
+  else {
+    if (!isVersion(version)) throw new Error(`unverified base version for ${file}`)
+    const archive = join(work, `escalay-kit-${version}.tgz`)
+    if (!existsSync(archive)) {
+      const pack = spawnSync('npm', ['pack', '--silent', '--ignore-scripts', `${SOURCE}@${version}`], { cwd: work, timeout: 60_000 })
+      if (pack.status !== 0 || !existsSync(archive)) throw new Error(`could not fetch ${SOURCE}@${version} for ${file}. Pass --base <old src> for a local copy.`)
+    }
+    const fromPackage = (path) => {
+      const result = spawnSync('tar', ['-xOzf', archive, `package/${path}`], { cwd: work, encoding: 'utf8' })
+      return result.status === 0 ? result.stdout : null
+    }
+    if (name === 'index.ts') {
+      const items = JSON.parse(fromPackage('registry.json'))?.items ?? []
+      const registry = Object.fromEntries(items.map((item) => [item.name, { entry: item.meta?.entry, files: item.files.map((part) => part.path.replace(/^src\//, '')) }]))
+      if (indexModules.every((part) => registry[part])) text = indexFor(indexModules, registry)
+    } else text = fromPackage('src/' + name)
+  }
+  if (text == null || sha(text) !== lock.files[file]) throw new Error(`could not verify the base of ${file} at kit ${version}. Pass --base <old src> with the original file.`)
+  return text
+}
+
+const mergeInput = (expected, lock) => sha(JSON.stringify([
+  VERSION, textOf(lockPath), Object.keys({ ...lock.files, ...expected }).sort().map((file) => [file, localHash(file, lock.webDir), expected[file] === undefined ? null : sha(expected[file])]),
+]))
+
+/** Show conflicts as replacements so every conflict line in the patch is editable, including the app's side. */
+const conflictPatch = (file, original, proposed) => {
+  const lines = (text, prefix) => text.split(/(?<=\n)/).map((line) => prefix + line + (line.endsWith('\n') ? '' : '\n\\ No newline at end of file\n'))
+  const minus = lines(original, '-')
+  const plus = lines(proposed, '+')
+  return `diff --git app/${file} kit/${file}\n--- app/${file}\n+++ kit/${file}\n@@ -1,${minus.length} +1,${plus.length} @@\n${minus.join('')}${plus.join('')}`
+}
+
+const mergeCopy = (lock, modules, expected, statuses) => {
+  const work = mkdtempSync(join(tmpdir(), 'kit-merge-'))
+  const app = join(work, 'app')
+  const kit = join(work, 'kit')
+  const changes = statuses.filter(({ state }) => !['you edited', 'unchanged', 'dropped by kit'].includes(state))
+  const git = (args, input) => spawnSync('git', args, { cwd: work, input, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
+  const apply = valueOf('--apply')
+  const signature = `# kit merge ${mergeInput(expected, lock)}\n`
+  const end = '# end kit merge\n'
+  const originals = new Map()
+  try {
+    mkdirSync(app)
+    mkdirSync(kit)
+    let conflicts = ''
+    let unchanged = ''
+    for (const { file, state } of changes) {
+      const current = textOf(pathOf(file, lock.webDir))
+      originals.set(file, current)
+      const ours = join(app, file)
+      const theirs = join(kit, file)
+      mkdirSync(dirname(ours), { recursive: true })
+      if (current !== null) writeFileSync(ours, current)
+      if (apply) continue
+      mkdirSync(dirname(theirs), { recursive: true })
+      writeFileSync(theirs, expected[file])
+      if (state !== 'both changed') continue
+      const base = join(work, 'base')
+      writeFileSync(base, oldSource(work, lock, file))
+      const merged = git(['merge-file', '-p', '--diff3', '-L', 'app', '-L', 'base', '-L', 'kit', ours, base, theirs])
+      if (merged.status === null || merged.status > 127) throw new Error(`git merge-file failed for ${file}: ${merged.stderr || merged.error}`)
+      if (merged.status) conflicts += conflictPatch(file, current, merged.stdout)
+      else if (merged.stdout === current) unchanged += conflictPatch(file, current, current)
+      writeFileSync(theirs, merged.status ? current : merged.stdout)
+    }
+    if (!apply) {
+      const result = git(['diff', '--no-index', '--no-color', '--no-prefix', '--no-ext-diff', 'app', 'kit'])
+      if (![0, 1].includes(result.status)) throw new Error(`git diff failed: ${result.stderr || result.error}`)
+      process.stdout.write(signature + result.stdout + unchanged + conflicts + end)
+      if (conflicts) {
+        console.error('Resolve conflicts in the + lines of this patch before running update --merge --apply <patch>. No files changed.')
+        process.exitCode = 1
+      }
+      return
+    }
+    const patch = readFileSync(apply, 'utf8')
+    if (!patch.startsWith(signature)) throw new Error('stale or invalid merge preview. Generate a new patch with update --merge.')
+    if (!patch.endsWith(end)) throw new Error('incomplete merge patch. Preview all the files again.')
+    const entries = [...patch.matchAll(/^diff --git (?:app|kit)\/(\S+) kit\/\1$/gm)].map(([, file]) => file)
+    if (entries.length !== changes.length || changes.some(({ file }) => !entries.includes(file))) throw new Error('incomplete merge patch. Preview all the files again.')
+    const result = git(['apply', '--no-index', '--recount', '--whitespace=nowarn', '--allow-empty', '--directory=app'], patch.slice(signature.length, -end.length))
+    if (result.status !== 0) throw new Error(`could not apply this patch: ${result.stderr || result.error}`)
+    const writes = new Map()
+    const kept = keptOf(lock)
+    for (const { file, state } of changes) {
+      const path = join(app, file)
+      if (linked(app, path) || !statSync(path).isFile()) throw new Error(`invalid patch destination: ${file}`)
+      const text = readFileSync(path, 'utf8')
+      if (/^(?:<<<<<<<|\|{7}|=======|>>>>>>>)(?: |$)/m.test(text)) throw new Error(`resolve the remaining conflicts in ${file}`)
+      if (text !== expected[file] && state !== 'both changed') throw new Error(`the patch is missing a kit change in ${file}`)
+      if (text !== expected[file]) kept[file] = sha(text)
+      else delete kept[file]
+      if (text !== originals.get(file)) writes.set(file, text)
+    }
+    if (signature !== `# kit merge ${mergeInput(expected, lock)}\n`) throw new Error('files changed during the merge. Generate a new patch.')
+    const written = []
+    try {
+      for (const [file, text] of writes) {
+        const path = pathOf(file, lock.webDir)
+        mkdirSync(dirname(path), { recursive: true })
+        if (originals.get(file) === null) writeFileSync(path, text, { flag: 'wx' })
+        else replaceFile(path, text)
+        written.push(file)
+      }
+      writeLock(modules, Object.fromEntries(Object.entries(expected).map(([file, text]) => [file, sha(text)])), lock.webDir, VERSION, kept, lock)
+    } catch (error) {
+      for (const file of written.reverse()) {
+        const path = pathOf(file, lock.webDir)
+        const original = originals.get(file)
+        if (original === null) rmSync(path)
+        else replaceFile(path, original)
+      }
+      throw error
+    }
+    console.log(`Applied ${written.length} files. kit.json → ${VERSION}. Dependencies: ${installCommand(modules)}`)
+  } catch (error) {
+    console.error(`kit: ${error.message}`)
+    process.exitCode = 1
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
 // ---- Generators: a new app, a new feature ----
 
 /** The modules a new app starts with. */
 const APP_MODULES = ['core', 'db', 'oauth', 'pagination', 'guide', 'mcp', 'brand', 'switches', 'testing']
 /** The browser parts the app preset's web/ starts with. */
 const WEB_APP_MODULES = ['switches-client', 'switches-react']
-const RUNTIME = { '@hono/node-server': '^2.1.8', tsx: '^4.23.15' }
-const DEV = { '@types/node': '^26.6.6', typescript: '^7.0.2', vitest: '^5.1.0' }
+const RUNTIME = { '@hono/node-server': '^2.1.11', tsx: '^4.23.15' }
+const DEV = { '@types/node': '^26.6.12', typescript: '^7.0.2', vitest: '^5.1.2' }
 /** What the Cloudflare side adds, at the versions the kit tests with. */
 const KIT_DEV = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8')).devDependencies
 const WORKERS_DEV = Object.fromEntries(['wrangler', '@cloudflare/vitest-plugin', '@cloudflare/workers-types'].map((name) => [name, KIT_DEV[name]]))
@@ -404,16 +625,16 @@ const WORKERS_DEV = Object.fromEntries(['wrangler', '@cloudflare/vitest-plugin',
  * The pnpm the kit is built with, pinned in each new app so its CI installs with the pnpm that wrote its lockfile.
  * Written here because `pnpm pack` drops `packageManager` from the published package.json; a test keeps it equal to ours.
  */
-const KIT_PACKAGE_MANAGER = 'pnpm@12.3.4'
-/** The newest compatibility date the pinned workerd is sure to know: the day its types were cut (`5.20261106.1` → `2026-11-06`). Today's date fails once it is ahead of that binary. */
-const COMPATIBILITY_DATE = KIT_DEV['@cloudflare/workers-types'].replace(/^\D*\d+\.(\d{4})(\d{2})(\d{2})\..*$/, '$1-$2-$3')
+const KIT_PACKAGE_MANAGER = 'pnpm@12.29.0'
+/** The installed workerd's date, verified in the starter test. */
+const COMPATIBILITY_DATE = '2026-12-08'
 /** The runtimes an app can run on: `node` (server.ts, a container), `cloudflare` (worker.ts, D1), or `both`. */
 const RUNTIMES = ['both', 'cloudflare', 'node']
 /** The linter and formatter every new app gets, at the versions the kit tests with. */
 const LINT_DEV = Object.fromEntries(['oxlint', 'oxfmt'].map((name) => [name, KIT_DEV[name]]))
 /** What the browser app of the `app` preset adds, at the versions the kit tests with. */
 const WEB_DEPS = Object.fromEntries(['@tanstack/react-query', '@tanstack/react-router', 'react', 'react-dom'].map((name) => [name, KIT_DEV[name]]))
-const WEB_DEV = Object.fromEntries(['@cloudflare/vite-plugin', '@tailwindcss/vite', '@tanstack/router-plugin', '@testing-library/react', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'happy-dom', 'tailwindcss', 'vite'].map((name) => [name, KIT_DEV[name]]))
+const WEB_DEV = Object.fromEntries(['@cloudflare/config', '@cloudflare/vite-plugin', '@tailwindcss/vite', '@tanstack/router-plugin', '@testing-library/react', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'happy-dom', 'tailwindcss', 'vite'].map((name) => [name, KIT_DEV[name]]))
 /**
  * The starting combinations: `api` is the kit's parts for an API with one example feature; `app` is that API with a
  * browser app beside it (web/: React, TanStack Router and Query, Tailwind), built by Vite and served by one Worker.
@@ -423,11 +644,11 @@ const OPENAPI_TYPESCRIPT = '7.13.0'
 const PRESETS = ['api', 'app', 'selfhosted']
 /** A Node app's dev script: .env holds its local settings (`kit env --write`). */
 const NODE_DEV = 'tsx watch --env-file-if-exists=.env src/server.ts'
-const scriptsFor = (runtime, preset) => {
+const scriptsFor = (runtime, preset, postgres) => {
   const node = { dev: NODE_DEV, start: 'tsx src/server.ts' }
   const workers = {
     migrations: 'tsx scripts/migrations.ts',
-    deploy: 'pnpm guide && pnpm migrations && wrangler d1 migrations apply DB --remote && wrangler deploy',
+    deploy: postgres ? 'tsx scripts/deploy-env.ts' : 'pnpm guide && pnpm migrations && wrangler d1 migrations apply DB --remote && wrangler deploy',
     // The same, for a deployment whose account and ids live in a secret store, not the repository
     'deploy:env': 'tsx scripts/deploy-env.ts',
   }
@@ -450,7 +671,7 @@ const scriptsFor = (runtime, preset) => {
       preview: 'vite preview',
       guide: 'tsx scripts/guide.ts',
       migrations: workers.migrations,
-      deploy: 'pnpm guide && pnpm migrations && vite build && wrangler d1 migrations apply DB --remote && wrangler deploy',
+      deploy: postgres ? workers['deploy:env'] : 'pnpm guide && pnpm migrations && vite build && wrangler d1 migrations apply DB --remote && wrangler deploy --assets .cloudflare/output/v1/workers/default/assets',
       'deploy:env': workers['deploy:env'],
       test: 'vitest run',
       typecheck: `${typecheck} && tsc --noEmit -p tsconfig.web.json`,
@@ -501,6 +722,65 @@ const keepMarked = (text, keeps) => {
     return !marked ? [line] : keeps[marked[2] ?? marked[3] ?? marked[4]] ? unmarked(marked[1]) : []
   }
   return text.split('\n').flatMap(unmarked).join('\n')
+}
+
+// ---- Generated configuration ----
+
+const REPO_SCAFFOLD = ['.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/workflows/scorecard.yml', '.githooks/pre-push']
+const SCAFFOLD = [...REPO_SCAFFOLD, 'Dockerfile', 'AGENTS.md']
+const scaffoldTemplate = (file) => join(KIT, 'templates/app', file.replace(/^\./, ''))
+
+/** init records the final bytes after formatting, including the guide for comparison only. */
+const recordScaffold = (root) => {
+  const path = join(root, 'src/kit/kit.json')
+  const files = Object.fromEntries(SCAFFOLD.filter((file) => existsSync(join(root, file))).map((file) => [file, sha(readFileSync(join(root, file), 'utf8'))]))
+  const scaffold = { files, repository: false, guideTemplate: sha(readFileSync(scaffoldTemplate('AGENTS.md'), 'utf8')) }
+  saveLock(path, { ...JSON.parse(readFileSync(path, 'utf8')), scaffold })
+}
+
+/** A nested app can share repository CI and hooks. Only adopt files that match a known template exactly. */
+const scaffoldOf = (root, lock) => {
+  if (!root || !lock) return []
+  const inRepo = lock.scaffold?.repository ?? true
+  const top = inRepo && spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' })
+  const repo = top && top.status === 0 ? top.stdout.trim() : root
+  return SCAFFOLD.flatMap((file) => {
+    const recorded = lock.scaffold?.files[file]
+    const base = REPO_SCAFFOLD.includes(file) ? repo : root
+    const path = join(base, file)
+    if (!recorded && !existsSync(path)) return []
+    if (linked(base, path) || !lstatSync(path, { throwIfNoEntry: false })?.isFile()) return [{ file, path, state: existsSync(path) ? 'linked' : 'missing' }]
+    const template = textOf(scaffoldTemplate(file))
+    const local = sha(readFileSync(path, 'utf8'))
+    const target = template === null ? null : sha(template)
+    const status = (state) => [{ file, path, state, local, target, template }]
+    if (!target) return status('unverified')
+    if (file === 'AGENTS.md') {
+      if (!recorded) return status('unverified')
+      return status(local !== recorded ? 'edited' : target === lock.scaffold.guideTemplate ? 'unchanged' : 'review')
+    }
+    if (local === target) return status(recorded === target ? 'unchanged' : 'matching')
+    if (!recorded) return status('unverified')
+    return status(local === recorded ? 'behind' : 'edited')
+  })
+}
+
+const updateScaffold = (lock) => {
+  const root = appRootOf()
+  if (!root) fail('no package.json above the kit. Use --app <app> to locate the starter.')
+  const rows = scaffoldOf(root, lock)
+  const files = { ...lock.scaffold?.files }
+  for (const { file, path, state, template, target } of rows) {
+    if (state === 'unchanged') continue
+    if (state !== 'matching' && state !== 'behind') {
+      console.log(`review   ${file} (${state}, left alone)`)
+      continue
+    }
+    if (state === 'behind') replaceFile(path, template)
+    files[file] = target
+    console.log(`${state === 'behind' ? 'updated' : 'adopted'}  ${file}`)
+  }
+  if (Object.keys(files).length) saveLock(lockPath, { ...lock, scaffold: { ...(lock.scaffold ?? { repository: true }), files } })
 }
 
 /** Copies a template folder, filling every placeholder in names and contents. */
@@ -593,12 +873,17 @@ const flagOf = ({ name, made }, value = made) => {
 
 /** The template's field placeholders, from the fields: columns, SQL, schemas, the tools' inputs, samples. */
 const fieldVarsOf = (fields) => {
+  const sqlColumns = (postgres) => fields.map((field) => {
+    const type = postgres && field.type === 'number' ? (field.sql === 'real' ? 'double precision' : 'bigint') : field.sql
+    return `"${snakeOf(field.name)}" ${type}${field.optional ? '' : ' not null'}${field.check?.(snakeOf(field.name)) ?? ''}`
+  }).join(', ')
   const described = (field, zod) => `${field.name}: ${zod}.describe('Its ${snakeOf(field.name).replaceAll('_', ' ')}.')`
   const [first, last] = [fields[0], fields.at(-1)]
   return {
     __column_imports__: [...new Set(['sqliteTable', 'text', ...fields.map((field) => field.column('').split('(')[0])])].sort().join(', '),
     __columns__: fields.map((field) => `  ${field.name}: ${field.column(snakeOf(field.name))}${field.optional ? '' : '.notNull()'},`).join('\n'),
-    __sql_columns__: fields.map((field) => `"${snakeOf(field.name)}" ${field.sql}${field.optional ? '' : ' not null'}${field.check?.(snakeOf(field.name)) ?? ''}`).join(', '),
+    __sql_columns__: sqlColumns(false),
+    __postgres_columns__: sqlColumns(true),
     __out_fields__: fields.map((field) => `${field.name}: ${field.out}${field.optional ? '.nullable()' : ''},`).join(' '),
     __in_fields__: fields.map((field) => `${field.name}: ${field.input}${field.optional ? '.optional()' : ''}.openapi({ description: 'Its ${snakeOf(field.name).replaceAll('_', ' ')}.', example: ${literal(field.made)} })`).join(', '),
     __tool_create_fields__: fields.map((field) => described(field, `${field.input}${field.optional ? '.optional()' : ''}`)).join(', '),
@@ -640,6 +925,7 @@ const underVarsOf = (root, parent, name, fieldVars) => {
     __columns__: `  ${field}: text('${snakeOf(field)}').notNull(),\n${fieldVars.__columns__}`,
     // Deleting the parent deletes its rows here: node:sqlite and D1 both keep foreign keys
     __sql_columns__: `"${snakeOf(field)}" text not null references ${names.__table__}(id) on delete cascade, ${fieldVars.__sql_columns__}`,
+    __postgres_columns__: `"${snakeOf(field)}" text not null references ${names.__table__}(id) on delete cascade, ${fieldVars.__postgres_columns__}`,
     __out_fields__: `${field}: z.string(), ${fieldVars.__out_fields__}`,
     __card_example_entries__: `${field}: '0d9e8f7a-6b5c-4d3e-9f21-0a1b2c3d4e5f', ${fieldVars.__card_example_entries__}`,
     __card_fields__: `${field}: string; ${fieldVars.__card_fields__}`,
@@ -651,6 +937,7 @@ const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS,
   const fieldVars = fieldVarsOf(fieldsOf(fieldSpec))
   const { removable: parentRemovable = false, ...underVars } = under ? underVarsOf(root, under, name, fieldVars) : {}
   const vars = { ...namesOf(name, singular), ...fieldVars, ...underVars }
+  const postgres = vars.__sql_columns__ !== vars.__postgres_columns__ && Boolean(JSON.parse(textOf(join(root, 'package.json')) ?? '{}').dependencies?.pg) && textOf(join(root, 'src/kit/db/index.ts'))?.includes('migrationSteps')
   const list = join(root, 'src/features/index.ts')
   if (!existsSync(list)) fail(`no src/features/index.ts in ${relative(process.cwd(), root) || '.'}: run it inside an app made by init, or pass --app <dir>`)
   const folder = join(root, 'src/features', name)
@@ -670,7 +957,7 @@ const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS,
   }
   copyTemplate(join(KIT, 'templates/feature'), folder, vars, (file) => (file === 'feature.test.ts' ? `${name}.test.ts` : file))
   // Delete is a route, a handler, a repo call, a tool and a sample: all or none
-  for (const file of readdirSync(folder)) writeFileSync(join(folder, file), keepMarked(readFileSync(join(folder, file), 'utf8'), { 'feature:remove': remove, 'feature:no-remove': !remove, 'feature:under': Boolean(under), 'feature:flat': !under, 'feature:parent-remove': parentRemovable }))
+  for (const file of readdirSync(folder)) writeFileSync(join(folder, file), keepMarked(readFileSync(join(folder, file), 'utf8'), { 'feature:remove': remove, 'feature:no-remove': !remove, 'feature:under': Boolean(under), 'feature:flat': !under, 'feature:parent-remove': parentRemovable, 'feature:postgres': postgres, 'feature:portable': !postgres }))
   writeFileSync(list, text.replace('// kit:imports', `import { feature as ${vars.__camel__} } from './${name}/index.js'\n// kit:imports`).replace('  // kit:features', `  ${vars.__camel__},\n  // kit:features`))
   if (switchable) {
     const catalog = join(root, 'src/features/catalog.ts')
@@ -825,9 +1112,15 @@ const typecheckCli = (root) => {
  * The app's commands through `cliGaps`, when the kit folder sits in an app (`<app>/src/kit` beside `src/app.ts`) with
  * its dependencies installed: the app is built in-process and its mounted tools, resources and jobs checked.
  */
-const cliFindings = () => {
+const cliFindings = (notes) => {
   const root = resolve(dir, '../..')
   if (!existsSync(join(root, 'src/app.ts')) || !existsSync(join(dir, 'testing/cli.ts'))) return []
+  try {
+    createRequire(join(root, 'package.json')).resolve('tsx')
+  } catch {
+    notes.push('note     install the app dependencies to check its commands with cliGaps')
+    return []
+  }
   const url = (path) => JSON.stringify(pathToFileURL(join(root, path)).href)
   const jobs = existsSync(join(root, 'sdk/cli/jobs/index.ts')) ? `(await import(${url('sdk/cli/jobs/index.ts')})).jobs` : '[]'
   const script = join(tmpdir(), `kit-cli-gaps-${process.pid}.mts`)
@@ -842,7 +1135,7 @@ console.log(JSON.stringify(cliGaps({ tools, resources, jobs: ${jobs} })))
   rmSync(script, { force: true })
   const gaps = checked.status === 0 ? JSON.parse(checked.stdout.trim().split('\n').at(-1) || '[]') : null
   // Not a finding about the kit's copy: say so, and leave the exit code to the copy
-  if (!gaps) console.log(`note     could not build the app to check its commands with cliGaps (installed? createApp({ db, env }) enough?): ${(checked.stderr || '').trim().split('\n')[0] ?? ''}`)
+  if (!gaps) notes.push(`note     could not build the app to check its commands with cliGaps (installed? createApp({ db, env }) enough?): ${(checked.stderr || '').trim().split('\n')[0] ?? ''}`)
   return (gaps ?? []).map((gap) => `cli      ${gap}`)
 }
 
@@ -1524,6 +1817,8 @@ const buttonFindings = (app) => {
     if (!described[name]?.description?.trim()) findings.push({ what: `${name} has no description for the deploy form`, fix: `add "cloudflare": { "bindings": { "${name}": { "description": "…" } } } to package.json: what it is, and where to get its value` })
   const migrations = (config.d1_databases ?? []).filter((database) => existsSync(join(app, database.migrations_dir ?? 'migrations')))
   const deploy = pkg.scripts?.deploy
+  if (deploy === 'tsx scripts/deploy-env.ts' && textOf(join(app, 'scripts/deploy-env.ts'))?.includes('HYPERDRIVE_ID'))
+    return { findings: [...findings, { what: 'the button cannot provision PostgreSQL and Hyperdrive', fix: 'set HYPERDRIVE_ID and use pnpm run deploy:env' }], notes, config }
   if (!deploy) findings.push({ what: 'package.json has no deploy script', fix: 'the button then runs a bare `npx wrangler deploy`: add one that applies the migrations and deploys' })
   else
     for (const database of migrations)
@@ -2250,6 +2545,7 @@ const commands = {
     const expected = expectedFiles(modules, webDir)
     const hashes = { ...(lock?.files ?? {}) }
     const skipped = []
+    for (const file of Object.keys(expected)) writableCopy(file, webDir)
     for (const [file, text] of Object.entries(expected)) {
       const path = pathOf(file, webDir)
       mkdirSync(dirname(path), { recursive: true })
@@ -2262,7 +2558,8 @@ const commands = {
       writeFileSync(path, text)
       hashes[file] = sha(text)
     }
-    writeLock(modules, hashes, webDir, VERSION, keptOf(lock))
+    const partial = skipped.some((file) => lock?.files[file] && lock.files[file] !== sha(expected[file]))
+    writeLock(modules, hashes, webDir, partial ? lock.version : VERSION, keptOf(lock), lock)
     console.log(`Copied ${modules.join(', ')} (kit ${VERSION}) into ${relative(process.cwd(), dir) || '.'}`)
     if (skipped.length) console.log(`Kept your version of ${skipped.join(', ')} (it differs from the kit); --force overwrites`)
     const root = names.includes('brand') ? appRootOf() : null
@@ -2309,7 +2606,7 @@ const commands = {
     if (patch) {
       // Each side copied under app/ and kit/, so the patch names them and reads as update would change the app's file
       const sides = join(tmpdir(), `kit-diff-${process.pid}`)
-      const said = { 'you edited': "you edited it: - the app's, + kit VERSION's; update keeps the app's (--force takes the kit's)", 'both changed': "you edited it and the kit changed it: - the app's, + kit VERSION's; update keeps the app's (--force takes the kit's)", 'kit changed': "the kit changed it: - the app's, + kit VERSION's; update takes this", 'dropped by kit': 'no longer in the kit: update stops tracking it', 'new in kit': "new in the kit: update writes it" }
+      const said = { 'you edited': "you edited it: - the app's, + kit VERSION's; update keeps the app's (--force takes the kit's)", 'both changed': "you edited it and the kit changed it: - the app's, + kit VERSION's; update keeps the app's (--force takes the kit's)", 'kit changed': "the kit changed it: - the app's, + kit VERSION's; update takes this", 'dropped by kit': 'no longer in the kit: update stops tracking it', 'new in kit': "new in the kit: update writes it", untracked: 'an app file occupies a new kit path: update stops' }
       try {
         for (const { file, state } of changed.filter(({ state }) => state !== 'missing')) {
           const [app, kit] = ['app', 'kit'].map((side) => join(sides, side, sourceOf(file)))
@@ -2332,6 +2629,9 @@ const commands = {
     const [target] = names
     if (!target) fail('name the folder: init <dir>')
     const preset = valueOf('--preset') ?? 'api'
+    const database = valueOf('--database') ?? (flags.has('--database') ? '' : 'sqlite')
+    if (!['sqlite', 'postgres'].includes(database)) fail('--database is sqlite or postgres')
+    const postgres = database === 'postgres'
     if (preset === 'selfhosted') fail('the selfhosted preset arrives with escalay/selfhost-kit; use --preset api')
     if (!PRESETS.includes(preset)) fail(`--preset is one of ${PRESETS.join(', ')}`)
     const root = resolve(process.cwd(), target)
@@ -2351,8 +2651,8 @@ const commands = {
     if (preset === 'app') copyTemplate(join(KIT, 'templates/preset-app'), root, vars)
     if (runtime === 'cloudflare') for (const path of ['src/server.ts', 'Dockerfile', 'container', 'test/env.test.ts', '.env.example']) rmSync(join(root, path), { recursive: true, force: true })
     // Lines marked for one runtime or preset stay only in apps that have it
-    const keeps = { 'runtime:node': runtime !== 'cloudflare', 'runtime:workers': runtime !== 'node', 'runtime:cloudflare': runtime === 'cloudflare', 'runtime:node-only': runtime === 'node', 'preset:api': preset === 'api', 'preset:app': preset === 'app' }
-    for (const file of ['AGENTS.md', 'README.md', 'src/app.ts', 'wrangler.jsonc', 'vitest.config.ts', '.github/workflows/ci.yml'].map((path) => join(root, path)).filter(existsSync))
+    const keeps = { 'runtime:node': runtime !== 'cloudflare', 'runtime:workers': runtime !== 'node', 'runtime:cloudflare': runtime === 'cloudflare', 'runtime:node-only': runtime === 'node', 'runtime:postgres': postgres, 'runtime:sqlite': !postgres, 'preset:api': preset === 'api', 'preset:app': preset === 'app' }
+    for (const file of ['AGENTS.md', 'README.md', 'src/app.ts', 'src/server.ts', 'src/worker.ts', 'container/entrypoint.sh', 'scripts/deploy-env.ts', 'wrangler.jsonc', 'vitest.config.ts', '.github/workflows/ci.yml'].map((path) => join(root, path)).filter(existsSync))
       writeFileSync(file, keepMarked(readFileSync(file, 'utf8'), keeps).replaceAll('__worker_dev__', runtime === 'both' ? 'dev:worker' : 'dev'))
     // npm may drop the executable bit when it packs the kit
     chmodSync(join(root, '.githooks/pre-push'), 0o755)
@@ -2376,18 +2676,21 @@ const commands = {
     const modules = withRequired(appModules)
     // Served as SVG until `kit brand` renders the PNGs (that needs @resvg/resvg-js)
     writeSvgOnlyBrand(root)
-    const runtimeDeps = { ...(runtime === 'cloudflare' ? {} : RUNTIME), ...(preset === 'app' ? WEB_DEPS : {}) }
-    const devDeps = { ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}) }
+    const runtimeDeps = { ...(runtime === 'cloudflare' ? {} : RUNTIME), ...(preset === 'app' ? WEB_DEPS : {}), ...(postgres && { pg: KIT_DEV.pg }) }
+    const devDeps = { ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}), ...(postgres && { '@types/pg': KIT_DEV['@types/pg'] }) }
     const sorted = (deps) => Object.fromEntries(Object.entries(deps).sort())
     // What the Deploy to Cloudflare form says about each setting (kit button --check wants one for each it asks)
     const cloudflare = runtime === 'node' ? {} : { cloudflare: { bindings: DEPLOY_FORM } }
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ name, version: '0.1.0', private: true, type: 'module', packageManager: KIT_PACKAGE_MANAGER, engines: { node: '>=22.16.0' }, scripts: scriptsFor(runtime, preset), dependencies: sorted({ ...dependenciesOf(modules), ...runtimeDeps }), devDependencies: sorted(devDeps), ...cloudflare }, null, 2) + '\n')
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name, version: '0.1.0', private: true, type: 'module', packageManager: KIT_PACKAGE_MANAGER, engines: { node: '>=22.19.0' }, scripts: scriptsFor(runtime, preset, postgres), dependencies: sorted({ ...dependenciesOf(modules), ...runtimeDeps }), devDependencies: sorted(devDeps), ...cloudflare }, null, 2) + '\n')
     if (!flags.has('--bare')) addFeature(root, 'notes', { singular: 'note', next: false })
     else syncTryIt(root)
     console.log(`Made ${title} in ${relative(process.cwd(), root)} for ${runtime === 'both' ? 'Node and Cloudflare Workers' : runtime === 'node' ? 'Node' : 'Cloudflare Workers'}${preset === 'app' ? ', with a browser app in web/,' : ''} with kit ${VERSION} (${modules.join(', ')})`)
     // What makes the app pass its own gate as made: what init writes is in the kit's long-line style, and D1 needs migrations/
     const firstRun = [['install'], ['format'], ...(runtime === 'node' ? [] : [['migrations']])]
     const left = flags.has('--no-install') ? firstRun : runFirst(root, firstRun)
+    recordScaffold(root)
+    if (postgres && runtime !== 'cloudflare') console.log('PostgreSQL: set DATABASE_URL before pnpm dev or pnpm start.')
+    if (postgres && runtime !== 'node') console.log('Workers: local development uses D1. Set HYPERDRIVE_ID and CLOUDFLARE_ACCOUNT_ID before pnpm run deploy:env.')
     // First, so a coding agent has the kit's skills before it builds; -y: the installer otherwise stops to ask, and an agent's shell never answers
     console.log(`Skills first: npx skills add ${REPO} -y gives your coding agent the kit's skills: build on the kit, add a feature, review it, its command line`)
     console.log(`Next: cd ${relative(process.cwd(), root)} && ${[...left.map((args) => `pnpm ${args.join(' ')}`), 'pnpm test', 'pnpm dev'].join(' && ')}`)
@@ -2399,32 +2702,49 @@ const commands = {
   adopt,
 
   doctor: async () => {
+    if (flags.has('--json') && (flags.has('--adopt') || flags.has('--keep'))) throw new Error('doctor --json is read-only. Run --keep or --adopt separately.')
     if (flags.has('--adopt') && !existsSync(lockPath)) adopt()
     if (flags.has('--keep')) keepEdits(readLock() ?? fail(`no kit.json in ${dirArg}; add modules first`))
     const lock = readLock()
     const root = lock ? appRootOf() : null
+    if (lock) {
+      const unknown = lock.modules.filter((name) => !Object.hasOwn(REGISTRY, name))
+      if (unknown.length) throw new Error(`Unknown parts in kit.json: ${unknown.join(', ')}. Use a kit version that includes them.`)
+    }
     const brand = root ? brandFindings(root, lock.modules.includes('brand')) : { findings: [], notes: lock?.modules.includes('brand') ? [`note     brand: no package.json above ${dirArg}: \`--app <app>\` names the app whose brand/ to check`] : [] }
     const skills = root ? await skillFindings(root) : { findings: [], notes: [] }
     const env = root ? envFindings(root) : { findings: [], notes: [] }
     const starter = lock && root ? starterFindings(root) : []
     // The starter's lines last, under a heading of their own: a new app has them all
     const starterLines = starter.length ? [STARTER_HEADING, ...starter] : []
+    const cliNotes = []
+    const scaffold = scaffoldOf(root, lock).map(({ file, path, state }) => ({ file, path: relative(process.cwd(), path), state }))
+    const behind = scaffold.filter(({ state }) => state === 'behind')
     // Each finding with where it is, so the count names the places: the copy, or the app's own files
     const placed = lock
-      ? [...findingsOf(lock).map((line) => [line, dirArg]), ...cliFindings().map((line) => [line, 'src/features (cli)']), ...brand.findings.map((line) => [line, 'brand/']), ...skills.findings.map((line) => [line, 'guide/skills/']), ...env.findings.map((line) => [line, 'src/app.ts and container/entrypoint.sh']), ...starter.map((line) => [line, /^starter +([^:]+):/.exec(line)?.[1] ?? 'the starter'])]
+      ? [...findingsOf(lock).map((line) => [line, dirArg]), ...behind.map(({ path }) => [`scaffold ${path} is behind: \`kit update --dir ${dirArg} --scaffold\` takes this kit's copy`, path]), ...cliFindings(cliNotes).map((line) => [line, 'src/features (cli)']), ...brand.findings.map((line) => [line, 'brand/']), ...skills.findings.map((line) => [line, 'guide/skills/']), ...env.findings.map((line) => [line, 'src/app.ts and container/entrypoint.sh']), ...starter.map((line) => [line, /^starter +([^:]+):/.exec(line)?.[1] ?? 'the starter'])]
       : [[`no record  ${dirArg} has no kit.json: \`kit adopt --dir ${dirArg}\` writes it from the parts on disk, \`kit add <part> --dir ${dirArg}\` copies new ones`, dirArg]]
     const findings = placed.map(([line]) => line)
     const places = [...new Set(placed.map(([, place]) => place))]
     // npx without a version runs the newest kit: said first when it is not the copy's
-    if (lock && lock.version !== VERSION) console.log(`Kit ${VERSION} (this command) checks ${dirArg}, a copy of kit ${lock.version}`)
     const texts = lock ? appTexts() : []
     const behindNotes = lock && isVersion(lock.version) && compareVersions(lock.version, VERSION) < 0 ? [`note     kit.json says kit ${lock.version}: ${upgradingCommand(lock.version)} prints what changed for its parts since, and what to do`] : []
     const kept = lock ? keptEditsOf(lock) : []
     const keptLines = kept.map((file) => `kept     ${file}: an edit kit.json records as kept; \`kit diff --dir ${dirArg} --patch\` shows it`)
-    for (const line of [...(lock ? [...addressNotes(texts), ...oauthNotes(texts, lock.modules), ...sharingNotes(texts, lock.modules)] : []), ...brand.notes, ...skills.notes, ...env.notes, ...behindNotes, ...keptLines, ...findings.slice(0, findings.length - starter.length), ...starterLines]) console.log(line)
+    const review = scaffold.filter(({ state }) => !['behind', 'unchanged', 'matching'].includes(state)).map(({ path, state }) => `note     review ${path} (${state}, update --scaffold leaves it alone)`)
+    const notes = [...cliNotes, ...(lock ? [...addressNotes(texts), ...oauthNotes(texts, lock.modules), ...sharingNotes(texts, lock.modules)] : []), ...brand.notes, ...skills.notes, ...env.notes, ...behindNotes, ...keptLines, ...review]
+    process.exitCode = findings.length ? 1 : 0
+    if (flags.has('--json')) {
+      const files = lock ? statusOf(lock, expectedFiles(lock.modules, lock.webDir)).map(({ file, state }) => ({
+        file, state, part: partOf(file, lock.modules), kept: kept.includes(file), baseVersion: lock.files[file] ? lock.fileVersions?.[file] ?? lock.version : null,
+      })) : []
+      console.log(JSON.stringify({ installedVersion: lock?.version ?? null, targetVersion: VERSION, dir: dirArg, files, scaffold, notes, findings }, null, 2))
+      return
+    }
+    if (lock && lock.version !== VERSION) console.log(`Kit ${VERSION} (this command) checks ${dirArg}, a copy of kit ${lock.version}`)
+    for (const line of [...notes, ...findings.slice(0, findings.length - starter.length), ...starterLines]) console.log(line)
     const withKept = kept.length ? `, with ${kept.length} kept ${kept.length === 1 ? 'edit' : 'edits'}` : ''
     console.log(findings.length ? `${findings.length} to fix in ${places.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : `${dirArg} matches kit ${VERSION}${withKept}: ${lock.modules.join(', ')}`)
-    process.exitCode = findings.length ? 1 : 0
   },
 
   sdk: () => {
@@ -2645,7 +2965,9 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
   },
 
   update: () => {
+    updateOptions()
     const lock = readLock() ?? fail(`no kit.json in ${dirArg}; add modules first`)
+    if (flags.has('--scaffold')) return updateScaffold(lock)
     // `kit` names the generated index.ts (for --force), never a module
     const modules = withRequired([...lock.modules, ...names.filter((name) => name !== 'kit')])
     const expected = expectedFiles(modules, lock.webDir)
@@ -2655,6 +2977,11 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     const forced = (file) => flags.has('--force') && (!names.length || names.includes(partOf(file, modules)))
     const scope = names.length ? `--force names ${names.join(', ')}` : '--force --all'
     const statuses = statusOf(lock, expected)
+    for (const { file, state } of statuses) {
+      if (state === 'untracked' && !(forced(file) && (names.length || flags.has('--all')))) fail(`untracked ${file}: this path already belongs to the app. No files changed.`)
+      if (state !== 'dropped by kit') writableCopy(file, lock.webDir)
+    }
+    if (flags.has('--merge')) return mergeCopy(lock, modules, expected, statuses)
     const edits = statuses.filter(({ state }) => state === 'both changed' || state === 'you edited').map(({ file }) => file)
     if (flags.has('--force') && !names.length && !flags.has('--all') && edits.length) {
       const parts = [...new Set(edits.map((file) => partOf(file, modules)))]
@@ -2676,7 +3003,7 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
         hashes[file] = sha(expected[file])
         continue
       }
-      const edited = state === 'both changed' || state === 'you edited'
+      const edited = state === 'both changed' || state === 'you edited' || state === 'untracked'
       if (edited && !forced(file)) {
         if (state === 'both changed') kept.push(file)
         // The kit's hash, as adopt records it: a wrong record would read as a kit change once the kit moves on
@@ -2693,7 +3020,7 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
       console.log(edited ? `  overwrote     ${file} (your edit: ${scope})` : `  updated       ${file}`)
     }
     // A kept file still holds the older kit's code, so kit.json keeps the older version until none is left
-    writeLock(modules, hashes, lock.webDir, kept.length ? lock.version : VERSION, keptOf(lock))
+    writeLock(modules, hashes, lock.webDir, kept.length ? lock.version : VERSION, keptOf(lock), lock)
     // kit.json may now record this kit, so the command names the version the app came from
     if (isVersion(lock.version) && compareVersions(lock.version, VERSION) < 0) console.log(`What changed for these parts since kit ${lock.version}: ${upgradingCommand(lock.version, true)}`)
     if (kept.length) {
@@ -2735,4 +3062,10 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
 }
 
 if (commands[command] && (flags.has('--help') || rest.includes('-h'))) console.log(usageOf(command) || HELP)
+else if (command === 'doctor') commands.doctor().catch((error) => {
+  const message = error instanceof SyntaxError ? `Cannot parse the app's JSON. Check ${dirArg}/kit.json and package.json.` : error.message
+  if (!flags.has('--json')) fail(message)
+  console.log(JSON.stringify({ installedVersion: null, targetVersion: VERSION, dir: dirArg, files: [], scaffold: [], notes: [], findings: [message] }, null, 2))
+  process.exitCode = 1
+})
 else (commands[command] ?? (() => fail(`unknown command "${command}". Commands: ${Object.keys(commands).join(', ')}`)))()

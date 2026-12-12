@@ -25,13 +25,13 @@ route for every picture sent. An app that embeds only text never needs it.
 ## Wire it
 
 ```ts
-import { createEmbedder, documentText, embedMissing, embedRequest, readLedger, vectorSpace, nearest } from './kit/index.js'
+import { createEmbedder, documentText, embedMissing, embedRequest, readVectorSpace, vectorOf, nearest } from './kit/index.js'
 
 // A build, off the request path: a pilot first, always a budget
 const run = await embedMissing({ file: 'data/vectors/meaning.jsonl', items: notes.map((note) => ({ key: `note:${note.id}`, content: documentText(note.title, [note.body]) })), embed: (inputs) => embedRequest(key, inputs), batchSize: 100, budget: 0.5, limit: 200 })
 
 // At start: the ledger as a searchable space, without keys that left the catalog
-const space = vectorSpace(await readLedger('data/vectors/meaning.jsonl'), (key) => store.has(key))
+const space = await readVectorSpace('data/vectors/meaning.jsonl', (key) => store.has(key))
 const similar = nearest(space, vectorOf(space, 'note:1')!, { limit: 12 })
 const embedder = createEmbedder({ apiKey: env.OPENROUTER_API_KEY })          // queries at request time, cached
 ```
@@ -44,8 +44,10 @@ const embedder = createEmbedder({ apiKey: env.OPENROUTER_API_KEY })          // 
 | `embedMissing({ items })` | `{ key, content, input? }[]` | required | what to embed: `content`'s hash decides whether a key is stale; `input` makes what is sent when it differs (a picture's data URL) |
 | `embedMissing({ embed })` | `(inputs) => Promise<Embedded>` | required | one request: `(inputs) => embedRequest(key, inputs)` |
 | `embedMissing({ batchSize })` | number | 100 | inputs per request (Gemini takes 100 texts; use 32 for pictures) |
-| `embedMissing({ concurrency })` | number | 4 | batches in flight at once |
-| `embedMissing({ budget })` | number (USD) | no limit | no new batch starts once this much is spent, as OpenRouter reports it |
+| `embedMissing({ concurrency })` | number | 4 | maximum simultaneous batches. A finite budget without reservations runs one batch at a time |
+| `embedMissing({ budget })` | number (USD) | no limit | stop when reported spending reaches this amount. The last batch can exceed it unless strict mode is on |
+| `embedMissing({ strictBudget })` | boolean | false | reserve the maximum for each batch before dispatch. Stop before paying if the budget or bound is missing |
+| `embedMissing({ maxBatchCost })` | number (USD) | none | in strict mode, a reliable upper bound per call to `embed`, including all requests it makes |
 | `embedMissing({ limit })` | number | no limit | embed at most this many: a pilot |
 | `embedMissing({ log })` | `(message) => void` | nothing | progress and skipped items |
 | `createEmbedder({ apiKey })` | string | required | the app's own capped OpenRouter key |
@@ -64,7 +66,8 @@ const embedder = createEmbedder({ apiKey: env.OPENROUTER_API_KEY })          // 
 | `embedRequest` | one OpenRouter request: inputs → unit vectors in order, with its cost; retries rate limits and server errors |
 | `imageDataUrl` | any image → the JPEG data URL a look vector is made from: at most 384 px, transparency on white (`sharp`) |
 | `documentText`, `queryText` | a document and a query in the format Gemini Embedding 2 reads |
-| `readLedger`, `appendLedger`, `vectorSpace`, `vectorOf`, `centroid` | load a ledger into packed arrays (the latest line per key wins), add lines, one key's vector, a collection's mean |
+| `readVectorSpace(file, keep?)` | stream the file twice to find the newest rows and fill a packed matrix. Pass a predicate to filter out old keys |
+| `readLedger`, `appendLedger`, `vectorSpace`, `vectorOf`, `centroid` | read a map of full ledger entries, add lines, pack a map into a matrix, look up a key's vector or average a collection |
 | `nearest`, `standouts` | likeness, and only the rows that stand out from the whole catalog (z-score, with `minScore` floors) |
 | `hashOf` | the content hash; byte-compatible across versions (a test pins it) |
 | `encodeVector`, `decodeVector`, `SpendCapError`, `EMBEDDING_MODEL`, `DIMENSIONS`, `IMAGE_PX`, `MIN_Z` | the ledger's vector form, the money error, the model and its sizes |
@@ -94,6 +97,11 @@ sequenceDiagram
 ## Rules
 
 - Builds run off the request path (a job, or a larger machine), start with a pilot (`limit: 200`), always carry a `budget`.
+- Use `strictBudget: true` with a finite `budget` and a `maxBatchCost` you can guarantee for the largest batch.
+  Each completed batch frees the difference between its reservation and its reported cost. Keep a separate provider
+  cap in case your estimate or the provider's price changes. An underestimate can only be detected after the charge.
+- If an embedding fails, the writer stops scheduling batches. It waits for the remaining paid results and their
+  appends before releasing the lock. A failed append stops further writes to that ledger.
 - Ledgers are data: gitignored, kept offsite (object storage), baked into the image or synced in. A newer ledger left in another
   checkout means live search runs on stale vectors: keep one copy current.
 - **One writer per ledger.** `embedMissing` holds `<file>.lock` (made only if missing, holding its process id) while it
@@ -112,7 +120,8 @@ sequenceDiagram
 | The caller sees | Why |
 |---|---|
 | a run with `stopped: 'spend cap'` | OpenRouter answered 402 or 403: the key's cap or the account's credit ran out; a rerun resumes. A search route answers 429 `spend_cap` for the same error (vector-search) |
-| a run with `stopped: 'budget'` | `budget` was spent; a rerun resumes |
+| a run with `stopped: 'budget'` | spending reached the budget, or strict mode could not reserve the next batch |
+| a `maxBatchCost` error | the provider exceeded your bound or reported an invalid cost. Check pricing before resuming |
 | a key in `failed` | its `input` couldn't be made (a picture that won't render, or bytes without `input`); the rest of its batch still went |
 | `embedMissing` throws "is being written by process …" | another run holds `<file>.lock`; if none runs, delete the lock |
 | `readLedger` throws "line N is not a ledger line" | a line other than the last isn't JSON: the file was damaged; restore it from its copy |
@@ -123,13 +132,19 @@ sequenceDiagram
 
 - Ledgers are files read and written with `node:fs`, and the lock is a process id: builds and `readLedger` run where
   the files live (a machine or a container), on Node. One machine builds a ledger at a time.
-- A space is held in memory as packed `Float32Array`s: 768 dimensions per key.
-- `createEmbedder` keeps the last 500 queries and pictures (`cacheSize`).
+- Allow 3,072 bytes per key for the 768 floats, plus keys, indexes and four bytes per score. Loading a synthetic
+  12,000-row file on an Apple Silicon Mac with Node 26 peaked at 157 MiB with `readVectorSpace`. Measure your own
+  data before choosing a container size. The loader needs a stable file across both passes.
+- `readLedger` retains full entries in memory. Prefer `readVectorSpace` for search. Ranking keeps only the best page,
+  with tied scores in ledger order.
+- `createEmbedder` shares one request for overlapping lookups of the same words or image. A failed request can be
+  retried. The last 500 successful lookups are cached by default (`cacheSize`).
 
 ## Tests
 
 - Give the app an injectable embedder (`createApp(env, { embedder })`) and a `fetchImpl`, so tests need no network.
 - `test/vectors.test.ts`: ledgers, torn and damaged lines, the lock, budgets, the pinned `hashOf`.
+- `test/vector-limits.test.ts` checks reservation accounting, failure recovery, streaming reads and ranking.
 
 ## Upgrading
 

@@ -86,7 +86,7 @@ Providers:
 
 | Option | Type | Default | What it does |
 |---|---|---|---|
-| `databaseProvider(db, { cacheMs })` | number | 5000 | the `feature_switches` table, read whole and kept 5 s per isolate; the one the API writes to |
+| `databaseProvider(db, { cacheMs })` | number | 5000 | Keeps up to 500 lookups per isolate for 5 seconds, keyed by scope and feature names. |
 | `fromSdk({ name, allFlags \| isOn })` | functions | one required | any flag service: `allFlags` (one call per caller) is preferred over `isOn` (one per key) |
 | `fromSdk({ flagKeyOf })` | `(key) => string` | the key | the service's flag name for a key |
 | `fromSdk({ cacheMs, timeoutMs })` | number | 5000, 300 | answers kept per caller; a service slower than `timeoutMs`, or failing, is skipped for that call |
@@ -129,7 +129,7 @@ switches({ catalog, providers, license: licenseOf({ key: env.LICENSE_KEY, public
 | `catalog.ts` | `defineFeatures` (checks the catalog at boot), `needsInOrder`, `dependentsOf`, `keyOf` (old names too), `parseFeatureList` |
 | `providers.ts` | `FlagProvider` (OpenFeature-shaped: a targeting key, a value, a reason), `contextOf` (the caller as a context), `contextOfScope`, `isScope`, `memoryProvider`, `fromSdk` |
 | `schema.ts` | the `feature_switches` table (`featureSwitches`: key, scope, on, changed_by, changed_at) and `SWITCH_MIGRATIONS` |
-| `repo.ts` | `switchesRepo`, `databaseProvider` (the table as a provider, read whole and kept 5 s) |
+| `repo.ts` | `switchesRepo`, `databaseProvider` (scoped reads and atomic changes, including renames) |
 | `routes.ts` | `switchRoutes`: `GET {path}`, `GET` and `PATCH {path}/{key}` |
 | `tools.ts` | `switchTools`: `list_features`, `switch_feature`; `example`, a catalog key for the command line's example (`<key>` without one, so an empty catalog names no feature the app lacks); `toolset` puts them in an MCP toolset (`{ toolset: 'admin' }`), else they stay in `core` |
 | `license.ts` | `verifyLicense` (one key, offline, never throws), `licenseOf` (a deployment's license, checked hourly) |
@@ -180,8 +180,9 @@ sequenceDiagram
   feature's own middleware runs only while it is on, so a refused call spends no rate limit.
 - Work with no caller (incoming mail, queue jobs, scheduled runs) is resolved for everyone; an OAuth agent as the
   person who approved it.
-- Answers are cached (the database's rows 5 s per isolate, a flag service's answers 5 s per caller). An action that
-  leaves the app passes `fresh: true`.
+- A gate reads its feature and dependencies, including old names, for the caller and everyone. A list includes
+  other callers' overrides only when requested by an owner. Changes clear the local cache. An action that leaves
+  the app passes `fresh: true`.
 - `PATCH` answers 409 when `FEATURES_OFF` locks the feature, when no provider can be written, or when a provider
   before the writable one decides it for that scope ("managed in posthog: change it there").
 - Every switch the API makes goes to `onSwitch`: log it as an event. It is told once the switch is stored, and a hook

@@ -60,7 +60,7 @@ export type Role = 'owner' | 'member'
  * `scopes`: every scope for a key from `API_KEYS`, what it was made with for a stored key (`read` and `write` when the
  * store names none).
  */
-export type Caller = { kind: 'key'; name: string; scopes?: string[] } | { kind: 'person'; email: string; role?: Role } | { kind: 'agent'; name: string; client?: string; grant?: string; scopes: string[]; owner: string; resource?: string }
+export type Caller = { kind: 'key'; name: string; keyId?: string; scopes?: string[] } | { kind: 'person'; email: string; role?: Role } | { kind: 'agent'; name: string; client?: string; grant?: string; scopes: string[]; owner: string; resource?: string }
 
 /**
  * hasScope says whether a caller may do what the scope covers. A key or an agent has its scopes (a key without any
@@ -160,7 +160,7 @@ export type AuthOptions = {
   realm: string
   keys: Map<string, string>
   /** Keys the service stores itself (made and revoked through its API): a key's hash → its name (and scopes), or undefined. Asked after `keys`. */
-  storedKeys?: (hash: string) => Promise<string | { name: string; scopes: string[] } | undefined>
+  storedKeys?: (hash: string) => Promise<string | { name: string; keyId?: string; scopes: string[] } | undefined>
   access?: AccessOptions
   open?: string[]
   /**
@@ -210,7 +210,7 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
     // An OAuth token is never a stored key: it skips the lookup
     const stored = hash && !isJwt(key!) ? await storedKeys?.(hash) : undefined
     if (stored) {
-      const caller = typeof stored === 'string' ? { kind: 'key' as const, name: stored } : { kind: 'key' as const, name: stored.name, scopes: stored.scopes }
+      const caller = typeof stored === 'string' ? { kind: 'key' as const, name: stored } : { kind: 'key' as const, name: stored.name, keyId: stored.keyId, scopes: stored.scopes }
       const needed = neededOf()
       if (!hasScope(caller, needed)) return lacking(needed, 'key')
       c.set('caller' as never, caller satisfies Caller as never)

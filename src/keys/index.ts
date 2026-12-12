@@ -14,6 +14,7 @@
  * mcpServerFactory({ tools: [...FEATURE_TOOLS, ...keyTools()], … })
  */
 import type { OpenAPIHono } from '@hono/zod-openapi'
+import { recentlyUsed } from '../core/cache.js'
 import { migrate, type Db } from '../db/index.js'
 import type { Context } from 'hono'
 import { keyHandlers, type KeyChange } from './handlers.js'
@@ -45,7 +46,18 @@ export type KeysConfig = {
 }
 
 /** storedKeysOf is the lookup `createAgentApi`'s auth takes as `storedKeys`: a key's hash → its name and scopes, or undefined. */
-export const storedKeysOf = (db: Db) => keysRepo(db).nameOf
+export const storedKeysOf = (db: Db, { missTtlMs = 0, maxMisses = 2000 } = {}) => {
+  const { nameOf } = keysRepo(db)
+  if (!missTtlMs) return nameOf
+  const misses = recentlyUsed<string, number>(maxMisses)
+  return async (hash: string) => {
+    if ((misses.get(hash) ?? 0) > Date.now()) return undefined
+    // A hit always reaches the database so revocation takes effect on every instance.
+    const key = await nameOf(hash)
+    if (!key) misses.set(hash, Date.now() + missTtlMs)
+    return key
+  }
+}
 
 /** Registers the key routes on the app, after migrating the keys table. Call it after `createAgentApi`. */
 export const registerKeys = async (app: OpenAPIHono, { db, fixedKeys, keyPrefix = 'ak', path = '/api/keys', mePath = '/api/me', tag = KEYS_TAG.name, onKeyChange }: KeysConfig) => {

@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { OpenApiGeneratorV32 } from '@asteasolutions/zod-to-openapi'
 import { createRoute, z } from '@hono/zod-openapi'
 import { describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
@@ -246,10 +247,10 @@ describe('the standard API', () => {
     expect((await app.request('/docs')).status).toBe(200)
   })
 
-  it('publishes an OpenAPI 3.1 document that passes the lint, and the lint catches gaps', async () => {
+  it('publishes an OpenAPI 3.2 document that passes the lint, and the lint catches gaps', async () => {
     const { app } = await sampleApi()
     const doc = await (await app.request('/openapi.json')).json()
-    expect(doc.openapi).toBe('3.1.0')
+    expect(doc.openapi).toBe('3.2.1')
     expect(doc.components.securitySchemes.apiKey).toMatchObject({ type: 'http', scheme: 'bearer' })
     expect(doc.paths['/api/health'].get.security).toEqual([])
     expect(lintOpenApi(doc)).toEqual([])
@@ -395,7 +396,7 @@ describe('discovery', () => {
     const body = JSON.parse(catalog.text)
     expect(body).toMatchObject({ specVersion: '1.0', host: { displayName: 'Sample', identifier: 'did:web:localhost' } })
     expect(body.entries.map((entry: { identifier: string; type: string }) => [entry.identifier, entry.type])).toEqual([
-      ['urn:air:localhost:api:openapi', 'application/vnd.oai.openapi+json;version=3.1'],
+      ['urn:air:localhost:api:openapi', 'application/vnd.oai.openapi+json;version=3.2'],
       ['urn:air:localhost:mcp:sample', 'application/mcp-server-card+json'],
       ['urn:air:localhost:skill:apps', 'application/agent-skills+gzip'],
     ])
@@ -682,10 +683,10 @@ describe('the copy-in CLI', () => {
 
   it('prints no pnpm add for what package.json already has', async () => {
     const app = await mkdtemp(join(tmpdir(), 'kit-app-'))
-    await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'app', dependencies: { hono: '^4.13.18' } }))
+    await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'app', dependencies: { hono: '^5.0.1' } }))
     const added = cli(app, 'add', 'core')
     expect(added.stdout).toContain('Dependencies: pnpm add @hono/zod-openapi@')
-    expect(added.stdout).not.toContain('hono@^4')
+    expect(added.stdout).not.toContain('hono@^5')
     const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
     const ranges = Object.fromEntries((added.stdout.match(/pnpm add (.+)/)![1]!.split(' ')).map((spec) => [spec.slice(0, spec.lastIndexOf('@')), spec.slice(spec.lastIndexOf('@') + 1)]))
     await writeFile(join(app, 'package.json'), JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, ...ranges } }))
@@ -1101,23 +1102,23 @@ describe('the copy-in CLI', () => {
       expect(JSON.parse(await readFile(join(app, 'package.json'), 'utf8')).scripts).toMatchObject({ dev: 'tsx watch --env-file-if-exists=.env src/server.ts', 'dev:worker': 'wrangler dev', deploy: expect.stringContaining('wrangler d1 migrations apply DB --remote') })
       const migrations = spawnSync(bin('tsx'), ['scripts/migrations.ts'], { cwd: app, encoding: 'utf8' })
       expect(migrations.status, migrations.stderr).toBe(0)
-      expect((await readdir(join(app, 'migrations'))).sort()).toEqual(['0000_kit_migrations.sql', '0001_oauth_1.sql', '0002_oauth_2.sql', '0003_guards_1.sql', '0004_guards_2.sql', '0005_switches_1.sql', '0006_notes_1.sql', '0007_reading-lists_1.sql'])
+      expect((await readdir(join(app, 'migrations'))).sort()).toEqual(['0000_kit_migrations.sql', '0001_oauth_1.sql', '0002_oauth_2.sql', '0003_oauth_3.sql', '0004_guards_1.sql', '0005_guards_2.sql', '0006_guards_3.sql', '0007_switches_1.sql', '0008_notes_1.sql', '0009_reading-lists_1.sql'])
       expect(spawnSync(bin('tsx'), ['scripts/migrations.ts'], { cwd: app, encoding: 'utf8' }).stdout).toContain('current')
       // An app made with 1.30.0 had no guards step 2: `--check` (CI) asks for it, and `pnpm migrations` adds it at the end
       const current = join(app, 'migrations')
-      await rm(join(current, '0004_guards_2.sql'))
-      for (const [from, to] of [['0005_switches_1', '0004_switches_1'], ['0006_notes_1', '0005_notes_1'], ['0007_reading-lists_1', '0006_reading-lists_1']]) await rename(join(current, `${from}.sql`), join(current, `${to}.sql`))
+      await rm(join(current, '0005_guards_2.sql'))
+      for (const [from, to] of [['0006_guards_3', '0005_guards_3'], ['0007_switches_1', '0006_switches_1'], ['0008_notes_1', '0007_notes_1'], ['0009_reading-lists_1', '0008_reading-lists_1']]) await rename(join(current, `${from}.sql`), join(current, `${to}.sql`))
       const behind = spawnSync(bin('tsx'), ['scripts/migrations.ts', '--check'], { cwd: app, encoding: 'utf8' })
       expect([behind.status, behind.stderr]).toEqual([1, expect.stringContaining('guards_2')])
       expect(spawnSync(bin('tsx'), ['scripts/migrations.ts'], { cwd: app, encoding: 'utf8' }).status).toBe(0)
-      expect((await readdir(current)).sort().at(-1)).toBe('0007_guards_2.sql')
-      expect(await readFile(join(current, '0007_guards_2.sql'), 'utf8')).toContain("delete from kit_guards where kind = 'key' and value <> '';")
+      expect((await readdir(current)).sort().at(-1)).toBe('0009_guards_2.sql')
+      expect(await readFile(join(current, '0009_guards_2.sql'), 'utf8')).toContain("delete from kit_guards where kind = 'key' and value <> '';")
       // A database `migrate()` already brought up (local dev) takes the files without a duplicate record
       const { DatabaseSync } = await import('node:sqlite')
       const sqlite = new DatabaseSync(':memory:')
       await migrate(await openDb(sqlite), 'oauth', OAUTH_MIGRATIONS)
-      for (const file of ['0000_kit_migrations.sql', '0001_oauth_1.sql', '0002_oauth_2.sql']) sqlite.exec(await readFile(join(app, 'migrations', file), 'utf8'))
-      expect(sqlite.prepare("select count(*) as n from kit_migrations where feature = 'oauth'").get()).toEqual({ n: 2 })
+      for (const file of ['0000_kit_migrations.sql', '0001_oauth_1.sql', '0002_oauth_2.sql', '0003_oauth_3.sql']) sqlite.exec(await readFile(join(app, 'migrations', file), 'utf8'))
+      expect(sqlite.prepare("select count(*) as n from kit_migrations where feature = 'oauth'").get()).toEqual({ n: OAUTH_MIGRATIONS.length })
       // A feature with its own fields, not the sample's title and body
       const fields = 'name:string minutes:int tags:string[] vegan:bool? rating:number? story:text?'
       const recipes = cli(parent, 'feature', 'recipes', '--app', 'demo-api', '--fields', fields, '--toolset', 'recipes')
@@ -1136,16 +1137,16 @@ describe('the copy-in CLI', () => {
       expect(cli(parent, 'feature', 'meals', '--app', 'demo-api', '--fields', 'a:string a:int').stderr).toContain('a is named twice')
       expect(existsSync(join(app, 'src/features/meals'))).toBe(false)
       expect(spawnSync(bin('tsx'), ['scripts/migrations.ts'], { cwd: app, encoding: 'utf8' }).status).toBe(0)
-      expect((await readdir(current)).sort().at(-1)).toBe('0008_recipes_1.sql')
+      expect((await readdir(current)).sort().at(-1)).toBe('0010_recipes_1.sql')
       // A feature taken out leaves its files behind: --check names them, `pnpm migrations` removes them, and numbering goes on from the highest
-      await writeFile(join(current, '0009_gone_1.sql'), `-- kit: gone step 1 sha256 ${'0'.repeat(64)}\ncreate table if not exists gone (id text primary key);\n`)
+      await writeFile(join(current, '0011_gone_1.sql'), `-- kit: gone step 1 sha256 ${'0'.repeat(64)}\ncreate table if not exists gone (id text primary key);\n`)
       const orphaned = spawnSync(bin('tsx'), ['scripts/migrations.ts', '--check'], { cwd: app, encoding: 'utf8' })
-      expect([orphaned.status, orphaned.stderr]).toEqual([1, expect.stringContaining('0009_gone_1.sql is for gone, which nothing here migrates: run pnpm migrations')])
+      expect([orphaned.status, orphaned.stderr]).toEqual([1, expect.stringContaining('0011_gone_1.sql is for gone, which nothing here migrates: run pnpm migrations')])
       const pruned = spawnSync(bin('tsx'), ['scripts/migrations.ts'], { cwd: app, encoding: 'utf8' })
-      expect(pruned.stdout).toContain('Removed 0009_gone_1.sql')
-      await rm(join(current, '0005_notes_1.sql'))
+      expect(pruned.stdout).toContain('Removed 0011_gone_1.sql')
+      await rm(join(current, '0007_notes_1.sql'))
       expect(spawnSync(bin('tsx'), ['scripts/migrations.ts'], { cwd: app, encoding: 'utf8' }).status).toBe(0)
-      expect((await readdir(current)).sort().slice(-2)).toEqual(['0008_recipes_1.sql', '0009_notes_1.sql'])
+      expect((await readdir(current)).sort().slice(-2)).toEqual(['0010_recipes_1.sql', '0011_notes_1.sql'])
       for (const project of ['tsconfig.json', 'test/workers/tsconfig.json']) {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
@@ -1251,10 +1252,10 @@ describe('the copy-in CLI', () => {
       const nodeOnly = spawnSync(bin('tsc'), ['--noEmit', '-p', 'tsconfig.json'], { cwd: join(parent, 'box-api'), encoding: 'utf8' })
       expect(nodeOnly.status, nodeOnly.stdout).toBe(0)
       expect(cli(parent, 'init', 'odd-api', '--runtime', 'deno').stderr).toContain('--runtime is one of')
-      // The compatibility date is the pinned Workers types' day, never today: workerd refuses a date ahead of its build
-      const typesDay = JSON.parse(await readFile(join(import.meta.dirname, '..', 'package.json'), 'utf8')).devDependencies['@cloudflare/workers-types'].match(/\.(\d{4})(\d{2})(\d{2})\./).slice(1).join('-')
+      // Workers types can ship ahead of the installed runtime.
+      const { getLocalWorkerdCompatibilityDate } = await import('@cloudflare/vite-plugin')
       const edgeWrangler = await readFile(join(parent, 'edge-api/wrangler.jsonc'), 'utf8')
-      expect(edgeWrangler).toContain(`"compatibility_date": "${typesDay}"`)
+      expect(edgeWrangler).toContain(`"compatibility_date": "${getLocalWorkerdCompatibilityDate().date}"`)
       // Every app lints and formats with oxlint and oxfmt, the kit's copy left out
       for (const name of ['demo-api', 'edge-api', 'box-api']) {
         expect(JSON.parse(await readFile(join(parent, name, 'package.json'), 'utf8')).scripts).toMatchObject({ lint: 'oxlint', format: 'oxfmt' })
@@ -1531,7 +1532,7 @@ describe('the copy-in CLI', () => {
       expect(wired.status, wired.stdout + wired.stderr).toBe(0)
       expect(wired.stdout).toMatch(/^Wired people, setup, boards, sharing: /m)
       // With --no-install, people's dependency comes first in Next
-      expect(wired.stdout).toContain('Next: pnpm add @simplewebauthn/server@^14.1.0 && pnpm format && pnpm migrations && pnpm test')
+      expect(wired.stdout).toContain('Next: pnpm add @simplewebauthn/server@^14.2.0 && pnpm format && pnpm migrations && pnpm test')
       expect(wired.stdout).not.toMatch(/^(Wire|Setting|Schedule)[: ]/m)
       // Twice, formatted or not, changes nothing
       const once = await treeOf(app)
@@ -1914,7 +1915,7 @@ describe('the copy-in CLI', () => {
       // In the app's folder, with the package manager package.json names, before Next
       const wired = wire(join(app, 'src'), ['--dir', 'kit'])
       expect(wired.status, wired.stdout + wired.stderr).toBe(0)
-      expect(await calls()).toEqual([`${await realpath(app)} pnpm add @simplewebauthn/server@^14.1.0`])
+      expect(await calls()).toEqual([`${await realpath(app)} pnpm add @simplewebauthn/server@^14.2.0`])
       expect(wired.stdout).toContain('Next: pnpm format && pnpm test')
       expect(wired.stdout).not.toContain('Dependencies: pnpm add')
       // An app on npm: npm install
@@ -1925,17 +1926,17 @@ describe('the copy-in CLI', () => {
       await writeFile(join(npmApp, 'package-lock.json'), '{}')
       await rm(log)
       expect(wire(npmApp).status).toBe(0)
-      expect(await calls()).toEqual([`${await realpath(npmApp)} npm install @simplewebauthn/server@^14.1.0`])
+      expect(await calls()).toEqual([`${await realpath(npmApp)} npm install @simplewebauthn/server@^14.2.0`])
       // --no-install installs nothing and puts the command first in Next, as before
       await rm(log)
       const told = wire(join(parent, 'told'), ['--no-install'])
-      expect(told.stdout).toContain('Next: pnpm add @simplewebauthn/server@^14.1.0 && pnpm format && pnpm test')
+      expect(told.stdout).toContain('Next: pnpm add @simplewebauthn/server@^14.2.0 && pnpm format && pnpm test')
       expect(await calls()).toEqual([])
       // A failed install fails the command, naming the whole chain left to run, since Next is never printed
-      const chain = 'pnpm add @simplewebauthn/server@^14.1.0 && pnpm format && pnpm test'
+      const chain = 'pnpm add @simplewebauthn/server@^14.2.0 && pnpm format && pnpm test'
       const failedApp = join(parent, 'failed')
       const failed = wire(failedApp, [], '1')
-      expect([failed.status, failed.stderr]).toEqual([1, expect.stringContaining('`pnpm add @simplewebauthn/server@^14.1.0` failed: run it in the app')])
+      expect([failed.status, failed.stderr]).toEqual([1, expect.stringContaining('`pnpm add @simplewebauthn/server@^14.2.0` failed: run it in the app')])
       expect(failed.stderr).toContain(`\`${chain}\``)
       expect(failed.stdout).not.toContain('Next:')
       // A re-run changes no file, but the install is still missing: it installs again, then prints Next
@@ -1943,14 +1944,14 @@ describe('the copy-in CLI', () => {
       const retried = wire(failedApp)
       expect(retried.status, retried.stdout + retried.stderr).toBe(0)
       expect(retried.stdout).toContain('Wired already')
-      expect(await calls()).toEqual([`${await realpath(failedApp)} pnpm add @simplewebauthn/server@^14.1.0`])
+      expect(await calls()).toEqual([`${await realpath(failedApp)} pnpm add @simplewebauthn/server@^14.2.0`])
       expect(retried.stdout).toContain('Next: pnpm format && pnpm test')
       // Failing again names the chain again; with --no-install, Next starts with the install
       expect(wire(failedApp, [], '1').stderr).toContain(`\`${chain}\``)
       expect(wire(failedApp, ['--no-install']).stdout).toContain(`Next: ${chain}`)
       // Once package.json has it, a re-run has nothing left to say
       const done = JSON.parse(await readFile(join(failedApp, 'package.json'), 'utf8'))
-      await writeFile(join(failedApp, 'package.json'), JSON.stringify({ ...done, dependencies: { ...done.dependencies, '@simplewebauthn/server': '^14.1.0' } }))
+      await writeFile(join(failedApp, 'package.json'), JSON.stringify({ ...done, dependencies: { ...done.dependencies, '@simplewebauthn/server': '^14.2.0' } }))
       await rm(log)
       const settled = wire(failedApp)
       expect([settled.stdout.includes('Wired already'), settled.stdout.includes('Next:'), await calls()]).toEqual([true, false, []])
@@ -2359,7 +2360,7 @@ describe('the copy-in CLI', () => {
     await mkdir(bin)
     const log = join(parent, 'pnpm.log')
     // A stand-in pnpm: logs where and what it ran
-    await writeFile(join(bin, 'pnpm'), `#!/bin/sh\n[ "$1" = --version ] && echo 12.3.4 && exit 0\necho "$(basename "$PWD") $*" >> "${log}"\n`, { mode: 0o755 })
+    await writeFile(join(bin, 'pnpm'), `#!/bin/sh\n[ "$1" = --version ] && echo 12.29.0 && exit 0\necho "$(basename "$PWD") $*" >> "${log}"\n`, { mode: 0o755 })
     const init = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, '..', 'cli.mjs'), 'init', ...args], { cwd: parent, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
     const both = init('ran-api', '--no-git')
     expect(both.status, both.stderr).toBe(0)
@@ -2652,7 +2653,7 @@ describe('the guide under many origins', () => {
 describe('agent documents, built once per isolate', () => {
   it('builds the OpenAPI document once per origin', async () => {
     const { app } = await sampleApi()
-    const builds = vi.spyOn(app, 'getOpenAPI31Document')
+    const builds = vi.spyOn(OpenApiGeneratorV32.prototype, 'generateDocument')
     const spec = async (host = 'localhost') => (await app.request('/openapi.json', { headers: { ...auth, 'x-forwarded-host': host } })).text()
     const first = await spec()
     expect(await spec()).toBe(first)
@@ -2660,6 +2661,7 @@ describe('agent documents, built once per isolate', () => {
     expect(JSON.parse(await spec('other.example.test')).servers[0].url).toBe('http://other.example.test')
     expect(await spec()).toBe(first)
     expect(builds).toHaveBeenCalledTimes(2)
+    builds.mockRestore()
   })
 
   it('fetches the spec once for every page of the guide, and again after a fetch failed for a caller', async () => {
@@ -2886,7 +2888,7 @@ describe('the skills', () => {
   it('says `--wire` first wherever a part --wire wires says how to wire it', async () => {
     const items: { name: string; meta?: { wiring?: { code?: string; wire?: object } } }[] = JSON.parse(await readFile(join(kitDir, 'registry.json'), 'utf8')).items
     const wired = items.filter(({ meta }) => meta?.wiring?.wire)
-    expect(wired.map(({ name }) => name).sort()).toEqual(['boards', 'people', 'setup', 'sharing'])
+    expect(wired.map(({ name }) => name).sort()).toEqual(['a2a', 'boards', 'keys', 'people', 'setup', 'sharing', 'telemetry'])
     for (const { name, meta } of wired) {
       const readme = await readFile(join(kitDir, 'src', name, 'README.md'), 'utf8')
       const heading = meta!.wiring!.code ? `## ${meta!.wiring!.code}\n` : '### In an app made by `kit init`\n'

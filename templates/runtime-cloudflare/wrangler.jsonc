@@ -1,7 +1,8 @@
 // __title__ on Cloudflare Workers. Secrets (API_KEYS, OAUTH_SIGNING_KEY) go in with `wrangler secret put`, locally in
-// .dev.vars (git-ignored; copy .dev.vars.example). No account_id and no database id here, so anyone can deploy it:
-// the Deploy to Cloudflare button makes the database in the deployer's account, and `pnpm run deploy:env` fills yours
-// from CLOUDFLARE_ACCOUNT_ID and D1_DB_ID. `npx @escalay/kit button --check` keeps it that way.
+// .dev.vars (git-ignored; copy .dev.vars.example). No account_id and no database id here, so anyone can deploy it: // runtime:sqlite
+// the Deploy to Cloudflare button makes the database in the deployer's account, and `pnpm run deploy:env` fills yours // runtime:sqlite
+// from CLOUDFLARE_ACCOUNT_ID and D1_DB_ID. `npx @escalay/kit button --check` keeps it that way. // runtime:sqlite
+// .dev.vars. Local D1 is replaced by HYPERDRIVE at deploy. Use pnpm run deploy:env with HYPERDRIVE_ID. // runtime:postgres
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "__name__",

@@ -219,6 +219,7 @@ flowchart TD
 - Sessions last 30 days (`SESSION_DAYS`); each is one row, swept once expired.
 - Without `limits`, every anonymous options call stores a challenge row for 5 minutes.
 - Node and Workers (`@simplewebauthn/server` runs on both).
+- PostgreSQL stores the full unsigned passkey counter in a `bigint` column.
 
 ## Tests
 

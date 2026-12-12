@@ -13,9 +13,12 @@ type Queue<Job> = { send: (body: Job, options?: { delaySeconds?: number }) => Pr
 export const MAX_DELAY_SECONDS = 43_200
 
 /** queueJobs sends jobs to a Cloudflare Queue, the delay rounded and kept within what Queues allow. */
-export const queueJobs = <Job>(queue: Queue<Job>): Jobs<Job> => ({
+export const queueJobs = <Job>(queue: Queue<Job>, onClamped?: (requested: number, sent: number) => void): Jobs<Job> => ({
   send: async (job, { delaySeconds = 0 } = {}) => {
-    await queue.send(job, { delaySeconds: Math.min(Math.max(0, Math.round(delaySeconds)), MAX_DELAY_SECONDS) })
+    if (!Number.isFinite(delaySeconds)) throw new RangeError('delaySeconds must be finite')
+    const sent = Math.min(Math.max(0, Math.round(delaySeconds)), MAX_DELAY_SECONDS)
+    if (delaySeconds < 0 || delaySeconds > MAX_DELAY_SECONDS) onClamped?.(delaySeconds, sent)
+    await queue.send(job, { delaySeconds: sent })
   },
 })
 

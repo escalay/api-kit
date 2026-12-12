@@ -11,11 +11,16 @@ Run every check. A check that was not run counts as failed.
 
 `npx @escalay/kit doctor` (add `--dir <path>` when the kit is not in `src/kit`). It exits 0 when clean.
 
+For automation, pin the CLI and parse `doctor --json` on exit 0 or 1. Check `kit update --help` before using
+the flags below. Earlier versions ran a plain update for unknown flags.
+
 | Line starts with | Means | Fix |
 |---|---|---|
 | `no record` | parts were copied without `kit.json` (the shadcn CLI) | `npx @escalay/kit adopt` |
 | `missing` | a recorded file is gone | `npx @escalay/kit update` |
-| `edited` | the file differs from what the kit wrote; "and kit X changed it" when the kit moved on too | keep it on purpose, or the `update <part> --force` its line names (then edit again) |
+| `edited` | the file differs from what the kit wrote | record intentional changes with `doctor --keep`. If both changed, preview `kit update --merge`, resolve conflicts and apply with `kit update --merge --apply <patch>`. |
+| `untracked` | the app already owns a path the kit wants | review the file and move or reconcile it before updating |
+| `scaffold` | generated CI, pre-push hook or Dockerfile is behind | `kit update --scaffold` refreshes unchanged tracked files. Review customized files and `AGENTS.md` by hand. |
 | `behind` | the kit changed a part since it was copied | `diff --patch`, then `update` |
 | `cli` | a command is unnamed, duplicated, plural, undescribed or without an example (`cliGaps`) | name it: the `api-kit-cli` skill |
 
@@ -50,7 +55,7 @@ If a check is absent from the tests, add it (`src/kit/testing/README.md`) before
    problem body.
 2. `GET /llms.txt` reads as a start page: what the API is, auth, real calls with real ids. No hand-written endpoint
    or tool list.
-3. `GET /openapi.json` is OpenAPI 3.1. An unknown query parameter on any route answers 400 and names the valid ones.
+3. `GET /openapi.json` is OpenAPI 3.2.1. An unknown query parameter on any route answers 400 and names the valid ones.
    In `/docs`, open three operations (a create, a change, a search) and press Send as they are, with only the key and
    a real id: each answers 2xx, and the answer looks like the example beside it.
 4. A list follows `_links.next` to the end. An unknown id answers 404 with a `detail` that says what to do next.

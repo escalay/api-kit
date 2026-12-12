@@ -1,0 +1,21 @@
+services:
+  catalog:
+    build:
+      context: .
+      dockerfile: examples/catalog/Dockerfile
+    ports:
+      - "127.0.0.1:${CATALOG_PORT:-4400}:4400"
+    environment:
+      PUBLIC_ORIGIN: "http://localhost:${CATALOG_PORT:-4400}"
+      BIND_HOST: "0.0.0.0"
+      STATE_DIR: /home/node/state
+    volumes:
+      - catalog-data:/home/node/state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4400/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  catalog-data:

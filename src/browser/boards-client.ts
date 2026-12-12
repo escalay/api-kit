@@ -61,10 +61,24 @@ export const createBoardsClient = <Item>({ path = '/api/boards', fetchImpl = (..
     return body
   }
   const at = (id: string) => `${path}/${encodeURIComponent(id)}`
+  // Follow only the cursor. The server cannot redirect the client's credentials or change the list.
+  const readAll = async (url: string, field: 'boards' | 'items') => {
+    const first = await call(url)
+    const seen = new Set<string>()
+    let page = first
+    while (page._links?.next?.href) {
+      const cursor = new URL(page._links.next.href, 'http://next.invalid').searchParams.get('cursor')
+      if (!cursor || seen.has(cursor)) throw new BoardsError(400, 'bad_request', 'The board server returned an invalid continuation.')
+      seen.add(cursor)
+      page = await call(`${url}${url.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`)
+      first._embedded[field].push(...page._embedded[field])
+    }
+    return first
+  }
   return {
-    list: async (ref) => ((await call(ref ? `${path}?item=${encodeURIComponent(ref)}` : path))._embedded.boards as BoardJson<Item>[]).map(boardOf),
+    list: async (ref) => ((await readAll(ref ? `${path}?item=${encodeURIComponent(ref)}` : path, 'boards'))._embedded.boards as BoardJson<Item>[]).map(boardOf),
     create: async (name, description) => boardOf(await call(path, { method: 'POST', body: JSON.stringify({ name, ...(description ? { description } : {}) }) })),
-    get: async (id) => boardOf(await call(at(id))),
+    get: async (id) => boardOf(await readAll(at(id), 'items')),
     rename: async (id, change) => boardOf(await call(at(id), { method: 'PATCH', body: JSON.stringify(change) })),
     remove: async (id) => void (await call(at(id), { method: 'DELETE' })),
     save: async (id, ref, note) => boardOf(await call(`${at(id)}/items/${encodeURIComponent(ref)}`, { method: 'PUT', body: JSON.stringify(note === undefined ? {} : { note }) })),

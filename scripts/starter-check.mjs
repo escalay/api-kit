@@ -5,7 +5,7 @@
  * the Worker leaves to files, its brand's at the root), a dry-run deploy, and that a formatted app still takes a new feature and passes. The
  * `api` starter's brand is rendered with `kit brand` (its PNGs then served on Node and in workerd); the `app` starter
  * keeps the SVG-only brand a new app starts with, as the canaries and the release smoke test do. An `api` app also takes
- * people, setup, boards and sharing with `add --wire`, formatted, and passes its gate.
+ * people, setup, boards, sharing, keys, telemetry and A2A with `add --wire`, formatted, and passes its gate.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -76,27 +76,27 @@ run('pnpm', ['--dir', 'sdk', 'exec', 'tsc', '-p', 'cli/tsconfig.json'], api)
 // The kit's copy and the app's command names, both clean
 run(process.execPath, [cli, 'doctor'], api)
 run(process.execPath, ['sdk/dist/cli/bin.js', 'note', 'list', '--help'], api)
-// people, setup, boards and sharing wired with `add --wire` into an installed (so formatted) app, beside a feature made
+// people, setup, boards, sharing, keys, telemetry and A2A wired with `add --wire` into an installed (so formatted) app, beside a feature made
 // --under another (--wire installs people's dependency itself): its whole gate, then --wire again changes nothing
 const wired = join(parent, 'starter-wired')
 run(process.execPath, [create, 'starter-wired', '--preset', 'api', '--yes'], parent)
 run(process.execPath, [cli, 'feature', 'recipes', '--fields', 'name:string status:enum(new|done)'], wired)
 run(process.execPath, [cli, 'feature', 'shelves', '--singular', 'shelf', '--fields', 'name:string'], wired)
 run(process.execPath, [cli, 'feature', 'tips', '--under', 'recipes', '--fields', 'text:string'], wired)
-run(process.execPath, [cli, 'add', 'people', 'setup', 'boards', 'sharing', '--wire', '--items', 'recipes', '--spaces', 'shelves'], wired)
+run(process.execPath, [cli, 'add', 'people', 'setup', 'boards', 'sharing', 'keys', 'telemetry', 'a2a', '--wire', '--items', 'recipes', '--spaces', 'shelves', '--skills', 'recipes'], wired)
 for (const args of [['format'], ['migrations'], ['gate']]) run('pnpm', args, wired)
-const again = spawnSync(process.execPath, [cli, 'add', 'people', 'setup', 'boards', 'sharing', '--wire', '--items', 'recipes', '--spaces', 'shelves'], { cwd: wired, encoding: 'utf8' })
+const again = spawnSync(process.execPath, [cli, 'add', 'people', 'setup', 'boards', 'sharing', 'keys', 'telemetry', 'a2a', '--wire', '--items', 'recipes', '--spaces', 'shelves', '--skills', 'recipes'], { cwd: wired, encoding: 'utf8' })
 if (!again.stdout.includes('Wired already')) {
   console.error(`add --wire a second time should change nothing, but it said:\n${again.stdout}${again.stderr}`)
   process.exit(1)
 }
 run(process.execPath, [cli, 'button', '--check'], wired)
 console.log('starter-wired: wired by add --wire, gate green, and a second --wire changed nothing')
-const app = check('starter-app', 'app', [['exec', 'oxfmt', '--check', 'web', 'vite.config.ts', 'tsconfig.web.json', 'index.html'], ['exec', 'wrangler', 'deploy', '--dry-run']])
-const built = [...readFileSync(join(app, 'dist/client/index.html'), 'utf8').matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(([, path]) => path)
+const app = check('starter-app', 'app', [['exec', 'oxfmt', '--check', 'web', 'vite.config.ts', 'tsconfig.web.json', 'index.html'], ['exec', 'wrangler', 'deploy', '--dry-run', '--assets', '.cloudflare/output/v1/workers/default/assets']])
+const built = [...readFileSync(join(app, '.cloudflare/output/v1/workers/default/assets/index.html'), 'utf8').matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(([, path]) => path)
 // The brand's files are the Worker's, at the root, never built (the dev server leaves them there with vite-ignore)
 const BRAND_PATHS = ['/favicon.ico', '/icon.svg', '/icon-dark.svg', '/icon-192.png', '/icon-512.png', '/icon-dark-192.png', '/icon-dark-512.png', '/apple-touch-icon.png', '/og.png', '/site.webmanifest']
-const stray = built.filter((path) => !BRAND_PATHS.includes(path) && (!path.startsWith('/app/assets/') || !existsSync(join(app, 'dist/client', path))))
+const stray = built.filter((path) => !BRAND_PATHS.includes(path) && (!path.startsWith('/app/assets/') || !existsSync(join(app, '.cloudflare/output/v1/workers/default/assets', path))))
 if (!built.some((path) => path.startsWith('/app/assets/')) || stray.length) {
   console.error(`the built page must load its files from /app/assets/: ${JSON.stringify(stray.length ? stray : 'no files')}`)
   process.exit(1)

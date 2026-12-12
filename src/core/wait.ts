@@ -10,12 +10,25 @@ export const POLL_MS = 500
  * @example
  * const mail = await waitFor(() => repo.nextOn(addressId, { after }), timeout)
  */
-export const waitFor = async <Found>(look: () => Promise<Found | undefined>, timeoutSeconds: number, pollMs = POLL_MS) => {
+export const waitFor = async <Found>(look: () => Promise<Found | undefined>, timeoutSeconds: number, pollMs = POLL_MS, options: { signal?: AbortSignal; maxPollMs?: number } = {}) => {
+  const { signal, maxPollMs = pollMs } = options
+  if (!Number.isFinite(pollMs) || pollMs <= 0 || !Number.isFinite(maxPollMs) || maxPollMs < pollMs) throw new RangeError('Invalid polling interval')
   const deadline = Date.now() + timeoutSeconds * 1000
-  let found = await look()
-  while (!found && Date.now() + pollMs <= deadline) {
-    await new Promise((resolve) => setTimeout(resolve, pollMs))
-    found = await look()
+  let delay = pollMs
+  for (;;) {
+    signal?.throwIfAborted()
+    const found = await look()
+    if (found !== undefined || Date.now() + pollMs > deadline) return found
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', done)
+        resolve()
+      }
+      const timer = setTimeout(done, Math.min(delay, deadline - Date.now()))
+      if (signal?.aborted) done()
+      else signal?.addEventListener('abort', done, { once: true })
+    })
+    delay = Math.min(maxPollMs, delay * 2)
   }
-  return found
 }

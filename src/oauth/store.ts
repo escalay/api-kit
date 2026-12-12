@@ -1,8 +1,9 @@
 /** Where the OAuth server keeps what it issued: in memory for tests, or in the app's database. */
 import { and, count, desc, eq, gt, lte, notInArray, sql } from 'drizzle-orm'
-import type { KeyValueStore } from '../core/kv.js'
-import { migrate, type Db } from '../db/index.js'
+import { memoryStore, type KeyValueStore } from '../core/kv.js'
+import { isPostgres, migrate, type Db } from '../db/index.js'
 import { OAUTH_MIGRATIONS, oauthKeys } from './schema.js'
+import { taskIndex } from './tasks.js'
 
 const now = () => Math.floor(Date.now() / 1000)
 
@@ -49,9 +50,7 @@ export const memoryOAuthStore = (): OAuthStore => {
   }
   // No await between a read and its write: each method is atomic in one process
   return {
-    get: async (kind, id) => live(kind, id)?.value ?? null,
-    put: async (kind, id, value, expiresAt) => void rows.set(`${kind}:${id}`, { value, expiresAt }),
-    delete: async (kind, id) => void rows.delete(`${kind}:${id}`),
+    ...memoryStore(rows),
     take: async (kind, id) => {
       const row = live(kind, id)
       rows.delete(`${kind}:${id}`)
@@ -89,7 +88,7 @@ export const memoryOAuthStore = (): OAuthStore => {
 /**
  * A store in the app's database (`openDb`), so issued tokens survive a restart and ride along in the app's backup.
  * Migrates its `oauth` table and drops expired rows when made, then on a write at most once a minute. `take`,
- * `markUsed`, `trim`, `hold` and `extend` are one statement each, on node:sqlite and D1 alike.
+ * `markUsed`, `hold` and `extend` each update a row in one statement on SQLite, D1 and PostgreSQL.
  *
  * @example
  * const store = await dbOAuthStore(await openDb(`file:${join(env.STATE_DIR, 'state.sqlite')}`))
@@ -106,7 +105,13 @@ export const dbOAuthStore = async (db: Db): Promise<OAuthStore> => {
   }
   const at = (kind: string, id: string) => and(eq(oauthKeys.kind, kind), eq(oauthKeys.id, id))
   const liveAt = (kind: string, id: string) => and(at(kind, id), gt(oauthKeys.expiresAt, now()))
+  const pg = isPostgres(db)
+  const unused = pg ? sql`coalesce(${oauthKeys.value}::jsonb->'used', 'false'::jsonb) = 'false'::jsonb` : sql`coalesce(json_extract(${oauthKeys.value}, '$.used'), 0) = 0`
+  const trimmable = pg
+    ? sql`${oauthKeys.value}::jsonb->'used' = 'false'::jsonb and coalesce(${oauthKeys.value}::jsonb->'held', 'false'::jsonb) = 'false'::jsonb`
+    : and(sql`json_extract(${oauthKeys.value}, '$.used') = 0`, sql`coalesce(json_extract(${oauthKeys.value}, '$.held'), 0) = 0`)
   return {
+    tasks: taskIndex(db, prune),
     get: async (kind, id) => {
       const [row] = await db.select({ value: oauthKeys.value }).from(oauthKeys).where(liveAt(kind, id))
       return row ? JSON.parse(row.value) : null
@@ -122,9 +127,14 @@ export const dbOAuthStore = async (db: Db): Promise<OAuthStore> => {
     },
     markUsed: async (kind, id, keepUntil = 0) => {
       const [row] = await db.update(oauthKeys)
-        .set({ value: sql`json_set(${oauthKeys.value}, '$.used', json('true'), '$.usedAt', ${now()})`, expiresAt: sql`max(${oauthKeys.expiresAt}, ${keepUntil})` })
+        .set({
+          value: pg
+            ? sql`(${oauthKeys.value}::jsonb || jsonb_build_object('used', true, 'usedAt', ${now()}::bigint))::text`
+            : sql`json_set(${oauthKeys.value}, '$.used', json('true'), '$.usedAt', ${now()})`,
+          expiresAt: pg ? sql`greatest(${oauthKeys.expiresAt}, ${keepUntil})` : sql`max(${oauthKeys.expiresAt}, ${keepUntil})`,
+        })
         // A row written before `used` existed has no such key: unused, not a replay
-        .where(and(liveAt(kind, id), sql`coalesce(json_extract(${oauthKeys.value}, '$.used'), 0) = 0`))
+        .where(and(liveAt(kind, id), unused))
         .returning({ value: oauthKeys.value })
       return row ? JSON.parse(row.value) : null
     },
@@ -133,26 +143,31 @@ export const dbOAuthStore = async (db: Db): Promise<OAuthStore> => {
       const [{ rows } = { rows: 0 }] = await db.select({ rows: count() }).from(oauthKeys).where(eq(oauthKeys.kind, kind))
       if (rows <= keep) return
       // Strictly false: a row with no `used` key is from before, and NULL = 0 is never true. A held row is outside the cap
-      const unused = and(eq(oauthKeys.kind, kind), sql`json_extract(${oauthKeys.value}, '$.used') = 0`, sql`coalesce(json_extract(${oauthKeys.value}, '$.held'), 0) = 0`)
-      const kept = db.select({ id: oauthKeys.id }).from(oauthKeys).where(unused).orderBy(desc(oauthKeys.expiresAt), sql`rowid desc`).limit(keep)
+      const candidates = and(eq(oauthKeys.kind, kind), trimmable)
+      const kept = db.select({ id: oauthKeys.id }).from(oauthKeys).where(candidates).orderBy(desc(oauthKeys.expiresAt), pg ? sql`write_order desc` : sql`rowid desc`).limit(keep)
       // Never a NULL in the list: `not in` a list holding NULL is never true, so nothing would be trimmed
-      const holds = sql`json_extract(${oauthKeys.value}, '$.holds')`
+      const holds = pg ? sql`${oauthKeys.value}::jsonb->>'holds'` : sql`json_extract(${oauthKeys.value}, '$.holds')`
       const namedByHolders = db.select({ id: holds }).from(oauthKeys).where(and(eq(oauthKeys.kind, heldBy ?? ''), gt(oauthKeys.expiresAt, now()), sql`${holds} is not null`))
-      await db.delete(oauthKeys).where(and(unused, notInArray(oauthKeys.id, kept), heldBy ? notInArray(oauthKeys.id, namedByHolders) : undefined))
+      await db.delete(oauthKeys).where(and(candidates, notInArray(oauthKeys.id, kept), heldBy ? notInArray(oauthKeys.id, namedByHolders) : undefined))
     },
     hold: async (kind, id, expiresAt) => {
       const [row] = await db.update(oauthKeys)
-        .set({ value: sql`json_set(${oauthKeys.value}, '$.expiresAt', ${expiresAt}, '$.held', json('true'))`, expiresAt })
-        .where(and(liveAt(kind, id), sql`coalesce(json_extract(${oauthKeys.value}, '$.used'), 0) = 0`))
+        .set({
+          value: pg
+            ? sql`(${oauthKeys.value}::jsonb || jsonb_build_object('expiresAt', ${expiresAt}::bigint, 'held', true))::text`
+            : sql`json_set(${oauthKeys.value}, '$.expiresAt', ${expiresAt}, '$.held', json('true'))`,
+          expiresAt,
+        })
+        .where(and(liveAt(kind, id), unused))
         .returning({ value: oauthKeys.value })
       return row ? JSON.parse(row.value) : null
     },
     extend: async (kind, id, until) => {
       await prune()
       // An expired row not yet pruned ends before `until`, so the larger is always the live one
-      const longest = sql`max(${oauthKeys.expiresAt}, excluded.expires_at)`
+      const longest = pg ? sql`greatest(${oauthKeys.expiresAt}, excluded.expires_at)` : sql`max(${oauthKeys.expiresAt}, excluded.expires_at)`
       const [row] = await db.insert(oauthKeys).values({ kind, id, value: JSON.stringify({ until }), expiresAt: until })
-        .onConflictDoUpdate({ target: [oauthKeys.kind, oauthKeys.id], set: { value: sql`json_object('until', ${longest})`, expiresAt: longest } })
+        .onConflictDoUpdate({ target: [oauthKeys.kind, oauthKeys.id], set: { value: pg ? sql`json_build_object('until', ${longest})::text` : sql`json_object('until', ${longest})`, expiresAt: longest } })
         .returning({ expiresAt: oauthKeys.expiresAt })
       return row!.expiresAt
     },

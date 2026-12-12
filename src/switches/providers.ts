@@ -38,7 +38,7 @@ export type FlagProvider = {
   /** Present when the app may change switches here (the owner's `PATCH`). */
   write?: (change: FlagChange, options?: ResolveOptions) => Promise<void>
   /** The stored switches, for the list of features. */
-  overrides?: (options?: ResolveOptions) => Promise<FlagOverride[]>
+  overrides?: (options?: ResolveOptions & { scopes?: string[] }) => Promise<FlagOverride[]>
 }
 
 /** A scope a switch can be stored for: everyone, one person, or one API key. */
@@ -119,26 +119,27 @@ const within = <T>(ms: number, work: Promise<T>) =>
  */
 export const fromSdk = ({ name, flagKeyOf = (key) => key, isOn, allFlags, cacheMs = 5000, timeoutMs = 300 }: SdkOptions): FlagProvider => {
   if (!isOn && !allFlags) throw new Error(`fromSdk "${name}" needs allFlags or isOn.`)
-  const cache = new Map<string, { at: number; answers: Record<string, FlagAnswer | undefined> }>()
+  const cache = new Map<string, { at: number; values: Record<string, FlagValue> }>()
+  const flagsFor = (keys: readonly string[], flags: Record<string, FlagValue>) =>
+    Object.fromEntries(keys.map((key) => {
+      const value = valueAsOn(flags[flagKeyOf(key)])
+      return [key, value === undefined ? undefined : { value, reason: 'TARGETING_MATCH' as const }]
+    }))
   const ask = async (keys: readonly string[], context: FlagContext) => {
-    if (allFlags) {
-      const flags = await allFlags(context)
-      return Object.fromEntries(keys.map((key) => [key, valueAsOn(flags[flagKeyOf(key)])]))
-    }
-    return Object.fromEntries(await Promise.all(keys.map(async (key) => [key, valueAsOn(await isOn!(flagKeyOf(key), context))] as const)))
+    if (allFlags) return allFlags(context)
+    return Object.fromEntries(await Promise.all(keys.map(async (key) => [flagKeyOf(key), await isOn!(flagKeyOf(key), context)] as const)))
   }
   return {
     name,
     resolve: async (keys, context, { fresh } = {}) => {
       const who = context.targetingKey ?? 'everyone'
       const kept = cache.get(who)
-      if (!fresh && kept && Date.now() - kept.at < cacheMs && keys.every((key) => Object.hasOwn(kept.answers, key))) return kept.answers
+      if (!fresh && kept && Date.now() - kept.at < cacheMs && (allFlags || keys.every((key) => Object.hasOwn(kept.values, flagKeyOf(key))))) return flagsFor(keys, kept.values)
       try {
         const values = await within(timeoutMs, ask(keys, context))
-        const answers = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value === undefined ? undefined : { value, reason: 'TARGETING_MATCH' as const }]))
         if (cache.size >= SDK_CACHE_LIMIT) cache.delete(cache.keys().next().value!)
-        cache.set(who, { at: Date.now(), answers })
-        return answers
+        cache.set(who, { at: Date.now(), values })
+        return flagsFor(keys, values)
       } catch (error) {
         console.warn(`flags: ${name} skipped: ${(error as Error).message}`)
         return {}

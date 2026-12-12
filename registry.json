@@ -7,13 +7,14 @@
       "name": "core",
       "type": "registry:item",
       "title": "Core",
-      "description": "createAgentApi: OpenAPI 3.1 + Scalar docs, HAL links, problem+json, API keys + Access, ETags and Cache-Control, Idempotency-Key and rate limits, discovery (api-catalog, Link headers, robots.txt, Markdown for agents), a key-value store type, sortable ids (`newId`), long-poll waits (`waitFor`) and later work through a queue (`Jobs`: `queueJobs`, `memoryJobs`); an OAuth server plugs in from the `oauth` part",
+      "description": "createAgentApi: OpenAPI 3.2 + Scalar docs, HAL links, problem+json, API keys + Access, ETags and Cache-Control, Idempotency-Key and rate limits, discovery (api-catalog, Link headers, robots.txt, Markdown for agents), a key-value store type, sortable ids (`newId`), long-poll waits (`waitFor`) and later work through a queue (`Jobs`: `queueJobs`, `memoryJobs`); an OAuth server plugs in from the `oauth` part",
       "dependencies": [
-        "hono@^4.13.18",
-        "@hono/zod-openapi@^1.6.3",
+        "hono@^5.0.1",
+        "@hono/zod-openapi@^1.6.4",
+        "@asteasolutions/zod-to-openapi@^9.1.0",
         "zod@^4.6.7",
-        "jose@^6.2.17",
-        "@scalar/hono-api-reference@^0.12.20"
+        "jose@^6.3.1",
+        "@scalar/hono-api-reference@^0.12.31"
       ],
       "files": [
         {
@@ -107,7 +108,7 @@
       "name": "db",
       "type": "registry:item",
       "title": "Database",
-      "description": "The app's database through Drizzle: `openDb` (node:sqlite, Turso/libSQL, or any async Drizzle SQLite database), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance)",
+      "description": "The app's database through Drizzle: `openDb` (PostgreSQL, node:sqlite, Turso/libSQL or D1), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance)",
       "dependencies": [
         "drizzle-orm@^0.45.4"
       ],
@@ -124,6 +125,11 @@
           "path": "src/db/guards.ts",
           "type": "registry:file",
           "target": "~/src/kit/db/guards.ts"
+        },
+        {
+          "path": "src/db/postgres.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/db/postgres.ts"
         },
         {
           "path": "src/db/README.md",
@@ -166,6 +172,11 @@
           "path": "src/oauth/store.ts",
           "type": "registry:file",
           "target": "~/src/kit/oauth/store.ts"
+        },
+        {
+          "path": "src/oauth/tasks.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/oauth/tasks.ts"
         },
         {
           "path": "src/oauth/README.md",
@@ -382,7 +393,7 @@
       "title": "MCP server",
       "description": "An MCP server (2026-07-28) over the app's own routes: tools, resources, prompts, skills, and its Server Card; each tool publishes its command-line name",
       "dependencies": [
-        "@modelcontextprotocol/server@^2.4.0"
+        "@modelcontextprotocol/server@^2.5.0"
       ],
       "registryDependencies": [
         "escalay/api-kit/core"
@@ -432,6 +443,11 @@
           "target": "~/src/kit/a2a/index.ts"
         },
         {
+          "path": "src/a2a/tasks.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/a2a/tasks.ts"
+        },
+        {
           "path": "src/a2a/README.md",
           "type": "registry:file",
           "target": "~/src/kit/a2a/README.md"
@@ -441,7 +457,34 @@
         "entry": true,
         "standard": [
           11
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "over": {
+              "flag": "--skills",
+              "what": "the feature whose read tool becomes an A2A skill",
+              "example": "kit feature recipes --fields \"name:string\""
+            },
+            "edits": [
+              {
+                "file": "src/app.ts",
+                "import": "./kit/a2a/index.js",
+                "names": [
+                  "mountA2A"
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "at": "kit:mounts",
+                "lines": [
+                  "  const lookup = TOOLS.find((tool) => tool.name === 'get___over_snake_singular__' && tool.annotations?.readOnlyHint)",
+                  "  if (!lookup) throw new Error('A2A needs the read tool get___over_snake_singular__')",
+                  "  mountA2A(app, { info: { name: '__name__', description: 'Look up __over_labels__ by id.', version: VERSION }, skills: [{ tool: lookup, text: 'id', tags: ['__over_name__'] }], callApi: inProcess(app), store: await dbOAuthStore(db), oauth: Boolean(oauth) })"
+                ]
+              }
+            ]
+          }
+        }
       }
     },
     {
@@ -560,7 +603,8 @@
       "description": "The owner's collections of the app's items: boards with notes in SQLite, their routes (idempotent saves, where an item is saved, optional suggestions) and MCP tools",
       "registryDependencies": [
         "escalay/api-kit/db",
-        "escalay/api-kit/mcp"
+        "escalay/api-kit/mcp",
+        "escalay/api-kit/pagination"
       ],
       "files": [
         {
@@ -667,7 +711,48 @@
       "meta": {
         "standard": [
           7
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "files": [
+              "src/features/keys/index.ts"
+            ],
+            "features": [
+              {
+                "name": "keys"
+              }
+            ],
+            "edits": [
+              {
+                "file": "src/app.ts",
+                "import": "./kit/index.js",
+                "names": [
+                  "storedKeysOf"
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "auth:",
+                "object": "auth:",
+                "entries": [
+                  {
+                    "key": "storedKeys",
+                    "value": "storedKeysOf(db, { missTtlMs: 1000 })"
+                  }
+                ]
+              },
+              {
+                "file": "src/features/switches/index.ts",
+                "if": "caller?.kind === 'key' ||",
+                "statement": "const isOwner =",
+                "was": "const isOwner = (caller: Caller | undefined) => caller?.kind === 'key' || (caller?.kind === 'person' && caller.role === 'owner')",
+                "to": [
+                  "const isOwner = (caller: Caller | undefined) => (caller?.kind === 'key' && (caller.scopes?.includes('admin') ?? false)) || (caller?.kind === 'person' && caller.role === 'owner')"
+                ]
+              }
+            ]
+          }
+        }
       }
     },
     {
@@ -676,7 +761,7 @@
       "title": "People and sign-in",
       "description": "The owner and members of a deployment: passkey sign-in with an HttpOnly session cookie (hash stored), Access members matched to the team by email or domain, roles (owner, member), the team routes and MCP tools",
       "dependencies": [
-        "@simplewebauthn/server@^14.1.0"
+        "@simplewebauthn/server@^14.2.0"
       ],
       "registryDependencies": [
         "escalay/api-kit/db",
@@ -842,7 +927,21 @@
       "meta": {
         "standard": [
           18
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "files": [
+              "src/features/telemetry/index.ts"
+            ],
+            "features": [
+              {
+                "name": "telemetry"
+              }
+            ],
+            "edits": [],
+            "after": "Telemetry is a preview until you configure a collector and schedule sendDaily."
+          }
+        }
       }
     },
     {

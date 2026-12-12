@@ -1,19 +1,17 @@
 # oauth
 
-The app as its own OAuth server, so MCP clients (Claude, ChatGPT) and agents connect without a pasted key: dynamic client registration, authorization code with PKCE, the device authorization grant (RFC 8628) for CLIs and devices without a browser, refresh rotation, revocation, agent registration through `/auth.md` with a 6-digit owner claim, ES256 tokens with `read` / `write` scopes bound to an audience, and the metadata documents.
+The app issues and revokes its own OAuth tokens. Clients can use a metadata document or dynamic registration, then sign in with PKCE or a device code. Agents can claim a registration through `/auth.md`.
 
 ## Use it when
 
-- MCP clients and agents should connect by themselves, each approved by a person, each revocable on its own.
-- A CLI or a device without a browser needs a sign-in (the device grant).
-- The app decides who approves a sign-in: an invite, an ask to join, a page for strangers (`approve`).
-- One app serves several spaces, each with its own MCP address and tokens that work only there (audiences).
+- A person approves each MCP client, agent or device and can revoke its access.
+- The app needs its own approval page or separate token audiences for shared spaces.
 
 ## Don't use it when
 
 - Only the owner's own machines call the API: keys are simpler (`API_KEYS`, the keys part).
 - The rows would live in Workers KV: eventually consistent, so a new code reads as unknown and a revoke can be
-  undone. Use SQLite or D1 (`dbOAuthStore`).
+  undone. Use SQLite, D1 or PostgreSQL (`dbOAuthStore`).
 
 ## Add it
 
@@ -142,8 +140,9 @@ const oauth = createOAuth({
 |---|---|---|---|
 | `name` | string | required | shown on the consent page and in the metadata (`resource_name`) |
 | `signingKey` | string | required | the private ES256 key as a JWK JSON string (`generateOAuthKey()`); parsed when called, so a bad key throws at start |
-| `store` | `OAuthStore` | required | `dbOAuthStore(db)` (SQLite or D1), `memoryOAuthStore()` in tests |
+| `store` | `OAuthStore` | required | `dbOAuthStore(db)` (SQLite, D1 or PostgreSQL), `memoryOAuthStore()` in tests |
 | `owner` | `(c) => Promise<email \| null>` | required | the signed-in person on the kit's approval pages, or null: only they may approve |
+| `clientIdMetadata` | async function | none | Resolve allowlisted HTTPS client IDs. Return matching `client_id`, `client_name` and `redirect_uris`. For devices include `urn:ietf:params:oauth:grant-type:device_code` in `grant_types`. Only native clients can vary a loopback IP port (RFC 8252 §7.3). |
 | `owners` | string[] | whoever `owner` lets in | emails allowed to claim an agent and to approve a device |
 | `approve` | `(c, ask) => Promise<Response \| null>` | none: the kit's page | the app's own page for a sign-in; null shows the kit's page to the owner |
 | `onGrant` | `(grant, c) => Promise<boolean>` | yes to every grant | hears the first token of every grant; false withdraws it |
@@ -206,7 +205,8 @@ An OAuth caller (`c.get('caller')`) is `{ kind: 'agent', client, grant, name, sc
 |---|---|
 | `index.ts` | `createOAuth` and everything it returns, `generateOAuthKey` |
 | `approval.ts` | `SignInAsk`, `SignInDecision`, `SignInGrant`, `SignInRevoked`; the ticket cookie and the same-origin rule |
-| `store.ts` | `OAuthStore` (its methods above), `dbOAuthStore(db)` (in the app's database, node:sqlite or D1; drops expired rows at start, then on a write at most once a minute), `memoryOAuthStore` |
+| `store.ts` | `OAuthStore`, `dbOAuthStore(db)` and `memoryOAuthStore`. Expired rows are pruned on writes. |
+| `tasks.ts` | `taskIndex` pages A2A tasks by owner. |
 | `schema.ts` | the `oauth` table, its `expires_at` index, and `OAUTH_MIGRATIONS` |
 
 ## Flows
@@ -711,7 +711,7 @@ The requests are the Flows diagram (Device authorization). Nothing to wire: `mou
   (a held ticket) and `extend` (a browser's held life) are one statement each in `dbOAuthStore`, honour expiry, and
   read a row with no `used` key (a sign-in from before) as unused. A store without them falls back to a read then a write, safe only one request at a
   time: tests.
-- OAuth rows live in SQLite or D1, never Workers KV: KV is eventually consistent, so a new code reads as unknown and a
+- OAuth rows live in SQLite, D1 or PostgreSQL, never Workers KV: KV is eventually consistent, so a new code reads as unknown and a
   revoke can be undone.
 - Keep the OAuth paths open (`OAUTH_OPEN_PATHS`); `createAgentApi` does it when `oauth` is set, private mode included.
 - An app whose sign-in is reachable outside Access passes `publicOrigin` and `limits`; one behind a proxy or
@@ -779,7 +779,7 @@ The token endpoint and the API:
 - A sign-in keeps two refresh rows (its newest token's and its family's) however often it refreshes.
 - Access tokens last an hour, refresh tokens 30 days, codes and device codes 10 minutes, consent tickets `ticketTtl` (a held one up to a week),
   agent registrations a day, unused client registrations a week, used ones a year.
-- Node and Workers; rows in SQLite or D1 (`test/workers/oauth.test.ts` runs the store contract on D1).
+- Node and Workers; rows in SQLite, D1 or PostgreSQL (`test/workers/oauth.test.ts` runs the store contract on D1).
 
 ## Tests
 
@@ -795,7 +795,7 @@ const code = new URL(answer.headers.get('location')!).searchParams.get('code')
 
 - Hand-made claim and device POSTs carry `'sec-fetch-site': 'same-origin'`.
 - `test/oauth-store-contract.ts` is what every store must pass, with the attacks on the token endpoint; it runs on
-  memory, node:sqlite and D1. `test/oauth.test.ts` runs the flows, audiences, approvals, the open endpoints, and this
+  memory, SQLite, D1 and PostgreSQL. `test/oauth.test.ts` runs the flows, audiences, approvals, the open endpoints, and this
   README's invite and spaces examples as written.
 
 ## Upgrading

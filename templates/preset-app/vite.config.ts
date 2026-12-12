@@ -20,7 +20,6 @@ export default defineConfig(({ command, isPreview }) => ({
     }),
     react(),
     tailwindcss(),
-    // Tests and `pnpm dev` never reach Cloudflare; deploy:env builds with the config it writes (WRANGLER_CONFIG)
-    cloudflare({ remoteBindings: process.env.REMOTE_BINDINGS === '1', configPath: process.env.WRANGLER_CONFIG }),
+    cloudflare({ remoteBindings: false, types: { generate: false } }),
   ],
 }))

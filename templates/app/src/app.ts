@@ -35,8 +35,9 @@ export const createApp = async ({ db, env, address }: { db: Db; env: Env; addres
   // async (c) => { const person = await personOf(c, db); return person?.role === 'owner' ? person.email : null }
   const owner = access ? accessOwner(access) : async () => null
   // kit:setup
+  const store = await dbOAuthStore(db)
   // A refresh sent twice within 30 seconds (two tabs, a retry) gets the same successor instead of ending the sign-in
-  const oauth = env.OAUTH_SIGNING_KEY ? createOAuth({ name: '__title__', signingKey: env.OAUTH_SIGNING_KEY, store: await dbOAuthStore(db), owner, reuseGraceSeconds: 30 }) : undefined
+  const oauth = env.OAUTH_SIGNING_KEY ? createOAuth({ name: '__title__', signingKey: env.OAUTH_SIGNING_KEY, store, owner, reuseGraceSeconds: 30 }) : undefined
   const app = createAgentApi({
     title: '__title__',
     version: VERSION,
@@ -50,7 +51,8 @@ export const createApp = async ({ db, env, address }: { db: Db; env: Env; addres
     home: 'app', // preset:app
     address,
     // In the database, so every instance (each Worker isolate) shares Idempotency-Key answers
-    guards: { store: await dbGuardStore(db) },
+    bodyLimit: 12 * 1024 * 1024,
+    guards: { store: await dbGuardStore(db), maxReplayBytes: 1024 * 1024 },
   })
   // OAuth is off without its key: its metadata names the setting rather than answering a bare 404
   if (!oauth) app.get('/.well-known/oauth-*', (c) => problemResponse(c, 'not_found', { detail: 'OAuth is off here: set OAUTH_SIGNING_KEY (`npx @escalay/kit env --write` makes one locally) to let agents sign in.' }))
@@ -62,7 +64,7 @@ export const createApp = async ({ db, env, address }: { db: Db; env: Env; addres
   serveGuide(app, { files: GUIDE_FILES, vars: () => ({}), full: ['llms.txt', 'skills/*'] })
   // The product's own skills (guide/skills/), offered over MCP too: as skills, and each playbook as a prompt
   const { prompts, skills } = await guideSkills({ files: GUIDE_FILES })
-  const factory = mcpServerFactory({ info: { name: '__name__', version: VERSION }, instructions: '__title__: read the guide at /llms.txt first.', tools: TOOLS, prompts, skills, callApi: inProcess(app) })
+  const factory = mcpServerFactory({ info: { name: '__name__', version: VERSION }, instructions: '__title__: read the guide at /llms.txt first.', tools: TOOLS, prompts, skills, callApi: inProcess(app), tasks: { store }, maxBytes: 1024 * 1024 })
   mountMcp(app, { factory, allowedHostnames: [env.PUBLIC_HOST ?? 'localhost', 'localhost', '127.0.0.1'] })
   // kit:mounts
   return app

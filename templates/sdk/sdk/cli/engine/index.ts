@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { completeArguments, GLOBAL_FLAGS, parseArguments, RESOURCE_FLAGS, splitLeadingFlags, type Globals } from './args.js'
-import { browserLogin, browserOpener, configDirOf, deviceLogin, profileNameOf, profileStore, refreshProfile, revokeProfile, type Profile } from './auth.js'
+import { browserLogin, browserOpener, configDirOf, deviceLogin, profileNameOf, profileStore, refreshProfile, revokeProfile, type ClientId, type Profile } from './auth.js'
 import { cliWordsOf, commandsFromListing, expandTemplate, jobCommand, kebab, missingFields, readableOf, selectFields, SENDER_WRITTEN, type CliWords, type Command, type ListedTool, type Snapshot } from './commands.js'
 import { agentsHelp, commandHelp, completion, nounHelp, nounsOf, overview, paintFor } from './help.js'
 import type { ApiBody, CallResult, Job, JobContext, Problem, ReadResult } from './job.js'
@@ -35,6 +35,8 @@ export type CliOptions = {
   snapshot: { app?: string; version?: string; commands: unknown[] }
   jobs?: Job[]
   fetch?: typeof fetch
+  /** A hosted client metadata URL or a public client pre-registered with a particular issuer. */
+  clientId?: ClientId
   /** Said above a resource's text when its JSON names fields a stranger wrote (`senderWritten`): the app's own words. */
   untrusted?: string
   /** For tests: the streams, environment, config folder and clock the CLI uses instead of the process's. */
@@ -156,6 +158,7 @@ export const createCli = (options: CliOptions) => {
     const token = signedIn(target) ? await bearerOf(target) : undefined
     const init = {
       method: method.toUpperCase(),
+      redirect: 'error',
       signal,
       headers: { accept: 'application/json', ...(asJson ? { 'content-type': 'application/json' } : {}), ...named, ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: asJson ? JSON.stringify(body) : (body as RequestInit['body']),
@@ -568,8 +571,9 @@ export const createCli = (options: CliOptions) => {
           await clientFor({ url, apiKey, from: 'stdin' }).listTools(outer)
         } else {
           // The browser on this computer when a person is here and one can open; a code to approve anywhere otherwise
-          const inBrowser = !values.device && interactive && openBrowser ? await browserLogin({ url, app, send, tell, signal: outer, now, open: openBrowser }) : null
-          profile = inBrowser ?? (await deviceLogin({ url, app, send, tell, sleep, signal: outer, now }))
+          const login = { url, app, send, tell, signal: outer, now, clientId: options.clientId }
+          const inBrowser = !values.device && interactive && openBrowser ? await browserLogin({ ...login, open: openBrowser }) : null
+          profile = inBrowser ?? (await deviceLogin({ ...login, sleep }))
         }
         // Read again: the sign-in took minutes, and another process may have changed the file meanwhile
         store.write({ current: name, profiles: { ...store.read().profiles, [name]: profile } })
