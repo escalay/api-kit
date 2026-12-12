@@ -8,6 +8,10 @@ const alias = [
   { find: '@/lib/utils', replacement: fileURLToPath(new URL('./test/shadcn/utils.ts', import.meta.url)) },
 ]
 
+// Miniflare requires a password even when the disposable PostgreSQL service uses trust authentication.
+const postgres = process.env.PG_TEST_URL ? new URL(process.env.PG_TEST_URL) : undefined
+if (postgres && !postgres.password) postgres.password = 'unused'
+
 // Two projects, one suite: `node` runs every test as before; `workers` runs test/workers inside workerd, so a module
 // that only works on Node fails there
 export default defineConfig({
@@ -19,11 +23,14 @@ export default defineConfig({
         test: {
           name: 'node',
           // Templates and the apps the generator test makes run their own tests, inside the generated app
-          exclude: ['**/node_modules/**', 'test/.generated/**', 'templates/**', 'test/workers/**'],
+          exclude: ['**/node_modules/**', 'test/.generated/**', 'templates/**', 'examples/**', 'test/workers/**'],
         },
       },
       {
-        plugins: [cloudflareTest({ wrangler: { configPath: './test/workers/wrangler.jsonc' } })],
+        plugins: [cloudflareTest({
+          wrangler: { configPath: './test/workers/wrangler.jsonc' },
+          ...(postgres && { miniflare: { hyperdrives: { HYPERDRIVE: postgres.href } } }),
+        })],
         test: { name: 'workers', include: ['test/workers/**/*.test.ts'] },
       },
     ],

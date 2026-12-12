@@ -108,7 +108,7 @@
       "name": "db",
       "type": "registry:item",
       "title": "Database",
-      "description": "The app's database through Drizzle: `openDb` (node:sqlite, Turso/libSQL, or any async Drizzle SQLite database), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance)",
+      "description": "The app's database through Drizzle: `openDb` (PostgreSQL, node:sqlite, Turso/libSQL or D1), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance)",
       "dependencies": [
         "drizzle-orm@^0.45.4"
       ],
@@ -125,6 +125,11 @@
           "path": "src/db/guards.ts",
           "type": "registry:file",
           "target": "~/src/kit/db/guards.ts"
+        },
+        {
+          "path": "src/db/postgres.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/db/postgres.ts"
         },
         {
           "path": "src/db/README.md",
@@ -167,6 +172,11 @@
           "path": "src/oauth/store.ts",
           "type": "registry:file",
           "target": "~/src/kit/oauth/store.ts"
+        },
+        {
+          "path": "src/oauth/tasks.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/oauth/tasks.ts"
         },
         {
           "path": "src/oauth/README.md",
@@ -431,6 +441,11 @@
           "path": "src/a2a/index.ts",
           "type": "registry:file",
           "target": "~/src/kit/a2a/index.ts"
+        },
+        {
+          "path": "src/a2a/tasks.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/a2a/tasks.ts"
         },
         {
           "path": "src/a2a/README.md",

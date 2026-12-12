@@ -132,8 +132,9 @@ sequenceDiagram
 
 ## Limits
 
-- One table in the app's database: one writer (SQLite or D1), up to `maxRows` rows kept. Reads use the primary key
-  and `(scope, seq)`; a filter on `subject` or `types` alone scans what is after `after`.
+- SQLite and D1 serialize writes. PostgreSQL takes a transaction lock before assigning each event's sequence
+  number so a reader cannot skip an earlier uncommitted event. Reads use the primary key and `(scope, seq)`.
+  A filter on `subject` or `types` alone scans what is after `after`.
 - The instant wake is in-process. Across instances (several Node servers, Worker isolates) a wait sees a new event
   within `pollMs`, each poll one query.
 - A live follow holds a connection and polls while quiet; on Workers each follow is one request held open.

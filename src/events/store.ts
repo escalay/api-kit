@@ -12,7 +12,7 @@ import { and, asc, eq, gt, inArray, isNull, lt, lte, max, or } from 'drizzle-orm
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { tellApp } from '../core/hooks.js'
 import { newId } from '../core/ids.js'
-import { migrate, type Db } from '../db/index.js'
+import { migrate, migrationSteps, serializedWrite, type Db } from '../db/index.js'
 
 /**
  * The `events` table, for an app that reads it with its own queries.
@@ -38,9 +38,11 @@ export const eventsTable = sqliteTable('events', {
  * @example
  * await migrate(db, 'events', EVENTS_MIGRATIONS)
  */
-export const EVENTS_MIGRATIONS = [
+export const EVENTS_MIGRATIONS = migrationSteps([
   'create table if not exists events (seq integer primary key autoincrement, id text not null unique, type text not null, subject text, scope text, owner text, data text not null, at text not null); create index if not exists events_by_scope on events (scope, seq)',
-] as const
+], [
+  'create table if not exists events (seq bigint generated always as identity primary key, id text not null unique, type text not null, subject text, scope text, owner text, data text not null, at text not null); create index if not exists events_by_scope on events (scope, seq)',
+])
 
 /**
  * One stored event.
@@ -120,7 +122,8 @@ export const createEvents = async (db: Db, { retainDays = 7, maxRows = 100_000, 
     { subject = null, scope = subject, owner = null, data }: { subject?: string | null; scope?: string | null; owner?: string | null; data?: Data } = {},
   ): Promise<AppEvent<Data>> => {
     const row = { id: newId('evt'), type, subject, scope, owner, data: JSON.stringify(data ?? {}), at: new Date().toISOString() }
-    const [stored] = await db.insert(eventsTable).values(row).returning({ seq: eventsTable.seq })
+    // A cursor must never pass a lower sequence number whose transaction hasn't committed yet.
+    const [stored] = await serializedWrite(db, 'events', (tx) => tx.insert(eventsTable).values(row).returning({ seq: eventsTable.seq }))
     const event = { ...row, seq: stored!.seq, data: (data ?? {}) as Data }
     for (const wake of waiters) wake()
     waiters.clear()

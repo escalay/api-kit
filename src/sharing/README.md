@@ -168,8 +168,8 @@ A member's states (`memberStateOf`): [REFERENCE.md](REFERENCE.md#a-members-state
   with the same Idempotency-Key: 409 `shown_once`); `neverKept` (`/sharing/*`) keeps the pages' answers out too.
 - **Never through A2A.** `sharingTools` go to the owner's MCP only. Each acts only on the user's word, and
   `create_invite` and `invite_again` return the message to send, never send it.
-- **The claim is the insert**: `claimInvite` is one `insert … select … where` (unique `invite_id`, `grant_id`), as
-  `addInvite` holds the cap. No transaction.
+- `claimInvite` uses one conditional insert with unique `invite_id` and `grant_id`. On PostgreSQL, `addInvite`
+  locks one space for the transaction so concurrent requests cannot exceed its limit.
 - **A revoke is always recorded**, whatever member holds it: a revoked invite never reopens.
 - **No secret at rest**: codes, link tokens and addresses as HMACs, tickets as SHA-256. The migration's SQL holds no comment
   or quote.

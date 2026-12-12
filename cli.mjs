@@ -37,10 +37,12 @@
  *                                             the count naming where they are; first, this kit's version when the copy is another's;
  *                                             --keep records those edited files as kept in kit.json: a note while they stay so
  *   kit adopt [--dir src/kit]                 write kit.json for parts copied without it (by the shadcn CLI)
- *   kit init <dir> [--preset api|app] [--title "My API"] [--runtime both|cloudflare|node] [--bare] [--no-git] [--no-install] [--yes]
+ *   kit init <dir> [--preset api|app] [--title "My API"] [--runtime both|cloudflare|node] [--database sqlite|postgres] [--bare] [--no-git] [--no-install] [--yes]
  *                                             a new app: features/, the kit in src/kit, tests; Node (server.ts, a
  *                                             container) and/or Workers (worker.ts, D1); then pnpm install, format and
  *                                             migrations, so its gate passes as made (--no-install leaves them to you).
+ *                                             --database postgres needs DATABASE_URL on Node and HYPERDRIVE_ID at
+ *                                             Worker deploy. Local Worker development and tests still use D1.
  *                                             It never asks; --yes is accepted
  *   kit feature <plural-name> [--app .] [--switch] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
  *                                             a new feature folder (schema, repo, routes, handlers, tools), listed;
@@ -149,6 +151,7 @@ const dirArg = valueOf('--dir') ?? 'src/kit'
 const webDirArg = valueOf('--web-dir')
 /** Flags that take the next argument as their value, so it is never read as a name. */
 const VALUE_FLAGS = new Set([...ITEMS.flatMap((item) => item.meta?.wiring?.wire?.over?.flag ?? []), '--fields', '--singular', '--under', '--toolset', '--set', '--dir', '--web-dir', '--title', '--runtime', '--preset', '--app', '--from', '--out', '--package', '--bin', '--repo', '--merge', '--checks', '--branch', '--subdir', '--private', '--public', '--product', '--licensee', '--plan', '--grants', '--days', '--instance'])
+if (command === 'init') VALUE_FLAGS.add('--database')
 if (command === 'update') {
   VALUE_FLAGS.delete('--merge')
   VALUE_FLAGS.add('--base')
@@ -641,11 +644,11 @@ const OPENAPI_TYPESCRIPT = '7.13.0'
 const PRESETS = ['api', 'app', 'selfhosted']
 /** A Node app's dev script: .env holds its local settings (`kit env --write`). */
 const NODE_DEV = 'tsx watch --env-file-if-exists=.env src/server.ts'
-const scriptsFor = (runtime, preset) => {
+const scriptsFor = (runtime, preset, postgres) => {
   const node = { dev: NODE_DEV, start: 'tsx src/server.ts' }
   const workers = {
     migrations: 'tsx scripts/migrations.ts',
-    deploy: 'pnpm guide && pnpm migrations && wrangler d1 migrations apply DB --remote && wrangler deploy',
+    deploy: postgres ? 'tsx scripts/deploy-env.ts' : 'pnpm guide && pnpm migrations && wrangler d1 migrations apply DB --remote && wrangler deploy',
     // The same, for a deployment whose account and ids live in a secret store, not the repository
     'deploy:env': 'tsx scripts/deploy-env.ts',
   }
@@ -668,7 +671,7 @@ const scriptsFor = (runtime, preset) => {
       preview: 'vite preview',
       guide: 'tsx scripts/guide.ts',
       migrations: workers.migrations,
-      deploy: 'pnpm guide && pnpm migrations && vite build && wrangler d1 migrations apply DB --remote && wrangler deploy',
+      deploy: postgres ? workers['deploy:env'] : 'pnpm guide && pnpm migrations && vite build && wrangler d1 migrations apply DB --remote && wrangler deploy --assets .cloudflare/output/v1/workers/default/assets',
       'deploy:env': workers['deploy:env'],
       test: 'vitest run',
       typecheck: `${typecheck} && tsc --noEmit -p tsconfig.web.json`,
@@ -870,12 +873,17 @@ const flagOf = ({ name, made }, value = made) => {
 
 /** The template's field placeholders, from the fields: columns, SQL, schemas, the tools' inputs, samples. */
 const fieldVarsOf = (fields) => {
+  const sqlColumns = (postgres) => fields.map((field) => {
+    const type = postgres && field.type === 'number' ? (field.sql === 'real' ? 'double precision' : 'bigint') : field.sql
+    return `"${snakeOf(field.name)}" ${type}${field.optional ? '' : ' not null'}${field.check?.(snakeOf(field.name)) ?? ''}`
+  }).join(', ')
   const described = (field, zod) => `${field.name}: ${zod}.describe('Its ${snakeOf(field.name).replaceAll('_', ' ')}.')`
   const [first, last] = [fields[0], fields.at(-1)]
   return {
     __column_imports__: [...new Set(['sqliteTable', 'text', ...fields.map((field) => field.column('').split('(')[0])])].sort().join(', '),
     __columns__: fields.map((field) => `  ${field.name}: ${field.column(snakeOf(field.name))}${field.optional ? '' : '.notNull()'},`).join('\n'),
-    __sql_columns__: fields.map((field) => `"${snakeOf(field.name)}" ${field.sql}${field.optional ? '' : ' not null'}${field.check?.(snakeOf(field.name)) ?? ''}`).join(', '),
+    __sql_columns__: sqlColumns(false),
+    __postgres_columns__: sqlColumns(true),
     __out_fields__: fields.map((field) => `${field.name}: ${field.out}${field.optional ? '.nullable()' : ''},`).join(' '),
     __in_fields__: fields.map((field) => `${field.name}: ${field.input}${field.optional ? '.optional()' : ''}.openapi({ description: 'Its ${snakeOf(field.name).replaceAll('_', ' ')}.', example: ${literal(field.made)} })`).join(', '),
     __tool_create_fields__: fields.map((field) => described(field, `${field.input}${field.optional ? '.optional()' : ''}`)).join(', '),
@@ -917,6 +925,7 @@ const underVarsOf = (root, parent, name, fieldVars) => {
     __columns__: `  ${field}: text('${snakeOf(field)}').notNull(),\n${fieldVars.__columns__}`,
     // Deleting the parent deletes its rows here: node:sqlite and D1 both keep foreign keys
     __sql_columns__: `"${snakeOf(field)}" text not null references ${names.__table__}(id) on delete cascade, ${fieldVars.__sql_columns__}`,
+    __postgres_columns__: `"${snakeOf(field)}" text not null references ${names.__table__}(id) on delete cascade, ${fieldVars.__postgres_columns__}`,
     __out_fields__: `${field}: z.string(), ${fieldVars.__out_fields__}`,
     __card_example_entries__: `${field}: '0d9e8f7a-6b5c-4d3e-9f21-0a1b2c3d4e5f', ${fieldVars.__card_example_entries__}`,
     __card_fields__: `${field}: string; ${fieldVars.__card_fields__}`,
@@ -928,6 +937,7 @@ const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS,
   const fieldVars = fieldVarsOf(fieldsOf(fieldSpec))
   const { removable: parentRemovable = false, ...underVars } = under ? underVarsOf(root, under, name, fieldVars) : {}
   const vars = { ...namesOf(name, singular), ...fieldVars, ...underVars }
+  const postgres = vars.__sql_columns__ !== vars.__postgres_columns__ && Boolean(JSON.parse(textOf(join(root, 'package.json')) ?? '{}').dependencies?.pg) && textOf(join(root, 'src/kit/db/index.ts'))?.includes('migrationSteps')
   const list = join(root, 'src/features/index.ts')
   if (!existsSync(list)) fail(`no src/features/index.ts in ${relative(process.cwd(), root) || '.'}: run it inside an app made by init, or pass --app <dir>`)
   const folder = join(root, 'src/features', name)
@@ -947,7 +957,7 @@ const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS,
   }
   copyTemplate(join(KIT, 'templates/feature'), folder, vars, (file) => (file === 'feature.test.ts' ? `${name}.test.ts` : file))
   // Delete is a route, a handler, a repo call, a tool and a sample: all or none
-  for (const file of readdirSync(folder)) writeFileSync(join(folder, file), keepMarked(readFileSync(join(folder, file), 'utf8'), { 'feature:remove': remove, 'feature:no-remove': !remove, 'feature:under': Boolean(under), 'feature:flat': !under, 'feature:parent-remove': parentRemovable }))
+  for (const file of readdirSync(folder)) writeFileSync(join(folder, file), keepMarked(readFileSync(join(folder, file), 'utf8'), { 'feature:remove': remove, 'feature:no-remove': !remove, 'feature:under': Boolean(under), 'feature:flat': !under, 'feature:parent-remove': parentRemovable, 'feature:postgres': postgres, 'feature:portable': !postgres }))
   writeFileSync(list, text.replace('// kit:imports', `import { feature as ${vars.__camel__} } from './${name}/index.js'\n// kit:imports`).replace('  // kit:features', `  ${vars.__camel__},\n  // kit:features`))
   if (switchable) {
     const catalog = join(root, 'src/features/catalog.ts')
@@ -1807,6 +1817,8 @@ const buttonFindings = (app) => {
     if (!described[name]?.description?.trim()) findings.push({ what: `${name} has no description for the deploy form`, fix: `add "cloudflare": { "bindings": { "${name}": { "description": "…" } } } to package.json: what it is, and where to get its value` })
   const migrations = (config.d1_databases ?? []).filter((database) => existsSync(join(app, database.migrations_dir ?? 'migrations')))
   const deploy = pkg.scripts?.deploy
+  if (deploy === 'tsx scripts/deploy-env.ts' && textOf(join(app, 'scripts/deploy-env.ts'))?.includes('HYPERDRIVE_ID'))
+    return { findings: [...findings, { what: 'the button cannot provision PostgreSQL and Hyperdrive', fix: 'set HYPERDRIVE_ID and use pnpm run deploy:env' }], notes, config }
   if (!deploy) findings.push({ what: 'package.json has no deploy script', fix: 'the button then runs a bare `npx wrangler deploy`: add one that applies the migrations and deploys' })
   else
     for (const database of migrations)
@@ -2617,6 +2629,9 @@ const commands = {
     const [target] = names
     if (!target) fail('name the folder: init <dir>')
     const preset = valueOf('--preset') ?? 'api'
+    const database = valueOf('--database') ?? (flags.has('--database') ? '' : 'sqlite')
+    if (!['sqlite', 'postgres'].includes(database)) fail('--database is sqlite or postgres')
+    const postgres = database === 'postgres'
     if (preset === 'selfhosted') fail('the selfhosted preset arrives with escalay/selfhost-kit; use --preset api')
     if (!PRESETS.includes(preset)) fail(`--preset is one of ${PRESETS.join(', ')}`)
     const root = resolve(process.cwd(), target)
@@ -2636,8 +2651,8 @@ const commands = {
     if (preset === 'app') copyTemplate(join(KIT, 'templates/preset-app'), root, vars)
     if (runtime === 'cloudflare') for (const path of ['src/server.ts', 'Dockerfile', 'container', 'test/env.test.ts', '.env.example']) rmSync(join(root, path), { recursive: true, force: true })
     // Lines marked for one runtime or preset stay only in apps that have it
-    const keeps = { 'runtime:node': runtime !== 'cloudflare', 'runtime:workers': runtime !== 'node', 'runtime:cloudflare': runtime === 'cloudflare', 'runtime:node-only': runtime === 'node', 'preset:api': preset === 'api', 'preset:app': preset === 'app' }
-    for (const file of ['AGENTS.md', 'README.md', 'src/app.ts', 'wrangler.jsonc', 'vitest.config.ts', '.github/workflows/ci.yml'].map((path) => join(root, path)).filter(existsSync))
+    const keeps = { 'runtime:node': runtime !== 'cloudflare', 'runtime:workers': runtime !== 'node', 'runtime:cloudflare': runtime === 'cloudflare', 'runtime:node-only': runtime === 'node', 'runtime:postgres': postgres, 'runtime:sqlite': !postgres, 'preset:api': preset === 'api', 'preset:app': preset === 'app' }
+    for (const file of ['AGENTS.md', 'README.md', 'src/app.ts', 'src/server.ts', 'src/worker.ts', 'container/entrypoint.sh', 'scripts/deploy-env.ts', 'wrangler.jsonc', 'vitest.config.ts', '.github/workflows/ci.yml'].map((path) => join(root, path)).filter(existsSync))
       writeFileSync(file, keepMarked(readFileSync(file, 'utf8'), keeps).replaceAll('__worker_dev__', runtime === 'both' ? 'dev:worker' : 'dev'))
     // npm may drop the executable bit when it packs the kit
     chmodSync(join(root, '.githooks/pre-push'), 0o755)
@@ -2661,8 +2676,8 @@ const commands = {
     const modules = withRequired(appModules)
     // Served as SVG until `kit brand` renders the PNGs (that needs @resvg/resvg-js)
     writeSvgOnlyBrand(root)
-    const runtimeDeps = { ...(runtime === 'cloudflare' ? {} : RUNTIME), ...(preset === 'app' ? WEB_DEPS : {}) }
-    const devDeps = { ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}) }
+    const runtimeDeps = { ...(runtime === 'cloudflare' ? {} : RUNTIME), ...(preset === 'app' ? WEB_DEPS : {}), ...(postgres && { pg: KIT_DEV.pg }) }
+    const devDeps = { ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}), ...(postgres && { '@types/pg': KIT_DEV['@types/pg'] }) }
     const sorted = (deps) => Object.fromEntries(Object.entries(deps).sort())
     // What the Deploy to Cloudflare form says about each setting (kit button --check wants one for each it asks)
     const cloudflare = runtime === 'node' ? {} : { cloudflare: { bindings: DEPLOY_FORM } }
@@ -2674,6 +2689,8 @@ const commands = {
     const firstRun = [['install'], ['format'], ...(runtime === 'node' ? [] : [['migrations']])]
     const left = flags.has('--no-install') ? firstRun : runFirst(root, firstRun)
     recordScaffold(root)
+    if (postgres && runtime !== 'cloudflare') console.log('PostgreSQL: set DATABASE_URL before pnpm dev or pnpm start.')
+    if (postgres && runtime !== 'node') console.log('Workers: local development uses D1. Set HYPERDRIVE_ID and CLOUDFLARE_ACCOUNT_ID before pnpm run deploy:env.')
     // First, so a coding agent has the kit's skills before it builds; -y: the installer otherwise stops to ask, and an agent's shell never answers
     console.log(`Skills first: npx skills add ${REPO} -y gives your coding agent the kit's skills: build on the kit, add a feature, review it, its command line`)
     console.log(`Next: cd ${relative(process.cwd(), root)} && ${[...left.map((args) => `pnpm ${args.join(' ')}`), 'pnpm test', 'pnpm dev'].join(' && ')}`)

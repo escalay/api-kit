@@ -2,7 +2,7 @@
  * Sharing in the database: the only place its tables are queried, and nothing about HTTP. Every statement that takes
  * an id from a route also takes the space (`and space_id = ?`), so an id from one space is never found at another.
  * Each once-only decision is one statement (`insert … select … where`, `update … where … returning`), with no
- * transaction, so it holds on node:sqlite, libSQL and D1 alike; a statement that loses a race answers "no row", never
+ * transaction on SQLite. PostgreSQL serializes invite creation per space. A statement that loses a race answers "no row", never
  * throws. A limit is checked in the statement that writes past it (an invite past `MAX_OPEN_INVITES`), never by a
  * count read before. Times come in as `Date` and are kept as ISO text.
  *
@@ -13,7 +13,7 @@
 import { and, desc, eq, getTableColumns, isNotNull, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import { newId } from '../core/ids.js'
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core'
-import type { Db } from '../db/index.js'
+import { serializedWrite, type Db } from '../db/index.js'
 import { sharingInvites, sharingMembers, type EndedReason } from './schema.js'
 import { MAX_OPEN_INVITES } from './states.js'
 
@@ -63,10 +63,10 @@ export const sharingRepo = (db: Db) => {
     addInvite: async (invite: NewInvite): Promise<string | null> => {
       const row: InviteRow = { ...invite, id: newId('inv'), revokedAt: null }
       const openNow = sql`(select count(*) from ${sharingInvites} where ${openAt(invite.spaceId, invite.createdAt)})`
-      const [added] = await db.insert(sharingInvites)
+      const [added] = await serializedWrite(db, `invites:${invite.spaceId}`, (tx) => tx.insert(sharingInvites)
         .select(sql`select ${valuesOf(sharingInvites, row)} where ${openNow} < ${MAX_OPEN_INVITES}`)
         .onConflictDoNothing()
-        .returning({ id: sharingInvites.id })
+        .returning({ id: sharingInvites.id }))
       return added?.id ?? null
     },
     /** An invite of this space by its id. */

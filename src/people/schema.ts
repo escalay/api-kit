@@ -1,5 +1,6 @@
 /** The people of a deployment (an owner and members), their passkeys, their signed-in browser sessions, and the short-lived WebAuthn challenges between two calls. */
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { migrationSteps } from '../db/index.js'
 
 export const people = sqliteTable('people', {
   id: text('id').primaryKey(),
@@ -57,7 +58,7 @@ export const challenges = sqliteTable('webauthn_challenges', {
   expiresAt: text('expires_at').notNull(),
 })
 
-export const PEOPLE_MIGRATIONS = [
+const sqlite = [
   'create table if not exists people (id text primary key, email text not null unique, role text not null, name text, created_at text not null, last_seen_at text)',
   'create table if not exists team_domains (domain text primary key, created_at text not null, created_by text not null)',
   'create table if not exists passkeys (id text primary key, person_id text not null, public_key text not null, counter integer not null, transports text not null, device_type text not null, backed_up integer not null, rp_id text not null, name text, created_at text not null, last_used_at text)',
@@ -66,6 +67,13 @@ export const PEOPLE_MIGRATIONS = [
   'create table if not exists webauthn_challenges (id text primary key, kind text not null, challenge text not null, person_id text, expires_at text not null)',
   'create index if not exists sessions_by_person on sessions (person_id)',
 ] as const
+
+/** A WebAuthn signature counter can exceed a signed 32-bit integer. @example await migrate(db, 'people', PEOPLE_MIGRATIONS) */
+export const PEOPLE_MIGRATIONS = migrationSteps(sqlite, [
+  sqlite[0], sqlite[1],
+  'create table if not exists passkeys (id text primary key, person_id text not null, public_key text not null, counter bigint not null, transports text not null, device_type text not null, backed_up integer not null, rp_id text not null, name text, created_at text not null, last_used_at text)',
+  ...sqlite.slice(3),
+])
 
 export type PersonRow = typeof people.$inferSelect
 export type PasskeyRow = typeof passkeys.$inferSelect
