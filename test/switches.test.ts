@@ -275,7 +275,7 @@ describe('switches', () => {
     const { flip, owner } = await setup({ providers: () => [memoryProvider({ beta: true })] })
     const refused = await flip('webhooks', { on: false })
     expect(refused.status).toBe(409)
-    expect(await (await owner('/api/features')).json()).toMatchObject({ writable: null })
+    expect(await (await owner('/api/features')).json()).toMatchObject({ writable: null, canSwitch: false })
   })
 
   it('documents every route to the standard, with the 403 on gated ones, and its tools run', async () => {

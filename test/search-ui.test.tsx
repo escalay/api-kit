@@ -74,6 +74,20 @@ describe('usePictureInput', () => {
 })
 
 describe('VectorSearch block', () => {
+  it('only offers word search in a text catalog and leaves picture pastes alone', async () => {
+    const { client, calls } = fakeClient()
+    render(<VectorSearch textOnly client={client} getKey={(card) => card.id} renderResult={({ item }) => <span>{item.client}</span>} />)
+    expect(screen.queryByRole('button', { name: 'Picture' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Compare by' })).toBeNull()
+    const paste = new Event('paste', { cancelable: true })
+    Object.assign(paste, { clipboardData: { items: [{ kind: 'file', getAsFile: picture }] } })
+    act(() => void window.dispatchEvent(paste))
+    expect(paste.defaultPrevented).toBe(false)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'fox' } })
+    expect(await screen.findByText('Red Fox')).toBeTruthy()
+    expect(calls).toEqual(['words fox meaning'])
+  })
+
   it('searches as you type, shows the app’s own cards, and switches comparison', async () => {
     const { client, calls } = fakeClient()
     render(<VectorSearch client={client} getKey={(card) => card.id} renderResult={({ item }) => <span>{item.client}</span>} />)

@@ -188,6 +188,8 @@ sequenceDiagram
 - Every switch the API makes goes to `onSwitch`: log it as an event. It is told once the switch is stored, and a hook
   that throws is logged, never answered: the switch stays made.
 - Other people's and keys' switches are shown only to an owner.
+- `GET /api/features` reports `canSwitch` when the caller is an owner and a provider accepts writes.
+  The UI uses it to enable controls. Each change still checks ownership, locks and licenses on the server.
 - What a feature waits on outside the switches (a setting turned off, a missing binding) is the app's `unavailable`
   hook: `switches({ …, unavailable: async (context) => ({ extract: 'Model calls are off, so no fields are read.' }) })`.
   The list says it for a feature that is on (and for the features that need it) and the tool's line reads "on, but

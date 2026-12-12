@@ -64,6 +64,8 @@ export type LicenseView = { status: 'valid' | 'missing' | 'expired' | 'invalid';
 
 export type FeaturesState<Key extends string = string> = {
   status: 'loading' | 'ready' | 'error'
+  /** True only when the last refresh confirmed this caller may switch features. */
+  canSwitch?: boolean
   features: Partial<Record<Key, FeatureView<Key>>>
   /** Null when the app sells no features. */
   license: LicenseView | null
@@ -93,7 +95,7 @@ const FOCUS_EVENTS = ['focus', 'visibilitychange'] as const
  * features.isOn('digest') // true
  */
 export const createFeaturesClient = <Key extends string = string>({ path = '/api/features', fetch: send = (...args) => globalThis.fetch(...args), refreshOnFocus = true }: FeaturesClientOptions = {}) => {
-  let state: FeaturesState<Key> = { status: 'loading', features: {}, license: null, error: null }
+  let state: FeaturesState<Key> = { status: 'loading', canSwitch: false, features: {}, license: null, error: null }
   const listeners = new Set<() => void>()
   const disabledListeners = new Set<(problem: FeatureDisabledProblem) => void>()
   const set = (next: Partial<FeaturesState<Key>>) => {
@@ -111,9 +113,9 @@ export const createFeaturesClient = <Key extends string = string>({ path = '/api
   let inFlight: Promise<void> | undefined
   /** Reads the list again; calls made while one is under way share it. */
   const refresh = () =>
-    (inFlight ??= call<{ license?: LicenseView | null; _embedded: { features: FeatureView<Key>[] } }>(path)
-      .then((list) => set({ status: 'ready', error: null, license: list.license ?? null, features: Object.fromEntries(list._embedded.features.map((feature) => [feature.key, feature])) as FeaturesState<Key>['features'] }))
-      .catch((error: unknown) => set({ status: state.status === 'ready' ? 'ready' : 'error', error: error instanceof FeaturesError ? error : new FeaturesError(0, 'network', String(error)) }))
+    (inFlight ??= call<{ canSwitch?: boolean; license?: LicenseView | null; _embedded: { features: FeatureView<Key>[] } }>(path)
+      .then((list) => set({ status: 'ready', canSwitch: list.canSwitch === true, error: null, license: list.license ?? null, features: Object.fromEntries(list._embedded.features.map((feature) => [feature.key, feature])) as FeaturesState<Key>['features'] }))
+      .catch((error: unknown) => set({ status: state.status === 'ready' ? 'ready' : 'error', canSwitch: false, error: error instanceof FeaturesError ? error : new FeaturesError(0, 'network', String(error)) }))
       .finally(() => (inFlight = undefined)))
 
   /** Hands a feature_disabled problem to every `onDisabled` listener, and refreshes the list it contradicts. */
