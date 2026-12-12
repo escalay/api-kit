@@ -32,3 +32,11 @@ npx __package__ help agents                           # the rules agents follow:
 `__PREFIX___URL` and `__PREFIX___API_KEY` sign in without a browser (CI, agents). `cli/engine/` is the kit's
 (`kit cli --update` takes a newer one); `cli/bin.ts`, `cli/jobs/` and `cli/commands.json` (written by
 `pnpm sdk:types`) are this app's.
+
+The CLI discovers the issuer through the deployment's protected-resource metadata. It binds sign-in and refresh to
+that issuer and resource. It accepts HTTPS and local HTTP on loopback. Changing the issuer requires a new sign-in.
+
+To supply a public client in `cli/bin.ts`, pass `clientId` to `createCli`. Use `{ issuer, id }` for a pre-registered
+client or an HTTPS metadata document URL for servers that advertise support. Otherwise the CLI registers dynamically.
+A native client document should list `http://127.0.0.1/callback` for browser login. Include
+`urn:ietf:params:oauth:grant-type:device_code` in `grant_types` for device login.
