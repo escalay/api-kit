@@ -703,6 +703,8 @@ const scriptsFor = (runtime, preset, postgres) => {
   const typecheck = runtime === 'node' ? 'tsc --noEmit' : 'tsc --noEmit && tsc --noEmit -p test/workers/tsconfig.json'
   // `check` is CI's checks job and `gate` everything CI runs, so a push that passes the pre-push hook passes CI
   const gateOf = (...more) => ({
+    'kit:doctor': 'pnpm exec kit doctor --json',
+    'kit:update': 'pnpm exec kit update',
     lint: 'oxlint',
     format: 'oxfmt',
     // Each failure names its fix: oxfmt's own message doesn't, and the migrations check does
@@ -1785,7 +1787,7 @@ const applyFinding = (repo, plan, finding) => {
 const DEPLOY_FORM = {
   PUBLIC_HOST: { description: 'The host this Worker answers on: `<name>.<your-subdomain>.workers.dev`, or a custom domain such as `api.example.com`. MCP accepts requests for this host only.' },
   API_KEYS: { description: 'Optional. Keys as `name:sha256` pairs, comma-separated: the hash of each key, never the key (`printf \'my-key\' | shasum -a 256`).' },
-  OAUTH_SIGNING_KEY: { description: 'Optional. Turns on OAuth sign-in for agents: an ES256 private key as JWK JSON. Make one in a clone: `npx @escalay/kit env` prints one.' },
+  OAUTH_SIGNING_KEY: { description: 'Optional. Turns on OAuth sign-in for agents: an ES256 private key as JWK JSON. Make one in a clone: `pnpm exec kit env` prints one.' },
   ACCESS_TEAM: { description: 'Optional, with ACCESS_AUD. Your Cloudflare Access team name, to let people in through Access.' },
   ACCESS_AUD: { description: 'Optional, with ACCESS_TEAM. The Application Audience (AUD) tag of the Access application in front of this Worker.' },
 }
@@ -2529,7 +2531,7 @@ const wireParts = (root, parts, install = null) => {
   // Where the settings are, and the one command that makes a local value for each
   const examples = ENV_FILES.filter(({ example }) => existsSync(join(root, example)))
   const settingsIn = [...examples.map(({ example }) => example), ...(existsSync(join(root, 'container/entrypoint.sh')) ? ['container/entrypoint.sh'] : [])].join(', ').replace(/, ([^,]*)$/, ' and $1')
-  const making = examples.length ? `; \`npx @escalay/kit env --write\` makes ${examples.map(({ file }) => file).join(' and ')} from ${examples.length > 1 ? 'them' : 'it'}, a value for each` : ''
+  const making = examples.length ? `; \`pnpm exec kit env --write\` makes ${examples.map(({ file }) => file).join(' and ')} from ${examples.length > 1 ? 'them' : 'it'}, a value for each` : ''
   if (changed.length || installed || (!installs && install)) console.log(`Next: ${installs || !install ? '' : `${install} && `}${rest} (each part's README says what it does; its settings are in ${settingsIn}${making})`)
   return installs
 }
@@ -2726,7 +2728,7 @@ const commands = {
     // Served as SVG until `kit brand` renders the PNGs (that needs @resvg/resvg-js)
     writeSvgOnlyBrand(root)
     const runtimeDeps = { ...(runtime === 'cloudflare' ? {} : RUNTIME), ...(preset === 'app' ? WEB_DEPS : {}), ...(postgres && { pg: KIT_DEV.pg }) }
-    const devDeps = { ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}), ...(postgres && { '@types/pg': KIT_DEV['@types/pg'] }) }
+    const devDeps = { '@escalay/kit': VERSION, ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}), ...(postgres && { '@types/pg': KIT_DEV['@types/pg'] }) }
     const sorted = (deps) => Object.fromEntries(Object.entries(deps).sort())
     // What the Deploy to Cloudflare form says about each setting (kit button --check wants one for each it asks)
     const cloudflare = runtime === 'node' ? {} : { cloudflare: { bindings: DEPLOY_FORM } }
@@ -2743,9 +2745,9 @@ const commands = {
     // First, so a coding agent has the kit's skills before it builds; -y: the installer otherwise stops to ask, and an agent's shell never answers
     console.log(`Skills first: npx skills add ${REPO} -y gives your coding agent the kit's skills: build on the kit, add a feature, review it, its command line`)
     console.log(`Next: cd ${relative(process.cwd(), root)} && ${[...left.map((args) => `pnpm ${args.join(' ')}`), 'pnpm test', 'pnpm dev'].join(' && ')}`)
-    console.log(`Brand: make brand/ yours, then ${RESVG_INSTALL} && \`npx @escalay/kit brand\` renders the favicon, PNG icons and OG card into ${BRAND_MODULE}`)
+    console.log(`Brand: make brand/ yours, then ${RESVG_INSTALL} && \`pnpm exec kit brand\` renders the favicon, PNG icons and OG card into ${BRAND_MODULE}`)
     // A new app's first doctor fails on the starter's text: said before it runs
-    console.log(`Doctor: \`npx @escalay/kit doctor\` fails on a new app until the starter's text is yours, in the files it names: ${STARTER_TEXT.flatMap(({ files, said }) => files(root).map((path) => `${path} (${said})`)).join(', ')}; then ${RESVG_INSTALL} and \`npx @escalay/kit brand\` render the brand`)
+    console.log(`Doctor: \`pnpm exec kit doctor\` fails on a new app until the starter's text is yours, in the files it names: ${STARTER_TEXT.flatMap(({ files, said }) => files(root).map((path) => `${path} (${said})`)).join(', ')}; then ${RESVG_INSTALL} and \`pnpm exec kit brand\` render the brand`)
   },
 
   adopt,

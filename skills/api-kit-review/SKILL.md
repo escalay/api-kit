@@ -9,15 +9,15 @@ Run every check. A check that was not run counts as failed.
 
 ## 1. The copied kit
 
-`npx @escalay/kit doctor` (add `--dir <path>` when the kit is not in `src/kit`). It exits 0 when clean.
+`pnpm exec kit doctor` (add `--dir <path>` when the kit is not in `src/kit`). It exits 0 when clean.
 
 For automation, pin the CLI and parse `doctor --json` on exit 0 or 1. Check `kit update --help` before using
 the flags below. Earlier versions ran a plain update for unknown flags.
 
 | Line starts with | Means | Fix |
 |---|---|---|
-| `no record` | parts were copied without `kit.json` (the shadcn CLI) | `npx @escalay/kit adopt` |
-| `missing` | a recorded file is gone | `npx @escalay/kit update` |
+| `no record` | parts were copied without `kit.json` (the shadcn CLI) | `pnpm exec kit adopt` |
+| `missing` | a recorded file is gone | `pnpm exec kit update` |
 | `edited` | the file differs from what the kit wrote | record intentional changes with `doctor --keep`. If both changed, preview `kit update --merge`, resolve conflicts and apply with `kit update --merge --apply <patch>`. |
 | `untracked` | the app already owns a path the kit wants | review the file and move or reconcile it before updating |
 | `scaffold` | generated CI, pre-push hook or Dockerfile is behind | `kit update --scaffold` refreshes unchanged tracked files. Review customized files and `AGENTS.md` by hand. |
@@ -60,7 +60,7 @@ If a check is absent from the tests, add it (`src/kit/testing/README.md`) before
    a real id: each answers 2xx, and the answer looks like the example beside it.
 4. A list follows `_links.next` to the end. An unknown id answers 404 with a `detail` that says what to do next.
 5. `POST /mcp` with `tools/list` returns every tool; each carries its route in `_meta["api-kit/route"]` (a tool without one needs `route` set) and its command in `_meta["api-kit/cli"]`.
-   `npx @escalay/kit mcp size` shows the toolsets; with more than `core`, `POST /mcp?tools=core` lists only `core` and
+   `pnpm exec kit mcp size` shows the toolsets; with more than `core`, `POST /mcp?tools=core` lists only `core` and
    its instructions name every set, and the main playbook works on `core` alone.
 6. With `<APP>_URL` and `<APP>_API_KEY` set, the app's CLI (`sdk/cli/bin.ts`): `doctor` prints no `fail` and no drift,
    a missing id exits 3 with one line on stderr, and a destructive command without `--yes` exits 1.
@@ -78,9 +78,9 @@ Each exits 1 and names what to fix; run them in the app's folder.
 
 | Command | Fails when |
 |---|---|
-| `npx @escalay/kit repo check` | the GitHub repository drifted from §20: merges, the Actions token, alerts, the rules and required checks for `main` (`repo apply` sets them) |
-| `npx @escalay/kit button --check` | a stranger's Deploy to Cloudflare would fail: an id or account in `wrangler.jsonc`, a setting with no description under `cloudflare.bindings`, migrations the deploy skips |
-| `npx @escalay/kit brand --check` | `brand/` changed since `src/brand.gen.ts` was rendered: `npx @escalay/kit brand` again |
+| `pnpm exec kit repo check` | the GitHub repository drifted from §20: merges, the Actions token, alerts, the rules and required checks for `main` (`repo apply` sets them) |
+| `pnpm exec kit button --check` | a stranger's Deploy to Cloudflare would fail: an id or account in `wrangler.jsonc`, a setting with no description under `cloudflare.bindings`, migrations the deploy skips |
+| `pnpm exec kit brand --check` | `brand/` changed since `src/brand.gen.ts` was rendered: `pnpm exec kit brand` again |
 
 `pnpm gate` (what CI and the pre-push hook run) passes on a clean checkout. A public repository keeps no account id
 or real domain: on Workers it deploys with `pnpm run deploy:env`.

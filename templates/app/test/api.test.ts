@@ -45,7 +45,7 @@ describe('the API', () => {
     expect((await app.request('/icon.svg')).status).toBe(200)
     const card = await (await app.request('/mcp/server-card')).json()
     expect(card).toMatchObject({ title: BRAND.title, description: BRAND.description })
-    // The SVG last; once `npx @escalay/kit brand` has rendered the PNGs, the inline one Claude shows comes first
+    // The SVG last; once `pnpm exec kit brand` has rendered the PNGs, the inline one Claude shows comes first
     expect(card.icons.at(-1)).toMatchObject({ mimeType: 'image/svg+xml' })
     expect(card.icons[0].src.startsWith('data:image/png;base64,')).toBe('png' in BRAND_ASSETS)
   })

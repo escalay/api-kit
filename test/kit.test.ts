@@ -1028,7 +1028,7 @@ describe('the copy-in CLI', () => {
       // -y: without it the installer stops to ask, which an agent's shell never answers
       expect(made.stdout).toMatch(/^Skills first: npx skills add escalay\/api-kit -y .*\nNext: /m)
       // and that doctor fails on a new app until the starter's text is the product's, with the commands that render the brand
-      expect(made.stdout).toContain("Doctor: `npx @escalay/kit doctor` fails on a new app until the starter's text is yours, in the files it names: guide/skills/demo-api/SKILL.md (its description), brand/brand.ts (its description), src/features/catalog.ts (each switch's description, once `feature --switch` writes one); then `pnpm add -D @resvg/resvg-js` and `npx @escalay/kit brand` render the brand")
+      expect(made.stdout).toContain("Doctor: `pnpm exec kit doctor` fails on a new app until the starter's text is yours, in the files it names: guide/skills/demo-api/SKILL.md (its description), brand/brand.ts (its description), src/features/catalog.ts (each switch's description, once `feature --switch` writes one); then `pnpm add -D @resvg/resvg-js` and `pnpm exec kit brand` render the brand")
       const later = cli(parent, 'init', 'box', '--preset', 'selfhosted', '--yes')
       expect([later.status, later.stderr]).toEqual([1, 'kit: selfhosted is reserved. For Docker use --preset api --runtime node\n'])
       expect(existsSync(join(parent, 'box'))).toBe(false)
@@ -1405,7 +1405,7 @@ describe('the copy-in CLI', () => {
       expect(steps).toEqual([
         'Wire sharing: src/kit/sharing/README.md › Wire it; or `kit add sharing --wire --spaces <feature>` writes it all, settings too',
         // A new app's examples list the OAuth key (the oauth part's setting, which sharing uses): only the workerd tests lack it
-        "Setting OAUTH_SIGNING_KEY (the OAuth server's ES256 key, a secret: `npx @escalay/kit env --write` makes one (or `generateOAuthKey()` from ./kit/index.js); without it OAuth is off): add it to vitest.config.ts's miniflare bindings as OAUTH_SIGNING_KEY: await generateOAuthKey() (import { generateOAuthKey } from './src/kit/index.js')",
+        "Setting OAUTH_SIGNING_KEY (the OAuth server's ES256 key, a secret: `pnpm exec kit env --write` makes one (or `generateOAuthKey()` from ./kit/index.js); without it OAuth is off): add it to vitest.config.ts's miniflare bindings as OAUTH_SIGNING_KEY: await generateOAuthKey() (import { generateOAuthKey } from './src/kit/index.js')",
         "Setting SHARING_SECRET (32 random bytes or more, a secret of its own: `openssl rand -base64 32`): add it to Env in src/app.ts, .env.example, .dev.vars.example, container/entrypoint.sh as ${SHARING_SECRET:+SHARING_SECRET=\"$SHARING_SECRET\"}, vitest.config.ts's miniflare bindings as SHARING_SECRET: 'a sharing secret of thirty-two bytes or more, for tests only'",
         "Setting PUBLIC_ORIGIN (the origin people and agents reach the app at, createOAuth's publicOrigin): add it to Env in src/app.ts, .env.example, .dev.vars.example, container/entrypoint.sh as ${PUBLIC_ORIGIN:+PUBLIC_ORIGIN=\"$PUBLIC_ORIGIN\"}, vitest.config.ts's miniflare bindings as PUBLIC_ORIGIN: 'https://api.test'",
         'Schedule: "triggers": { "crons": ["17 * * * *"] } in wrangler.jsonc, and a scheduled handler in src/worker.ts that calls sharing\'s sweep()',
@@ -1570,7 +1570,7 @@ describe('the copy-in CLI', () => {
       // A part whose dependencies package.json has leaves Next as it was
       expect(sharingOnly.stdout).toContain('Next: pnpm format && pnpm migrations && pnpm test')
       // On both runtimes: both files, and the one command that makes them
-      expect(sharingOnly.stdout).toContain('its settings are in .env.example, .dev.vars.example and container/entrypoint.sh; `npx @escalay/kit env --write` makes .env and .dev.vars from them, a value for each')
+      expect(sharingOnly.stdout).toContain('its settings are in .env.example, .dev.vars.example and container/entrypoint.sh; `pnpm exec kit env --write` makes .env and .dev.vars from them, a value for each')
       // Where the owner's routes are, what an invite answers, and the worked test: not under /api/shelves
       expect(sharingOnly.stdout).toContain("Owner routes: /api/spaces/{shelf id}/invites (POST answers 201 with code, shown once, address and message) and /api/spaces/{shelf id}/members ({ count, _embedded: { members } }); a friend's agent, as a test: src/kit/sharing/REFERENCE.md")
       const wireIt = (await readFile(join(later, 'src/kit/sharing/README.md'), 'utf8')).split('## Wire it')[1]!.split('```')[0]!
@@ -1622,7 +1622,7 @@ describe('the copy-in CLI', () => {
         else expect(await readFile(join(one, 'src/worker.ts'), 'utf8')).toContain('scheduled: ')
         // Each runtime's own settings file, named in Next, and no other
         const [own, other] = runtime === 'node' ? ['.env', '.dev.vars'] : ['.dev.vars', '.env']
-        expect(done.stdout, runtime).toContain(`its settings are in ${own}.example${runtime === 'node' ? ' and container/entrypoint.sh' : ''}; \`npx @escalay/kit env --write\` makes ${own} from it`)
+        expect(done.stdout, runtime).toContain(`its settings are in ${own}.example${runtime === 'node' ? ' and container/entrypoint.sh' : ''}; \`pnpm exec kit env --write\` makes ${own} from it`)
         expect([runtime, existsSync(join(one, `${other}.example`))]).toEqual([runtime, false])
         expect(await readFile(join(one, `${own}.example`), 'utf8')).toMatch(/^# SHARING_SECRET: .*\nSHARING_SECRET=""$/m)
         await writeFile(join(one, 'test/sharing.test.ts'), SHARING_FRIEND_TEST)
@@ -1740,7 +1740,7 @@ describe('the copy-in CLI', () => {
       expect((await read('.gitignore')).split('\n')).toContain('.env')
       expect(await read('.env.example')).toMatch(/^API_KEYS=""$/m)
       expect(existsSync(join(app, '.dev.vars.example'))).toBe(false)
-      expect(await read('AGENTS.md')).toContain('`npx @escalay/kit env --write`')
+      expect(await read('AGENTS.md')).toContain('`pnpm exec kit env --write`')
       expect(cli(app, 'feature', 'shelves', '--singular', 'shelf', '--fields', 'name:string').status).toBe(0)
       const wired = cli(app, 'add', 'setup', 'sharing', '--wire', '--spaces', 'shelves', '--no-install')
       expect(wired.status, wired.stdout + wired.stderr).toBe(0)
@@ -1749,7 +1749,7 @@ describe('the copy-in CLI', () => {
       for (const [name, how] of [['SETUP_CODE', 'openssl rand -base64 18'], ['OAUTH_SIGNING_KEY', 'generateOAuthKey()'], ['SHARING_SECRET', 'openssl rand -base64 32'], ['PUBLIC_ORIGIN', 'publicOrigin']] as const) {
         expect(example, name).toMatch(new RegExp(`^# ${name}: .*${how.replace(/[()]/g, '\\$&')}.*\\n${name}=""$`, 'm'))
       }
-      expect(wired.stdout).toContain('its settings are in .env.example and container/entrypoint.sh; `npx @escalay/kit env --write` makes .env from it, a value for each')
+      expect(wired.stdout).toContain('its settings are in .env.example and container/entrypoint.sh; `pnpm exec kit env --write` makes .env from it, a value for each')
       expect(wired.stdout).not.toContain('.dev.vars')
       // The values, made once, kept nowhere but the file; a second run refuses to overwrite it
       const made = cli(app, 'env', '--write')
@@ -1805,7 +1805,7 @@ describe('the copy-in CLI', () => {
         expect(cli(parent, 'init', `${runtime}-api`, '--runtime', runtime, '--no-install', '--no-git').status).toBe(0)
         const app = join(parent, `${runtime}-api`)
         for (const example of ['.env.example', '.dev.vars.example'].filter((file) => existsSync(join(app, file)))) {
-          expect(await readFile(join(app, example), 'utf8'), `${runtime} ${example}`).toMatch(/^# OAUTH_SIGNING_KEY: .*`npx @escalay\/kit env --write`.*\nOAUTH_SIGNING_KEY=""$/m)
+          expect(await readFile(join(app, example), 'utf8'), `${runtime} ${example}`).toMatch(/^# OAUTH_SIGNING_KEY: .*`pnpm exec kit env --write`.*\nOAUTH_SIGNING_KEY=""$/m)
         }
       }
       const app = join(parent, 'node-api')
@@ -2845,9 +2845,9 @@ describe('the skills', () => {
       // A plain YAML scalar: a colon-space or a space-hash inside makes the frontmatter unreadable, and the skill never loads
       expect(description, name).not.toMatch(/: | #/)
       expect(text.split('\n').length, name).toBeLessThanOrEqual(150)
-      expect(text, name).toMatch(/`pnpm test|`npx @escalay\/kit doctor`|^pnpm release:check/m)
+      expect(text, name).toMatch(/`pnpm test|`(?:npx @escalay\/kit|pnpm exec kit) doctor`|^pnpm release:check/m)
       // Only commands the CLI has
-      for (const [, command] of text.matchAll(/npx @escalay\/kit ([a-z]+)/g)) expect(KIT_COMMANDS, `${name}: ${command}`).toContain(command)
+      for (const [, command] of text.matchAll(/(?:npx @escalay\/kit|pnpm exec kit) ([a-z]+)/g)) expect(KIT_COMMANDS, `${name}: ${command}`).toContain(command)
     }
   })
 

@@ -7,8 +7,9 @@
  * keeps the SVG-only brand a new app starts with, as the canaries and the release smoke test do. An `api` app also takes
  * people, setup, boards, sharing, keys, telemetry and A2A with `add --wire`, formatted, and passes its gate.
  */
+import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +21,11 @@ const run = (command, args, cwd) => {
   const { status } = spawnSync(command, args, { cwd, stdio: 'inherit' })
   if (status !== 0) process.exit(status ?? 1)
 }
-const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url))
+// A release PR installs its unpublished pin from the tarball this checkout would publish.
+run('pnpm', ['pack', '--pack-destination', parent], fileURLToPath(new URL('..', import.meta.url)))
+const archive = readdirSync(parent).find((file) => file.endsWith('.tgz'))
+process.env.pnpm_config_overrides = JSON.stringify({ '@escalay/kit': 'file:' + join(parent, archive) })
+const kit = (app, ...args) => run('pnpm', ['exec', 'kit', ...args], app)
 const RESVG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).devDependencies['@resvg/resvg-js']
 const check = (name, preset, more = [], { brand = false } = {}) => {
   const app = join(parent, name)
@@ -34,10 +39,14 @@ const check = (name, preset, more = [], { brand = false } = {}) => {
     write('brand/brand.ts', /, an agent-ready API\./, ': notes, kept for your agents.')
     run('pnpm', ['guide'], app)
     run('pnpm', ['add', '-D', `@resvg/resvg-js@${RESVG}`], app)
-    run(process.execPath, [cli, 'brand'], app)
+    kit(app, 'brand')
   }
   // With no format or migrations run by hand: what the app's CI and its pre-push hook run, `pnpm gate`
   for (const args of [['gate'], ...more]) run('pnpm', args, app)
+  const lock = join(app, 'src/kit/kit.json')
+  const before = readFileSync(lock, 'utf8')
+  run('pnpm', ['run', 'kit:update'], app)
+  assert.equal(readFileSync(lock, 'utf8'), before, 'The pinned CLI changed its own fresh copy')
   // A feature that names Cloudflare is refused by lint; the same import in a binding is allowed
   const probe = (path) => join(app, path)
   writeFileSync(probe('src/features/provider-probe.ts'), "import { env } from 'cloudflare:workers'\nexport const probe = env\n")
@@ -58,7 +67,7 @@ const check = (name, preset, more = [], { brand = false } = {}) => {
   }
   console.log(`${name}: lint refuses a feature that names Cloudflare, and allows it in src/bindings/`)
   // Ready for the Deploy to Cloudflare button as made
-  run(process.execPath, [cli, 'button', '--check'], app)
+  kit(app, 'button', '--check')
   // A repository from the start, with git pointed at the hook by `pnpm install`
   const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd: app, encoding: 'utf8' }).stdout.trim()
   if (hooks !== '.githooks') {
@@ -69,28 +78,29 @@ const check = (name, preset, more = [], { brand = false } = {}) => {
 }
 const api = check('starter-api', 'api', [], { brand: true })
 // A typed client: made, generated, and every route covered from the start
-run(process.execPath, [cli, 'sdk'], api)
+kit(api, 'sdk')
 for (const args of [['sdk:types'], ['typecheck'], ['lint'], ['test']]) run('pnpm', args, api)
 // The command line as it is published: built into sdk/dist/cli, then run by node with the packaged commands
 run('pnpm', ['--dir', 'sdk', 'exec', 'tsc', '-p', 'cli/tsconfig.json'], api)
 // The kit's copy and the app's command names, both clean
-run(process.execPath, [cli, 'doctor'], api)
+run('pnpm', ['run', 'kit:doctor'], api)
 run(process.execPath, ['sdk/dist/cli/bin.js', 'note', 'list', '--help'], api)
 // people, setup, boards, sharing, keys, telemetry and A2A wired with `add --wire` into an installed (so formatted) app, beside a feature made
 // --under another (--wire installs people's dependency itself): its whole gate, then --wire again changes nothing
 const wired = join(parent, 'starter-wired')
 run(process.execPath, [create, 'starter-wired', '--preset', 'api', '--yes'], parent)
-run(process.execPath, [cli, 'feature', 'recipes', '--fields', 'name:string status:enum(new|done)'], wired)
-run(process.execPath, [cli, 'feature', 'shelves', '--singular', 'shelf', '--fields', 'name:string'], wired)
-run(process.execPath, [cli, 'feature', 'tips', '--under', 'recipes', '--fields', 'text:string'], wired)
-run(process.execPath, [cli, 'add', 'people', 'setup', 'boards', 'sharing', 'keys', 'telemetry', 'a2a', '--wire', '--items', 'recipes', '--spaces', 'shelves', '--skills', 'recipes'], wired)
+kit(wired, 'feature', 'recipes', '--fields', 'name:string status:enum(new|done)')
+kit(wired, 'feature', 'shelves', '--singular', 'shelf', '--fields', 'name:string')
+kit(wired, 'feature', 'tips', '--under', 'recipes', '--fields', 'text:string')
+const wire = ['add', 'people', 'setup', 'boards', 'sharing', 'keys', 'telemetry', 'a2a', '--wire', '--items', 'recipes', '--spaces', 'shelves', '--skills', 'recipes']
+kit(wired, ...wire)
 for (const args of [['format'], ['migrations'], ['gate']]) run('pnpm', args, wired)
-const again = spawnSync(process.execPath, [cli, 'add', 'people', 'setup', 'boards', 'sharing', 'keys', 'telemetry', 'a2a', '--wire', '--items', 'recipes', '--spaces', 'shelves', '--skills', 'recipes'], { cwd: wired, encoding: 'utf8' })
-if (!again.stdout.includes('Wired already')) {
+const again = spawnSync('pnpm', ['exec', 'kit', ...wire], { cwd: wired, encoding: 'utf8' })
+if (again.status !== 0 || !again.stdout.includes('Wired already')) {
   console.error(`add --wire a second time should change nothing, but it said:\n${again.stdout}${again.stderr}`)
   process.exit(1)
 }
-run(process.execPath, [cli, 'button', '--check'], wired)
+kit(wired, 'button', '--check')
 console.log('starter-wired: wired by add --wire, gate green, and a second --wire changed nothing')
 const app = check('starter-app', 'app', [['exec', 'oxfmt', '--check', 'web', 'vite.config.ts', 'tsconfig.web.json', 'index.html'], ['exec', 'wrangler', 'deploy', '--dry-run', '--assets', '.cloudflare/output/v1/workers/default/assets']])
 const built = [...readFileSync(join(app, '.cloudflare/output/v1/workers/default/assets/index.html'), 'utf8').matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(([, path]) => path)
@@ -103,6 +113,6 @@ if (!built.some((path) => path.startsWith('/app/assets/')) || stray.length) {
 }
 // Generated code is written in the kit's long-line style: the first format rewrites it, and the app must still take a feature
 run('pnpm', ['format'], app)
-run(process.execPath, [cli, 'feature', 'things', '--switch'], app)
+kit(app, 'feature', 'things', '--switch')
 for (const args of [['migrations'], ['typecheck'], ['lint'], ['test']]) run('pnpm', args, app)
 rmSync(parent, { recursive: true, force: true })

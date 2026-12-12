@@ -11,7 +11,7 @@ describe('__title__ on Workers', () => {
     for (const path of ['/api/health', '/openapi.json', '/llms.txt', '/.well-known/api-catalog', '/icon.svg', '/site.webmanifest']) expect((await exports.default.fetch(`https://api.test${path}`, { headers })).status, path).toBe(200)
   })
 
-  it('serves the brand from src/brand.gen.ts, the PNGs once `npx @escalay/kit brand` has rendered them', async () => {
+  it('serves the brand from src/brand.gen.ts, the PNGs once `pnpm exec kit brand` has rendered them', async () => {
     const favicon = await exports.default.fetch('https://api.test/favicon.ico')
     expect(favicon.headers.get('content-type') === 'image/x-icon').toBe('png' in BRAND_ASSETS)
     const card = (await (await exports.default.fetch('https://api.test/mcp/server-card')).json()) as { icons: { src: string }[] }

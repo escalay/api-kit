@@ -45,7 +45,7 @@ export const createApp = async ({ db, env, address }: { db: Db; env: Env; addres
     tags: FEATURES.map((feature) => feature.tag),
     auth: { realm: '__name__', keys: parseApiKeys(env.API_KEYS), access },
     oauth,
-    // brand/ (`npx @escalay/kit brand` renders it): the favicon and icons, and the name MCP, the docs and the guide show
+    // brand/ (`pnpm exec kit brand` renders it): the favicon and icons, and the name MCP, the docs and the guide show
     brand: createBrand(BRAND, BRAND_ASSETS),
     // People who open the address land in the browser app (web/, under /app); agents asking for Markdown get the guide // preset:app
     home: 'app', // preset:app
@@ -55,7 +55,7 @@ export const createApp = async ({ db, env, address }: { db: Db; env: Env; addres
     guards: { store: await dbGuardStore(db), maxReplayBytes: 1024 * 1024 },
   })
   // OAuth is off without its key: its metadata names the setting rather than answering a bare 404
-  if (!oauth) app.get('/.well-known/oauth-*', (c) => problemResponse(c, 'not_found', { detail: 'OAuth is off here: set OAUTH_SIGNING_KEY (`npx @escalay/kit env --write` makes one locally) to let agents sign in.' }))
+  if (!oauth) app.get('/.well-known/oauth-*', (c) => problemResponse(c, 'not_found', { detail: 'OAuth is off here: set OAUTH_SIGNING_KEY (`pnpm exec kit env --write` makes one locally) to let agents sign in.' }))
   // A switchable feature sees the app through its gate, so every route it adds answers 403 feature_disabled while off
   const flags = flagsOf(db, env)
   const parts: Parts = {}

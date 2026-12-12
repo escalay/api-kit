@@ -10,7 +10,7 @@ A feature is one folder, `src/features/<name>/`, with one shape. The kit's `boar
 
 ## Steps
 
-1. `npx @escalay/kit feature <plural-name> --fields "<name>:<type> …"` in the app (`recipes`, kebab-case, plural;
+1. `pnpm exec kit feature <plural-name> --fields "<name>:<type> …"` in the app (`recipes`, kebab-case, plural;
    `--fields "name:string minutes:int tags:string[] notes:text?"`: `string`, `text`, `int`, `number`, `bool`,
    `string[]`, `enum(to-read|reading|done)` (one of those values: zod, the column and a SQL check), `?` when it may
    be left out). It makes the folder with those fields in every file (without `--fields`, a title and a body), a
@@ -35,7 +35,7 @@ A feature is one folder, `src/features/<name>/`, with one shape. The kit's `boar
 | `<name>.test.ts` | the feature's own behaviour | Through `app.request`, not the repo |
 
 3. On Workers, `pnpm migrations` after adding a migration step.
-   Removing a feature (the starter's `notes` once a real one exists): `npx @escalay/kit feature --remove notes`
+   Removing a feature (the starter's `notes` once a real one exists): `pnpm exec kit feature --remove notes`
    takes out its folder, its import and list lines in `src/features/index.ts` and its entry in `catalog.ts`, and
    names any file still importing it; then `pnpm migrations` (it removes the feature's files from `migrations/`).
 4. `pnpm guide` if you touched `guide/`. Never write an endpoint or tool list by hand.
@@ -117,7 +117,7 @@ from an example goes in `expect` with its status, so the exception is written do
 - **Toolset**: a tool without `toolset` is in `core`, which every agent loads. A feature for one kind of work (building
   automations, admin) puts its tools in a set: `inToolset('flows', tools)` (`kit feature <name> --toolset flows`
   makes it so), and the kit's parts take `toolset` (`keyTools({ toolset: 'admin' })`); each playbook that uses them
-  declares `toolsets: [core, flows]`. Past about 25 tools or 30 KB in `core` (`npx @escalay/kit mcp size`), split by job:
+  declares `toolsets: [core, flows]`. Past about 25 tools or 30 KB in `core` (`pnpm exec kit mcp size`), split by job:
   [references/toolsets.md](references/toolsets.md).
 
 ## Checks
