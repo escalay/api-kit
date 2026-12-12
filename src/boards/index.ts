@@ -17,6 +17,7 @@
  * mcpServerFactory({ tools: [...boardTools({ noun: 'recipes', label: (recipe) => recipe.title }), …], … })
  */
 import type { OpenAPIHono, z } from '@hono/zod-openapi'
+import type { Context } from 'hono'
 import type { Caller } from '../core/auth.js'
 import { migrate, type Db } from '../db/index.js'
 import { boardHandlers } from './handlers.js'
@@ -42,7 +43,7 @@ export type BoardsConfig = {
   /** The OpenAPI schema of an item's card. */
   item: z.ZodTypeAny
   /** A ref → the app's card for it, or null when it left the catalog; a promise of either when it is looked up. */
-  itemOf: (ref: string, origin: string) => unknown | Promise<unknown>
+  itemOf: (ref: string, origin: string, request: Context) => unknown | Promise<unknown>
   /** What a ref looks like (default `BOARD_REF`, `<type>:<id>`). */
   refPattern?: RegExp
   refExample: string
