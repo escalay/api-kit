@@ -1,0 +1,6 @@
+src/kit/
+web/kit/
+dist/
+.state/
+node_modules/
+coverage/

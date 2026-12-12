@@ -1,0 +1,17 @@
+**
+!cli.mjs
+!package.json
+!registry.json
+!src/
+!src/**
+!templates/brand/
+!templates/brand/**
+!examples/catalog/
+!examples/catalog/**
+examples/catalog/node_modules/
+examples/catalog/src/kit/
+examples/catalog/web/kit/
+examples/catalog/dist/
+examples/catalog/.state/
+**/.env*
+**/.dev.vars*

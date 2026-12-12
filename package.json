@@ -31,6 +31,7 @@
     "release:check": "node scripts/release-check.mjs",
     "parts": "node scripts/parts.mjs",
     "test:docker": "node scripts/docker-check.mjs",
+    "test:catalog": "node scripts/catalog-check.mjs",
     "kit": "node cli.mjs"
   },
   "devDependencies": {
