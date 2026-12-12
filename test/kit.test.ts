@@ -1030,9 +1030,12 @@ describe('the copy-in CLI', () => {
       // and that doctor fails on a new app until the starter's text is the product's, with the commands that render the brand
       expect(made.stdout).toContain("Doctor: `npx @escalay/kit doctor` fails on a new app until the starter's text is yours, in the files it names: guide/skills/demo-api/SKILL.md (its description), brand/brand.ts (its description), src/features/catalog.ts (each switch's description, once `feature --switch` writes one); then `pnpm add -D @resvg/resvg-js` and `npx @escalay/kit brand` render the brand")
       const later = cli(parent, 'init', 'box', '--preset', 'selfhosted', '--yes')
-      expect([later.status, later.stderr]).toEqual([1, 'kit: the selfhosted preset arrives with escalay/selfhost-kit; use --preset api\n'])
+      expect([later.status, later.stderr]).toEqual([1, 'kit: selfhosted is reserved. For Docker use --preset api --runtime node\n'])
       expect(existsSync(join(parent, 'box'))).toBe(false)
-      expect(cli(parent, 'init', 'box', '--preset', 'blog').stderr).toContain('--preset is one of api, app, selfhosted')
+      for (const args of [['--preset', 'blog'], ['--preset']]) {
+        expect(cli(parent, 'init', 'box', ...args).stderr).toBe('kit: --preset is one of api, app\n')
+        expect(existsSync(join(parent, 'box'))).toBe(false)
+      }
       expect(cli(parent, 'feature', 'reading-lists', '--app', 'demo-api', '--switch').status).toBe(0)
       expect(cli(parent, 'feature', 'reading-lists', '--app', 'demo-api').stderr).toContain('already exists')
       expect(cli(parent, 'feature', 'Bad_Name', '--app', 'demo-api').stderr).toContain('plural kebab-case')
@@ -2926,8 +2929,12 @@ describe('the skills', () => {
     const text = (await skillTexts())['api-kit-cli']!
     expect(KIT_COMMANDS).toEqual(expect.arrayContaining(['init', 'repo', 'button', 'brand', 'license']))
     for (const command of KIT_COMMANDS.filter((command) => command !== 'help')) expect(text, command).toContain(`\`kit ${command}`)
-    expect(PRESETS).toEqual(expect.arrayContaining(['api', 'app', 'selfhosted']))
-    for (const preset of PRESETS) expect(text, preset).toContain(`\`--preset ${preset}\``)
+    expect(PRESETS).toEqual(['api', 'app'])
+    for (const guide of [text, (await skillTexts())['api-kit-build']!]) {
+      for (const preset of PRESETS) expect(guide, preset).toContain(`\`--preset ${preset}`)
+      expect(guide).toContain('0002-node-and-workers.md')
+      expect(guide).toContain('reserved')
+    }
   })
 })
 

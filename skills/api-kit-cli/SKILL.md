@@ -1,6 +1,6 @@
 ---
 name: api-kit-cli
-description: Use when giving an API built on the Escalay api-kit its command line, naming its MCP tools as commands, writing a job (one command for a playbook step), or fixing what cliGaps reports. Covers kit sdk / kit cli, names, examples, jobs, the snapshot and sign-in; and every command of the kit's own CLI (npx @escalay/kit - init and its presets, add, update, upgrading, doctor, feature, guide, repo, button, brand, license), what each does and when to run it.
+description: Use when giving an API built on the Escalay api-kit its command line, naming its MCP tools as commands, writing a job (one command for a playbook step), or fixing what cliGaps reports. Covers kit sdk / kit cli, names, examples, jobs, the snapshot and sign-in; and every command of the kit's own CLI (pnpm exec kit - init and its presets, add, update, upgrading, doctor, feature, guide, repo, button, brand, license), what each does and when to run it.
 ---
 
 # The app's command line
@@ -11,13 +11,13 @@ exit codes, sign-in in the browser or with a device code, slow calls waited for.
 
 ## Add it
 
-1. An app without `sdk/`: `npx @escalay/kit sdk` (the client and the CLI together). An app with `sdk/`:
-   `npx @escalay/kit cli [--bin <name>]`, then paste the lines it prints into `scripts/openapi.ts`.
+1. An app without `sdk/`: `pnpm exec kit sdk` (the client and the CLI together). An app with `sdk/`:
+   `pnpm exec kit cli [--bin <name>]`, then paste the lines it prints into `scripts/openapi.ts`.
 2. `pnpm sdk:types` writes `sdk/cli/commands.json` (the commands before sign-in).
 3. `pnpm test`: `sdk/test/cli.test.ts` checks the names (`cliGaps`), that `commands.json` is current, and that the
    live commands match it. Done when it passes.
 
-What is whose: `sdk/cli/engine/` is the kit's (take a newer one with `npx @escalay/kit cli --update`, never edit
+What is whose: `sdk/cli/engine/` is the kit's (take a newer one with `pnpm exec kit cli --update`, never edit
 it); `sdk/cli/bin.ts`, `sdk/cli/jobs/` and `sdk/cli/commands.json` are the app's.
 
 `kit cli` needs `sdk/` in the app; an SDK package of its own copies `templates/sdk/sdk/cli/` by hand (api-kit#160).
@@ -100,9 +100,9 @@ List it in `sdk/cli/jobs/index.ts`, run `pnpm sdk:types`, then name the job in t
 | Every tool and resource is named well, every argument described, every tool has an example | `cliGaps({ tools, resources, jobs })` returns `[]` in `sdk/test/cli.test.ts` |
 | `commands.json` is current | the byte compare in `sdk/test/cli.test.ts`; fix with `pnpm sdk:types` |
 | The live commands match the package | `<app> doctor` prints `ok drift` |
-| The copied engine is current | `npx @escalay/kit cli --update`, then `pnpm test` |
+| The copied engine is current | `pnpm exec kit cli --update`, then `pnpm test` |
 
-`npx @escalay/kit doctor` also runs `cliGaps` when the app's dependencies are installed.
+`pnpm exec kit doctor` also runs `cliGaps` when the app's dependencies are installed.
 
 ## Try it
 
@@ -115,7 +115,7 @@ pnpm exec tsx sdk/cli/bin.ts help agents
 
 ## The kit's own commands
 
-`npx @escalay/kit <command>` (`npx @escalay/kit help` prints the flags). `--dir` is the kit's folder, `src/kit` by
+`pnpm exec kit <command>` (`pnpm exec kit help` prints the flags). `--dir` is the kit's folder, `src/kit` by
 default; `--app` is the app's folder, `.` by default.
 
 | Command | What it does |
@@ -131,7 +131,7 @@ default; `--app` is the app's folder, `.` by default.
 | `kit feature <plural-name>` | a feature folder with a paged list; `--fields "name:string minutes:int status:enum(open|done)"` gives its own fields, `--singular shelf` names one, `--no-remove` leaves out delete, `--under shelves` nests its list and making under a shelf, `--switch` lists it in the catalog so the owner can switch it off, `--toolset <set>` puts its tools in an MCP toolset; `--remove <name>` takes one out (folder, lines, catalog entry) |
 | `kit guide` | `guide/` as `src/guide.gen.ts`, for Workers (an app made by `init` runs `pnpm guide`, which writes the same) |
 | `kit sdk`, `kit cli` | the client and the command line (above) |
-| `kit repo check\|apply` | the GitHub repository's settings and rules for `main` (§20), through `gh` |
+| `kit repo check\|apply` | the GitHub repository's settings and rules for `main` (§20), through `gh`. `--deploy-reviewers alice,bob` checks or creates staging and production with required reviewers. |
 | `kit mcp size [--set <toolset>]` | each MCP toolset's tools and the bytes a model reads of them, measured by the app's own kit; a note when `core` passes its budget |
 | `kit button` | the Deploy to Cloudflare button: `--check` what would stop a stranger's deploy, `--write` into the README, `--smoke` a real deploy |
 | `kit brand` | `brand/` rendered into `src/brand.gen.ts` (needs `@resvg/resvg-js`); `--check` when it is stale |
@@ -141,7 +141,7 @@ default; `--app` is the app's folder, `.` by default.
 
 Presets (`kit init --preset`): `--preset api` (the default: an API on Node and Workers, or `--runtime`),
 `--preset app` (that API with a browser app in `web/`; Cloudflare only, so `--runtime node` is refused), and
-`--preset selfhosted`, which is not available yet (it arrives with escalay/selfhost-kit; `init` refuses it).
+`--preset selfhosted` is reserved. Use `--preset api --runtime node` for Docker. [ADR 0002](https://github.com/escalay/api-kit/blob/main/docs/decisions/0002-node-and-workers.md) explains the limits.
 
 ## Done when
 

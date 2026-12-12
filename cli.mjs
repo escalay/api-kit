@@ -43,7 +43,9 @@
  *                                             migrations, so its gate passes as made (--no-install leaves them to you).
  *                                             --database postgres needs DATABASE_URL on Node and HYPERDRIVE_ID at
  *                                             Worker deploy. Local Worker development and tests still use D1.
- *                                             It never asks; --yes is accepted
+ *                                             api (default) supports both runtimes. app includes a browser and requires
+ *                                             Cloudflare. For a self-hosted API use --preset api --runtime node.
+ *                                             See docs/decisions/0002-node-and-workers.md. --yes is accepted
  *   kit feature <plural-name> [--app .] [--switch] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
  *                                             a new feature folder (schema, repo, routes, handlers, tools), listed;
  *                                             --switch lists it in src/features/catalog.ts so an owner can switch it off;
@@ -687,7 +689,7 @@ const WEB_DEV = Object.fromEntries(['@cloudflare/config', '@cloudflare/vite-plug
  */
 /** openapi-typescript, pinned: `kit sdk` turns the API's document into the client's types with it. */
 const OPENAPI_TYPESCRIPT = '7.13.0'
-const PRESETS = ['api', 'app', 'selfhosted']
+const PRESETS = ['api', 'app']
 /** A Node app's dev script: .env holds its local settings (`kit env --write`). */
 const NODE_DEV = 'tsx watch --env-file-if-exists=.env src/server.ts'
 const scriptsFor = (runtime, preset, postgres) => {
@@ -2675,11 +2677,11 @@ const commands = {
   init: () => {
     const [target] = names
     if (!target) fail('name the folder: init <dir>')
-    const preset = valueOf('--preset') ?? 'api'
+    const preset = valueOf('--preset') ?? (flags.has('--preset') ? '' : 'api')
     const database = valueOf('--database') ?? (flags.has('--database') ? '' : 'sqlite')
     if (!['sqlite', 'postgres'].includes(database)) fail('--database is sqlite or postgres')
     const postgres = database === 'postgres'
-    if (preset === 'selfhosted') fail('the selfhosted preset arrives with escalay/selfhost-kit; use --preset api')
+    if (preset === 'selfhosted') fail('selfhosted is reserved. For Docker use --preset api --runtime node')
     if (!PRESETS.includes(preset)) fail(`--preset is one of ${PRESETS.join(', ')}`)
     const root = resolve(process.cwd(), target)
     if (existsSync(root) && readdirSync(root).length) fail(`${target} is not empty`)
