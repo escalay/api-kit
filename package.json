@@ -30,6 +30,7 @@
     "test:starter": "node scripts/starter-check.mjs",
     "release:check": "node scripts/release-check.mjs",
     "parts": "node scripts/parts.mjs",
+    "test:docker": "node scripts/docker-check.mjs",
     "kit": "node cli.mjs"
   },
   "devDependencies": {
