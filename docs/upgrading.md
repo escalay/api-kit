@@ -1,17 +1,25 @@
 # Upgrading
 
-What changes for an app when it takes a newer kit, part by part, newest first. Each part's README says what the part
-does now; this page says what changed between versions and what to do about it. The [changelog](https://github.com/escalay/api-kit/blob/main/CHANGELOG.md)
+Run `pnpm exec kit upgrading` to see the steps for your installed parts, newest first. It combines this guide with
+[the notes for each release](upgrades/README.md). The [changelog](https://github.com/escalay/api-kit/blob/main/CHANGELOG.md)
 lists every release.
 
 ## Taking a new version
 
+Install the version you want to test in the app first. For example, to take the latest stable kit, run
+`pnpm add -D -E @escalay/kit@latest`. The app's copy stays at the version in `kit.json` until you update it.
+
 ```bash
-npx @escalay/kit upgrading --dir src/kit      # this page's notes for your parts since kit.json's version, up to the kit's
-npx @escalay/kit doctor --dir src/kit         # missing, edited, behind: one line each with its fix
-npx @escalay/kit diff --dir src/kit --patch   # each changed file, from the app's (-) to the kit's (+), as update goes
-npx @escalay/kit update --dir src/kit         # never overwrites your edits without --force
+pnpm exec kit upgrading --dir src/kit
+pnpm exec kit doctor --dir src/kit
+pnpm exec kit diff --dir src/kit --patch
+pnpm exec kit update --dir src/kit
 ```
+
+When the installed CLI is newer than the copy, `diff` and `update` print the steps since the version in
+`kit.json`. Both `diff --patch` and `update --merge` send notes to stderr so you can redirect the patch to a file.
+Applying the merge prints the notes again. Run `pnpm exec kit upgrading --from 1.46.1` to reread the steps
+after taking a new version, replacing `1.46.1` with the version you started from.
 
 When `kit.json` records an older kit, `doctor` prints a `note` line naming `kit upgrading`, and `update` a line naming
 `kit upgrading --from <that version>`; neither changes the exit code or `doctor`'s count to fix.

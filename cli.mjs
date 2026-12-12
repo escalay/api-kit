@@ -29,7 +29,7 @@
  *   kit update --scaffold [--dir src/kit]     refresh only tracked, unedited CI, pre-push hook and Dockerfile
  *   kit upgrading [--dir src/kit] [--from <version>]
  *                                             what changed for the parts in kit.json since its version (or --from), up to
- *                                             this kit, and what to do: their notes from the kit's docs/upgrading.md, part by part;
+ *                                             this kit, and what to do: the notes in docs/upgrading.md and docs/upgrades/;
  *                                             first, each edit the kit changed too in a part whose notes name a fix
  *   kit doctor [--dir src/kit] [--json] [--adopt] [--keep <file…>]
  *                                             --json reports versions, file states, scaffold, notes and findings without writing
@@ -389,7 +389,7 @@ const keepEdits = (lock) => {
   console.log(`Kept ${names.join(', ')} in kit.json: doctor notes ${names.length === 1 ? 'it' : 'them'} until ${names.length === 1 ? 'it changes' : 'they change'} or the kit changes ${names.length === 1 ? 'it' : 'them'} too`)
 }
 
-// ---- Upgrade notes: docs/upgrading.md, which the npm package ships ----
+// ---- Upgrade notes shipped with the npm package ----
 
 /** Below zero when version `a` is older than `b`: `1.9.0` is older than `1.10.0`. */
 const compareVersions = (a, b) => {
@@ -421,10 +421,55 @@ const notesSince = (markdown, folder, since) => {
     if (!fenced && line.startsWith('### ')) {
       const [, version, after] = NOTE_HEADING.exec(line) ?? []
       const newer = version ? compareVersions(version, since) > 0 && compareVersions(version, VERSION) <= 0 : after ? compareVersions(after, since) >= 0 && compareVersions(after, VERSION) <= 0 : true
-      notes.push({ newer, lines: [line] })
+      notes.push({ newer, version, lines: [line] })
     } else notes.at(-1)?.lines.push(line)
   }
-  return notes.filter(({ newer }) => newer).map(({ lines }) => lines.join('\n').trim())
+  return notes.filter(({ newer }) => newer)
+    .sort((a, b) => a.version && b.version ? compareVersions(b.version, a.version) : Number(!!a.version) - Number(!!b.version))
+    .map(({ lines }) => lines.join('\n').trim())
+}
+
+/** Each release file names exact registry parts, including individual browser parts. */
+const releaseNotesSince = (since) => {
+  const directory = join(KIT, 'docs/upgrades')
+  if (!existsSync(directory)) return []
+  return readdirSync(directory).flatMap((file) => {
+    const version = /^(\d+\.\d+\.\d+)\.md$/.exec(file)?.[1]
+    if (!version || compareVersions(version, since) <= 0 || compareVersions(version, VERSION) > 0) return []
+    const body = readFileSync(join(directory, file), 'utf8').replace(/^# [^\n]*\n/, '')
+    return [body.replace(/^## ([\w-]+)$/gm, `## $1\n\n### ${version}`)]
+  })
+}
+
+/** Only an explicit request prints advice on edits. Keep redirected patches free of upgrade notes. */
+const printUpgradeNotes = (lock, { since = lock.version, explicit = false, patch = false } = {}) => {
+  if (!explicit && (!isVersion(since) || compareVersions(since, VERSION) >= 0)) return
+  const print = patch ? console.error : console.log
+  const releases = releaseNotesSince(since)
+  const markdown = [readFileSync(join(KIT, 'docs/upgrading.md'), 'utf8'), ...releases].join('\n')
+  const known = lock.modules.filter((name) => REGISTRY[name])
+  const folders = [...new Set(known.map(notesFolderOf))]
+  const sections = [...new Set([...folders, ...known])].map((part) => [part, notesSince(markdown, part, since)]).filter(([, notes]) => notes.length)
+  if (!sections.length) {
+    if (!explicit) return
+    print(`No upgrade notes for ${folders.join(', ')} after kit ${since} (this is kit ${VERSION}): nothing to do by hand beyond \`kit update\`, which changes only ${dirArg}. A change an app must make to its own files (src/app.ts, the examples, CI) would be a note here under its part, and there is none`)
+    for (const line of keepLineOf(lock)) print(line)
+    return
+  }
+  print(`Upgrade notes for ${folders.join(', ')} after kit ${since}, up to kit ${VERSION} (the kit's docs/upgrading.md${releases.length ? ' and docs/upgrades/' : ''}):`)
+  if (explicit) {
+    const fixed = new Set(sections.filter(([, notes]) => notes.some((note) => /\*\*(Fixed|Security)\b/.test(note))).map(([part]) => part))
+    const statuses = fixed.size ? statusOf(lock, expectedFiles(known, lock.webDir)) : []
+    for (const { file, state } of statuses) {
+      if (state !== 'both changed') continue
+      const part = partOf(file, known)
+      if (part === 'kit') continue
+      const section = fixed.has(part) ? part : notesFolderOf(part)
+      if (fixed.has(section)) print(`fix      ${file}: your edit, and the kit changed it since; ${section}'s notes below name a fix: ${keptFix([part])}`)
+    }
+  }
+  for (const [part, notes] of sections) print(`\n## ${part}\n\n${notes.join('\n\n')}`)
+  if (explicit) for (const line of keepLineOf(lock)) print(`\n${line}`)
 }
 
 /** What an app behind this kit runs to read what changed: printed by `doctor` and `update`. */
@@ -602,6 +647,7 @@ const mergeCopy = (lock, modules, expected, statuses) => {
       throw error
     }
     console.log(`Applied ${written.length} files. kit.json → ${VERSION}. Dependencies: ${installCommand(modules)}`)
+    printUpgradeNotes(lock)
   } catch (error) {
     console.error(`kit: ${error.message}`)
     process.exitCode = 1
@@ -2600,6 +2646,7 @@ const commands = {
     const changed = statuses.filter((status) => status.state !== 'unchanged')
     const patch = flags.has('--patch')
     console.log(`Kit ${lock.version} in ${dirArg} → kit ${VERSION}`)
+    printUpgradeNotes(lock, { patch })
     // With the patches, only the files they are about
     for (const { file, state } of patch ? changed : statuses) console.log(`  ${state.padEnd(15)} ${file}`)
     if (patch && changed.length < statuses.length) console.log(`  and ${statuses.length - changed.length} unchanged`)
@@ -2981,7 +3028,10 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
       if (state === 'untracked' && !(forced(file) && (names.length || flags.has('--all')))) fail(`untracked ${file}: this path already belongs to the app. No files changed.`)
       if (state !== 'dropped by kit') writableCopy(file, lock.webDir)
     }
-    if (flags.has('--merge')) return mergeCopy(lock, modules, expected, statuses)
+    if (flags.has('--merge')) {
+      if (!valueOf('--apply')) printUpgradeNotes(lock, { patch: true })
+      return mergeCopy(lock, modules, expected, statuses)
+    }
     const edits = statuses.filter(({ state }) => state === 'both changed' || state === 'you edited').map(({ file }) => file)
     if (flags.has('--force') && !names.length && !flags.has('--all') && edits.length) {
       const parts = [...new Set(edits.map((file) => partOf(file, modules)))]
@@ -3023,6 +3073,7 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     writeLock(modules, hashes, lock.webDir, kept.length ? lock.version : VERSION, keptOf(lock), lock)
     // kit.json may now record this kit, so the command names the version the app came from
     if (isVersion(lock.version) && compareVersions(lock.version, VERSION) < 0) console.log(`What changed for these parts since kit ${lock.version}: ${upgradingCommand(lock.version, true)}`)
+    printUpgradeNotes(lock)
     if (kept.length) {
       console.log(`${kept.length} ${kept.length === 1 ? 'file' : 'files'} kept at kit ${lock.version}: ${kept.join(', ')}. ${keptFix([...new Set(kept.map((file) => partOf(file, modules)))])}`)
       console.log(`Dependencies: ${installCommand(modules)}`)
@@ -3038,26 +3089,7 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     const lock = readLock() ?? fail(`no kit.json in ${dirArg}; add modules first`)
     const since = valueOf('--from') ?? lock.version
     if (!isVersion(since)) fail(`--from is a version, like 1.29.0`)
-    const markdown = readFileSync(join(KIT, 'docs/upgrading.md'), 'utf8')
-    const folders = [...new Set(lock.modules.filter((name) => REGISTRY[name]).map(notesFolderOf))]
-    const sections = folders.map((folder) => [folder, notesSince(markdown, folder, since)]).filter(([, notes]) => notes.length)
-    if (!sections.length) {
-      console.log(`No upgrade notes for ${folders.join(', ')} after kit ${since} (this is kit ${VERSION}): nothing to do by hand beyond \`kit update\`, which changes only ${dirArg}. A change an app must make to its own files (src/app.ts, the examples, CI) would be a note here under its part, and there is none`)
-      for (const line of keepLineOf(lock)) console.log(line)
-      return
-    }
-    console.log(`Upgrade notes for ${folders.join(', ')} after kit ${since}, up to kit ${VERSION} (the kit's docs/upgrading.md):`)
-    // An edit kept over a fix holds the bug: the notes mark a fix `**Fixed` or `**Security`, per part, never per file
-    const fixed = new Set(sections.filter(([, notes]) => notes.some((note) => /\*\*(Fixed|Security)\b/.test(note))).map(([folder]) => folder))
-    // Only the parts this kit knows: a kit.json may name one a later kit added
-    const known = lock.modules.filter((name) => REGISTRY[name])
-    // The generated index.ts is no part's, so no part's notes name a fix in it
-    const overFixes = fixed.size ? statusOf(lock, expectedFiles(known, lock.webDir)).filter(({ file, state }) => state === 'both changed' && partOf(file, known) !== 'kit' && fixed.has(notesFolderOf(partOf(file, known)))) : []
-    if (overFixes.length) console.log('')
-    for (const { file } of overFixes) console.log(`fix      ${file}: your edit, and the kit changed it since; ${notesFolderOf(partOf(file, known))}'s notes below name a fix: ${keptFix([partOf(file, known)])}`)
-    for (const [folder, notes] of sections) console.log(`\n## ${folder}\n\n${notes.join('\n\n')}`)
-    const keep = keepLineOf(lock)
-    if (keep.length) console.log(`\n${keep[0]}`)
+    printUpgradeNotes(lock, { since, explicit: true })
   },
 }
 
