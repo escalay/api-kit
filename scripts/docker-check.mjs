@@ -18,6 +18,7 @@ run('tar', ['-xzf', packages[0]])
 const overrides = JSON.stringify({ '@escalay/kit': 'file:' + join(parent, packages[0]) })
 process.env.pnpm_config_overrides = overrides
 run(process.execPath, ['package/cli.mjs', 'init', 'box', '--runtime', 'node', '--no-git', '--yes'])
+run('pnpm', ['exec', 'kit', 'add', '--wire', '--all'], join(parent, 'box'))
 // Frozen installs check overrides, but --prod never needs this development tarball inside the image.
 appendFileSync(join(parent, 'box/pnpm-workspace.yaml'), '\noverrides: ' + overrides + '\n')
 const image = 'api-kit-starter:test'
@@ -35,8 +36,13 @@ try {
   }
   for (const path of ['/docs', '/openapi.json', '/llms.txt', '/mcp/server-card']) assert.equal((await fetch(origin + path)).status, 200, path)
   const spec = await (await fetch(origin + '/openapi.json')).json()
-  assert.ok(spec.paths['/api/notes']?.get)
-  assert.equal((await fetch(origin + '/api/notes')).status, 401)
+  for (const path of ['/api/notes', '/api/search', '/api/v1/events', '/api/v1/webhooks', '/api/boards']) {
+    assert.ok(spec.paths[path]?.get, path)
+    assert.equal((await fetch(origin + path)).status, 401, path)
+  }
+  assert.match(await (await fetch(origin + '/')).text(), /<h1>Box<\/h1>/)
+  assert.equal((await fetch(origin + '/site.css')).status, 200)
+  assert.equal((await fetch(origin + '/app/')).status, 401)
   console.log('Packed Node starter passed health, discovery and access checks.')
 } finally {
   docker('stop', id)

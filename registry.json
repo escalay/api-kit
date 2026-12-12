@@ -271,7 +271,14 @@
         "entry": true,
         "standard": [
           24
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "after": "Use startRun(app, caller) from src/features/streams. Read the output at /api/v1/runs/{id}/output.",
+            "files": ["src/features/streams/index.ts"],
+            "features": [{"name": "streams"}]
+          }
+        }
       }
     },
     {
@@ -309,7 +316,25 @@
         "entry": true,
         "standard": [
           25
-        ]
+        ],
+        "wiring": {
+          "cron": {
+            "schedule": "17 * * * *",
+            "calls": "eventsOf(app).prune()"
+          },
+          "wire": {
+            "requires": ["streams"],
+            "after": "Use eventsOf(app).emit from src/features/events. Read the feed at /api/v1/events.",
+            "files": ["src/features/events/index.ts"],
+            "features": [{"name": "events"}],
+            "scheduled": "await eventsOf(app).prune()",
+            "edits": [
+              {"file": "src/server.ts", "import": "./features/events/index.js", "names": ["eventsOf"]},
+              {"file": "src/worker.ts", "import": "./features/events/index.js", "names": ["eventsOf"]},
+              {"file": "src/server.ts", "at": "kit:schedule", "lines": ["setInterval(() => void eventsOf(app).prune().catch((error) => console.error('events maintenance failed', error)), 3_600_000)"]}
+            ]
+          }
+        }
       }
     },
     {
@@ -353,7 +378,22 @@
         "entry": true,
         "standard": [
           25
-        ]
+        ],
+        "wiring": {
+          "cron": {"schedule": "* * * * *", "calls": "maintainWebhooks(app)"},
+          "wire": {
+            "requires": ["events"],
+            "after": "Add an approved receiver in src/features/webhooks before subscribing at /api/v1/webhooks. No destination is enabled by default.",
+            "files": ["src/features/webhooks/index.ts"],
+            "features": [{"name": "webhooks"}],
+            "scheduled": "await maintainWebhooks(app)",
+            "edits": [
+              {"file": "src/server.ts", "import": "./features/webhooks/index.js", "names": ["maintainWebhooks"]},
+              {"file": "src/worker.ts", "import": "./features/webhooks/index.js", "names": ["maintainWebhooks"]},
+              {"file": "src/server.ts", "at": "kit:schedule", "lines": ["setInterval(() => void maintainWebhooks(app).catch((error) => console.error('webhooks maintenance failed', error)), 60_000)"]}
+            ]
+          }
+        }
       }
     },
     {
@@ -510,7 +550,14 @@
         },
         "standard": [
           15
-        ]
+        ],
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "files": ["src/features/vectors/words.ts"],
+            "after": "Local word vectors: src/features/vectors/words.ts. For search routes run `kit add vector-search --wire --items <feature>`."
+          }
+        }
       }
     },
     {
@@ -538,7 +585,35 @@
         "entry": true,
         "standard": [
           15
-        ]
+        ],
+        "wiring": {
+          "wire": {
+            "requires": ["vectors"],
+            "over": {
+              "flag": "--items",
+              "what": "the flat feature whose newest visible rows to search",
+              "example": "kit feature recipes --fields \"name:string\""
+            },
+            "files": ["src/features/vector-search/index.ts"],
+            "features": [{"name": "vector-search"}],
+            "edits": [
+              {
+                "file": "test/workers/api.test.ts",
+                "if": "get?: unknown",
+                "statement": "for (const path of lists)",
+                "was": "for (const path of lists) { expect((await exports.default.fetch(`https://api.test${path}`, { headers })).status, path).toBe(200) expect((await exports.default.fetch(`https://api.test${path}`)).status, path).toBe(401) }",
+                "to": [
+                  "    for (const path of lists) {",
+                  "      const url = `https://api.test${path}` + (path === '/api/search' ? '?q=test' : '')",
+                  "      expect((await exports.default.fetch(url, { headers })).status, path).toBe(200)",
+                  "      expect((await exports.default.fetch(url)).status, path).toBe(401)",
+                  "    }"
+                ]
+              }
+            ],
+            "after": "GET /api/search?q=... and GET /api/__over_name__/{id}/similar use local word vectors for the newest 100 visible __over_labels__. No external requests."
+          }
+        }
       }
     },
     {
@@ -567,7 +642,22 @@
       "meta": {
         "standard": [
           16
-        ]
+        ],
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "runtime": "node",
+            "files": ["src/site/landing.html", "src/site/index.html", "src/site/site.css"],
+            "after": "Node serves the public landing page at / and the signed-in site at /app/. Edit the pages in src/site/.",
+            "edits": [
+              {"file": "src/app.ts", "line": "export const createApp = async ({ db, env, address }: { db: Db; env: Env; address?: AddressTrust }) => {", "to": ["export const createApp = async ({ db, env, address, pages }: { db: Db; env: Env; address?: AddressTrust; pages?: string[] }) => {"]},
+              {"file": "src/app.ts", "line": "address,", "to": ["    home: pages ? false : 'docs',", "    address,"]},
+              {"file": "src/app.ts", "statement": "auth:", "object": "auth:", "entries": [{"key": "open", "append": ["...(pages ?? [])"]}]},
+              {"file": "src/server.ts", "import": "./kit/index.js", "names": ["frontDoorOpen", "serveFrontDoor"]},
+              {"file": "src/server.ts", "line": "const app = await createApp({ db, env: process.env, address: 'socket' })", "to": ["const site = { dir: 'src/site' }", "const app = await createApp({ db, env: process.env, address: 'socket', pages: frontDoorOpen(site) })", "if (!serveFrontDoor(app, site)) throw new Error('Missing src/site/index.html')"]}
+            ]
+          }
+        }
       }
     },
     {
@@ -873,6 +963,7 @@
             { "name": "SETUP_CODE", "local": "random:18", "what": "the code the first person types to claim the deployment, a secret: `openssl rand -base64 18`" }
           ],
           "wire": {
+            "requires": ["people"],
             "files": ["src/features/setup/index.ts"],
             "features": [{"name": "setup"}],
             "edits": [
@@ -1114,6 +1205,7 @@
           ],
           "cron": { "schedule": "17 * * * *", "calls": "sweep()" },
           "wire": {
+            "scheduled": "const sharing = sharingOf(app); if (sharing) await sharing.sweep()",
             "over": {"flag": "--spaces", "what": "the feature whose rows are the spaces", "example": "kit feature shelves --singular shelf --fields \"name:string\""},
             "after": "Owner routes: /api/spaces/{__over_label__ id}/invites (POST answers 201 with code, shown once, address and message) and /api/spaces/{__over_label__ id}/members ({ count, _embedded: { members } }); a friend's agent, as a test: src/kit/sharing/REFERENCE.md",
             "files": ["src/features/__over_name__/spaces.ts"],
@@ -1138,7 +1230,6 @@
               {"file": "src/app.ts", "statement": "const factory =", "object": "mcpServerFactory(", "entries": [{"key": "tools", "append": ["...(sharing ? sharingTools({ noun: '__over_label__' }) : [])"]}]},
               {"file": "src/app.ts", "at": "kit:mounts", "lines": ["  if (sharing && oauth) await registerSharing(app, sharing, { oauth })", "  if (sharing) mountMcp(app, { path: sharing.mcpPath, factory: mcpServerFactory({ info: { name: '__name__', version: VERSION }, instructions: 'One __over_label__, shared with you.', tools: SPACE_TOOLS, callApi: inProcess(app) }), allowedHostnames: [env.PUBLIC_HOST ?? 'localhost', 'localhost', '127.0.0.1'] })"]},
               {"file": "src/worker.ts", "import": "./kit/sharing/index.js", "names": ["sharingOf"]},
-              {"file": "src/worker.ts", "at": "kit:handlers", "lines": ["  scheduled: (_event, env, ctx) => ctx.waitUntil(appOf(env).then(async (app) => { const sharing = sharingOf(app); if (sharing) await sharing.sweep() })),"]},
               {"file": "src/server.ts", "import": "./kit/sharing/index.js", "names": ["sharingOf"]},
               {"file": "src/server.ts", "at": "kit:schedule", "lines": ["setInterval(() => void sharingOf(app)?.sweep().catch((error) => console.error('sharing sweep failed', error)), 3_600_000)"]}
             ]
@@ -1211,7 +1302,19 @@
         "standard": [
           16
         ],
-        "layerOf": "vector-search"
+        "layerOf": "vector-search",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["vector-search"],
+            "files": ["web/lib/search.ts"],
+            "over": {
+              "flag": "--items",
+              "what": "the generated feature to browse",
+              "example": "kit feature recipes --fields \"name:string\""
+            }
+          }
+        }
       }
     },
     {
@@ -1243,7 +1346,14 @@
         "standard": [
           16
         ],
-        "layerOf": "vector-search"
+        "layerOf": "vector-search",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["search-client"],
+            "files": ["web/lib/use-search.ts"]
+          }
+        }
       }
     },
     {
@@ -1277,7 +1387,29 @@
         "standard": [
           16
         ],
-        "layerOf": "vector-search"
+        "layerOf": "vector-search",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["search-react"],
+            "files": ["web/panels/search.tsx"],
+            "over": {
+              "flag": "--items",
+              "what": "the generated feature to browse",
+              "example": "kit feature recipes --fields \"name:string\""
+            },
+            "provide": [
+              "web/lib/utils.ts",
+              "web/components/ui/button.tsx",
+              "web/components/ui/input.tsx"
+            ],
+            "edits": [
+              {"file": "web/routes/index.tsx", "import": "../panels/search", "names": ["SearchPanel"]},
+              {"file": "web/routes/index.tsx", "at": "kit:panels", "lines": ["  search: SearchPanel,"]}
+            ],
+            "after": "Open /app/ to see the search panel."
+          }
+        }
       }
     },
     {
@@ -1369,7 +1501,23 @@
         "standard": [
           21
         ],
-        "layerOf": "switches"
+        "layerOf": "switches",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "files": ["web/panels/features.tsx"],
+            "provide": [
+              "web/lib/utils.ts",
+              "web/components/ui/button.tsx",
+              "web/components/ui/switch.tsx"
+            ],
+            "edits": [
+              {"file": "web/routes/index.tsx", "import": "../panels/features", "names": ["SwitchesPanel"]},
+              {"file": "web/routes/index.tsx", "at": "kit:panels", "lines": ["  features: SwitchesPanel,"]}
+            ],
+            "after": "Open /app/ to see the features panel."
+          }
+        }
       }
     },
     {
@@ -1395,7 +1543,11 @@
         "standard": [
           23
         ],
-        "layerOf": "sharing"
+        "layerOf": "sharing",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {"requires": ["sharing"], "files": ["web/lib/sharing.ts"]}
+        }
       }
     },
     {
@@ -1427,7 +1579,14 @@
         "standard": [
           23
         ],
-        "layerOf": "sharing"
+        "layerOf": "sharing",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["sharing-client"],
+            "files": ["web/lib/use-sharing.ts"]
+          }
+        }
       }
     },
     {
@@ -1462,7 +1621,30 @@
         "standard": [
           23
         ],
-        "layerOf": "sharing"
+        "layerOf": "sharing",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["sharing-react"],
+            "files": ["web/panels/sharing.tsx"],
+            "over": {
+              "flag": "--spaces",
+              "what": "the generated feature to share",
+              "example": "kit feature shelves --singular shelf --fields \"name:string\""
+            },
+            "provide": [
+              "web/lib/utils.ts",
+              "web/components/ui/button.tsx",
+              "web/components/ui/input.tsx",
+              "web/components/ui/switch.tsx"
+            ],
+            "edits": [
+              {"file": "web/routes/index.tsx", "import": "../panels/sharing", "names": ["SharingPanel"]},
+              {"file": "web/routes/index.tsx", "at": "kit:panels", "lines": ["  sharing: SharingPanel,"]}
+            ],
+            "after": "Open /app/ to see the sharing panel."
+          }
+        }
       }
     },
     {
@@ -1493,7 +1675,19 @@
         "standard": [
           17
         ],
-        "layerOf": "boards"
+        "layerOf": "boards",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["boards"],
+            "files": ["web/lib/boards.ts"],
+            "over": {
+              "flag": "--items",
+              "what": "the generated feature to browse",
+              "example": "kit feature recipes --fields \"name:string\""
+            }
+          }
+        }
       }
     },
     {
@@ -1525,7 +1719,14 @@
         "standard": [
           17
         ],
-        "layerOf": "boards"
+        "layerOf": "boards",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["boards-client"],
+            "files": ["web/lib/use-boards.ts"]
+          }
+        }
       }
     },
     {

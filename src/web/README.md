@@ -25,6 +25,10 @@ Needs `core` and `@hono/node-server`.
 
 ## Wire it
 
+Run `pnpm exec kit add web --wire` in a Node or dual-runtime starter. The Node server serves `src/site/landing.html`
+at `/`, the public stylesheet and a protected `src/site/index.html` at `/app/`. Replace those pages with your own.
+Workers keep their routing. For a browser app on Workers use `--preset app`, which already serves `/app/`.
+
 ```ts
 import { frontDoorOpen, serveFrontDoor } from './kit/index.js'
 

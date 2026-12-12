@@ -9,14 +9,12 @@
  *   kit <command> --help                      that command's lines from this list (-h too)
  *   kit list                                  parts, what they need, which are installed; then the root items
  *   kit add core guide mcp testing [--dir src/kit] [--web-dir ../web] [--install]
- *   kit add people setup boards sharing keys telemetry a2a --wire [--items <feature>] [--spaces <feature>] [--skills <feature>] [--no-install]
- *                                             --wire also wires each part into an app made by init: its feature files,
- *                                             src/app.ts, server.ts, worker.ts, the settings' files, at the markers init
- *                                             leaves; twice changes nothing. An app without them (or with the kit's
- *                                             lines changed) is told the edits and nothing is written. boards takes
- *                                             --items (the feature on its boards), sharing --spaces (its spaces). It
- *                                             installs the parts' dependencies with the app's package manager, as
- *                                             --install does (--no-install: the command starts Next instead)
+ *   kit add <parts…> --wire [--items <feature>] [--spaces <feature>] [--skills <feature>] [--no-install]
+ *   kit add --wire --all                     wire every part for this starter, using notes unless given feature names
+ *                                             --wire connects prerequisites, installs missing dependencies and preserves
+ *                                             custom files. An unsafe edit stops before copying. Use --no-install to defer.
+ *                                             --items names a collection for boards and search, --spaces for sharing,
+ *                                             --skills for A2A. Browser layers need --preset app. web needs Node.
  *   kit diff [--dir src/kit] [--patch]        per file: unchanged, you edited, kit changed, both; --patch: only the changed
  *                                             files, each from the app's (-, app/) to the kit's (+, kit/), as update goes
  *   kit update [part…] [--dir src/kit] [--force [--all]]
@@ -2169,11 +2167,18 @@ const wiringOf = (parts) => {
   })
 }
 
-/** For a part `--wire` can wire: the command that writes what its Wire line says. */
-const wireHint = (name) => {
-  const over = REGISTRY[name].wiring?.wire?.over
-  return REGISTRY[name].wiring?.wire ? `; or \`kit add ${name} --wire${over ? ` ${over.flag} <feature>` : ''}\` writes it all, settings too` : ''
+/** The feature flag can belong to a lower layer, as with sharing-react and sharing. */
+const wireOver = (name) => {
+  const wire = REGISTRY[name].wiring?.wire
+  return wire?.over ?? wire?.requires?.map(wireOver).find(Boolean)
 }
+
+const wireCommand = (name) => {
+  const over = wireOver(name)
+  return `kit add ${name} --wire${over ? ` ${over.flag} <feature>` : ''}`
+}
+
+const wireHint = (name) => REGISTRY[name].wiring?.wire ? `; or \`${wireCommand(name)}\` writes it all, settings too` : ''
 
 /** Where an app made by `init` lists a setting, each file named as the step says it. */
 const SETTING_FILES = [
@@ -2246,6 +2251,7 @@ const MARKER_PLACES = {
   'kit:schedule': 'after `serve(`',
   'kit:triggers': 'after `"compatibility_flags"`',
   'kit:features': 'in `FEATURES`',
+  'kit:panels': 'in the home page panels',
 }
 /** The markers each file of a new app carries for `--wire`: an app missing any, in a file it has, was made before them. */
 const WIRE_MARKERS = {
@@ -2358,7 +2364,7 @@ const wireVarsOf = (root, over) => {
   const pkg = JSON.parse(textOf(join(root, 'package.json')) ?? '{}')
   const name = basename(pkg.name ?? basename(root))
   const title = /^\s*title: '([^']*)'/m.exec(textOf(join(root, 'brand/brand.ts')) ?? '')?.[1] ?? name.split(/[-_.]/).filter(Boolean).map(capital).join(' ')
-  if (!over) return { __name__: name, __title__: title }
+  if (!over) return { __name__: name, __title__: title, __title_html__: title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') }
   const routes = textOf(join(root, 'src/features', over, 'routes.ts')) ?? ''
   const singular = /export const (\w+)Schema = /.exec(routes)?.[1]
   const names = namesOf(over, singular?.replace(/[A-Z]/g, (letter, at) => `${at ? '-' : ''}${letter.toLowerCase()}`))
@@ -2384,18 +2390,77 @@ const childrenOf = (root, over) => {
 const fillVars = (text, vars) => Object.entries(vars).reduce((filled, [key, value]) => filled.replaceAll(key, value), text)
 const fillDeep = (value, vars) => (typeof value === 'string' ? fillVars(value, vars) : Array.isArray(value) ? value.map((one) => fillDeep(one, vars)) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, fillDeep(one, vars)])) : value)
 
-/** What `--wire` refuses before copying anything: an app not made by init, a part with nothing to wire, a missing feature to work over. */
-const wireProblems = (root, parts) => {
-  if (!root || !existsSync(join(root, 'src/app.ts')) || !existsSync(join(root, 'src/features/index.ts'))) return [`--wire wires an app made by \`kit init\` (src/app.ts and src/features/index.ts); without them, follow each part's README › Wire it`]
-  return parts.flatMap((name) => {
-    const wire = REGISTRY[name]?.wiring?.wire
-    if (!wire) return [`${name} has nothing for --wire to write: its README says how to use it`]
-    if (!wire.over) return []
-    const over = valueOf(wire.over.flag)
-    if (!over) return [`--wire ${name} needs ${wire.over.flag} <feature>, ${wire.over.what} (\`${wire.over.example}\` makes one)`]
-    if (!existsSync(join(root, 'src/features', over, 'routes.ts'))) return [`${wire.over.flag} ${over}: no src/features/${over}/ made by \`kit feature\` (\`${wire.over.example}\` makes one)`]
-    return []
+/** Follow wiring dependencies separately from the parts needed just to compile a copy. */
+const wireSelection = (root, webDir, lock) => {
+  if (!root || !existsSync(join(root, 'src/app.ts')) || !existsSync(join(root, 'src/features/index.ts')))
+    fail('--wire wires an app made by `kit init` (src/app.ts and src/features/index.ts); without them, follow each part’s README › Wire it')
+  if (dir !== join(root, 'src/kit') || linked(root, dir)) fail('--wire expects the starter copy at src/kit')
+  const browser = existsSync(join(root, 'web/routes/index.tsx')) && existsSync(join(root, 'tsconfig.web.json'))
+  const node = existsSync(join(root, 'src/server.ts'))
+  const unavailable = (name) => {
+    if (REGISTRY[name].web && !browser) return 'requires --preset app'
+    if (REGISTRY[name].wiring?.wire?.runtime === 'node' && !node) return 'requires a Node server. Workers serve pages through static assets'
+  }
+  const requested = flags.has('--all') ? Object.keys(REGISTRY).filter((name) => !unavailable(name)) : names
+  const selected = new Set()
+  const visit = (name) => {
+    if (selected.has(name)) return
+    if (!Object.hasOwn(REGISTRY, name)) fail(`unknown part for --wire: ${name}. Use kit list.`)
+    if (unavailable(name)) fail(`${name} ${unavailable(name)}`)
+    for (const required of REGISTRY[name].wiring?.wire?.requires ?? []) visit(required)
+    selected.add(name)
+  }
+  requested.forEach(visit)
+  if (flags.has('--all')) {
+    const skipped = Object.keys(REGISTRY).filter((name) => unavailable(name))
+    if (skipped.length) console.log(`Other runtimes: ${skipped.join(', ')} (see kit list)`)
+  }
+  if (lock?.webDir && resolve(dir, lock.webDir) !== resolve(dir, webDir)) fail('Do not change --web-dir while wiring an existing copy')
+  if (webDir || [...selected, ...(lock?.modules ?? [])].some((name) => REGISTRY[name]?.web)) {
+    if (!webDir || resolve(dir, webDir) !== join(root, 'web/kit') || linked(root, resolve(dir, webDir)))
+      fail('Browser wiring expects web/kit from --preset app. Use --web-dir ../../web/kit with the starter layout.')
+  }
+  const parts = [...selected].filter((name) => REGISTRY[name].wiring?.wire)
+  const builtIn = [...selected].filter((name) => !parts.includes(name))
+  for (const name of builtIn) {
+    if (![...APP_MODULES, ...WEB_APP_MODULES].includes(name)) fail(`${name} has no automatic wiring`)
+  }
+  if (builtIn.length) console.log(`Included by init: ${builtIn.join(', ')}`)
+  const problems = new Set()
+  const checked = new Set()
+  for (const part of parts) {
+    const { over } = REGISTRY[part].wiring.wire
+    if (!over || checked.has(over.flag)) continue
+    checked.add(over.flag)
+    const name = wireTarget(over)
+    if (!name) {
+      problems.add(`--wire ${part} needs ${over.flag} <feature>, ${over.what} (\`${over.example}\` makes one)`)
+      continue
+    }
+    const path = join(root, 'src/features', name, 'routes.ts')
+    if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name) || linked(root, path) || !existsSync(path)) {
+      problems.add(`${over.flag} ${name}: no src/features/${name}/ made by \`kit feature\` (\`${over.example}\` makes one)`)
+      continue
+    }
+    const routes = textOf(path)
+    if (!routes.includes(`export const PATH = '/api/${name}'`) || !/export const \w+Schema = /.test(routes) || !existsSync(join(dirname(path), 'repo.ts')))
+      problems.add(`${over.flag} ${name}: expected a feature made by kit feature`)
+    if (routes.includes('export const pathUnder') && over.flag !== '--skills') problems.add(`${over.flag} ${name}: use a top-level feature, not a feature made with --under`)
+  }
+  if (selected.has('vector-search') && existsSync(join(root, 'src/features/search/routes.ts'))) problems.add('vector-search needs /api/search, already used by the search feature')
+  if (problems.size) fail([...problems].join('\n'))
+  return { parts, requested, selected: [...selected] }
+}
+
+const wireTarget = (over) => over ? valueOf(over.flag) ?? (flags.has('--all') && !flags.has(over.flag) ? 'notes' : undefined) : undefined
+
+/** Each cron runs only its own maintenance, even when several parts share one Worker. */
+const scheduledHandler = (parts) => {
+  const calls = parts.map((name) => {
+    const { wire, cron } = REGISTRY[name].wiring
+    return `      if (event.cron === '${cron.schedule}') { ${wire.scheduled} }`
   })
+  return ['  scheduled: (event, env, ctx) => ctx.waitUntil(appOf(env).then(async (app) => {', ...calls, '  })),']
 }
 
 /**
@@ -2405,7 +2470,10 @@ const wireProblems = (root, parts) => {
  */
 const planWiring = (root, parts) => {
   const texts = new Map()
-  const read = (path) => (texts.has(path) ? texts.get(path) : textOf(join(root, path)))
+  const read = (path) => {
+    if (linked(root, join(root, path))) fail(`refusing to wire through a link: ${path}`)
+    return texts.has(path) ? texts.get(path) : textOf(join(root, path))
+  }
   const write = (path, text) => texts.set(path, text)
   const said = []
   const missing = new Set(Object.entries(WIRE_MARKERS).flatMap(([path, markers]) => (read(path) === null ? [] : markers.filter((marker) => !read(path).split('\n').some((line) => line.trim().startsWith(`// ${marker}`))).map((marker) => `${path} (${marker})`))))
@@ -2419,6 +2487,11 @@ const planWiring = (root, parts) => {
   const insertAt = (path, marker, lines) => {
     const text = read(path)
     if (squash(text).includes(squash(lines.join('\n')))) return
+    const declaration = lines.join('\n').match(/^\s*const (\w+) =/m)?.[1]
+    if (declaration && text.includes(`const ${declaration} =`)) {
+      conflicts.push(`${path}: ${declaration} already has a different definition`)
+      return
+    }
     const all = text.split('\n')
     const at = markerIn(path, marker)
     if (at >= 0) write(path, [...all.slice(0, at), ...lines, ...all.slice(at)].join('\n'))
@@ -2426,10 +2499,18 @@ const planWiring = (root, parts) => {
   for (const part of parts) {
     const { wire, cron } = REGISTRY[part].wiring
     const settings = settingsOf(part)
-    const over = wire.over ? valueOf(wire.over.flag) : undefined
+    const over = wireTarget(wire.over)
     const vars = wireVarsOf(root, over)
     const steps = []
     const note = (line, body = []) => steps.push([line, ...body.map((one) => `    ${one}`)].join('\n'))
+    if (wire.provide && (!read('tsconfig.web.json')?.includes('"@/*"') || !/['"]@['"]\s*:/.test(read('vite.config.ts') ?? '')))
+      conflicts.push('The browser UI requires the @ alias for web/ in tsconfig.web.json and vite.config.ts')
+    for (const path of wire.provide ?? []) {
+      const stem = path.replace(/\.tsx?$/, '')
+      if ([stem + '.ts', stem + '.tsx'].some((file) => read(file) !== null)) continue
+      note(`${path}, new component dependency`)
+      write(path, readFileSync(join(KIT, 'templates/wire/browser', path), 'utf8'))
+    }
     for (const target of wire.files ?? []) {
       const path = fillVars(target, vars)
       const text = fillVars(readFileSync(join(KIT, 'templates/wire', part, target), 'utf8'), vars)
@@ -2542,10 +2623,38 @@ const planWiring = (root, parts) => {
     }
     // The settings and schedule as `add` prints them: each file named only where the app lacks it
     for (const step of wiringStepsOf(part, root).filter((line) => !line.startsWith('Wire '))) note(step)
-    if (cron && read('wrangler.jsonc') !== null) {
-      if (!read('wrangler.jsonc').includes('"crons"')) insertAt('wrangler.jsonc', 'kit:triggers', [`  "triggers": { "crons": ["${cron.schedule}"] },`])
-    }
+    if (cron && wire.scheduled) note(`src/worker.ts: ${cron.schedule} runs ${wire.scheduled}`)
     said.push([part, steps])
+  }
+  const worker = read('src/worker.ts')
+  const jobs = parts.filter((name) => REGISTRY[name].wiring.wire.scheduled)
+  if (worker && jobs.length) {
+    const lines = worker.split('\n')
+    const span = statementAt(lines, 'scheduled:')
+    const current = span ? squash(lines.slice(span.from, span.to).join('\n')) : ''
+    const available = Object.keys(REGISTRY).filter((name) => REGISTRY[name].wiring?.wire?.scheduled)
+    const previous = available.filter((name) => current.includes(squash(REGISTRY[name].wiring.wire.scheduled)))
+    const legacy = 'scheduled: (_event, env, ctx) => ctx.waitUntil(appOf(env).then(async (app) => { const sharing = sharingOf(app); if (sharing) await sharing.sweep() })),'
+    if ((!span && /^\s*scheduled\b/m.test(worker)) || (current && current !== squash(legacy) && current !== squash(scheduledHandler(previous).join('\n')))) {
+      conflicts.push('src/worker.ts: custom scheduled handler, add the maintenance calls by hand')
+    } else {
+      const tasks = available.filter((name) => jobs.includes(name) || previous.includes(name))
+      const next = scheduledHandler(tasks)
+      if (!span) insertAt('src/worker.ts', 'kit:handlers', next)
+      else if (current !== squash(next.join('\n'))) write('src/worker.ts', [...lines.slice(0, span.from), ...next, ...lines.slice(span.to)].join('\n'))
+      const config = read('wrangler.jsonc')
+      const schedules = [...new Set(tasks.map((name) => REGISTRY[name].wiring.cron.schedule))]
+      const existing = /"crons"\s*:\s*\[([^\]]*)\]/.exec(config ?? '')
+      if (!config || (!existing && /"triggers"\s*:/.test(config))) conflicts.push('wrangler.jsonc: cannot add cron triggers safely')
+      else if (!existing) insertAt('wrangler.jsonc', 'kit:triggers', [`  "triggers": { "crons": ${JSON.stringify(schedules)} },`])
+      else {
+        const missing = schedules.filter((schedule) => !existing[1].includes(JSON.stringify(schedule)))
+        if (missing.length) {
+          const values = [existing[1].trim().replace(/,$/, ''), ...missing.map((schedule) => JSON.stringify(schedule))].filter(Boolean)
+          write('wrangler.jsonc', config.replace(existing[0], `"crons": [${values.join(', ')}]`))
+        }
+      }
+    }
   }
   const changed = [...texts].filter(([path, text]) => text !== textOf(join(root, path)))
   return { changed, said, missing: [...missing], conflicts }
@@ -2557,37 +2666,36 @@ const planWiring = (root, parts) => {
  * the rest of Next for its failure, or is the command Next starts with. A re-run that changes nothing still prints Next
  * while the install is missing, since a failed one left the rest undone.
  */
-const wireParts = (root, parts, install = null) => {
-  const { changed, said, missing, conflicts } = planWiring(root, parts)
-  if (missing.length || conflicts.length) {
-    const why = missing.length ? `this app has no wiring markers (made before kit ${VERSION}'s init): ${missing.join(', ')}` : conflicts.join('; ')
-    console.log(`Wired nothing: ${why}. The edits, to make by hand:`)
-    for (const [part, steps] of said) console.log(`\n${part}:\n${steps.map((step) => `  ${step}`).join('\n')}`)
-    process.exitCode = 1
-    return false
-  }
+const wireParts = (root, { parts, requested }, { changed }, install = null) => {
   const ignore = changed.find(([path]) => path === '.gitignore')?.[1]
   const ignoring = ignore ? ENV_FILES.map(({ file }) => file).filter((file) => ignoreTextCovers(ignore, file) && !ignoreTextCovers(textOf(join(root, '.gitignore')) ?? '', file)) : []
   for (const [path, text] of changed) {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), text)
   }
-  console.log(changed.length ? `Wired ${parts.join(', ')}: ${changed.map(([path]) => path).join(', ')}` : `Wired already: ${parts.join(', ')}; nothing changed`)
+  const label = [...new Set([...requested, ...parts])].join(', ')
+  console.log(changed.length ? `Wired ${label}: ${changed.map(([path]) => path).join(', ')}` : `Wired already: ${label}; nothing changed`)
   if (ignoring.length) console.log(`Added ${ignoring.join(' and ')} to .gitignore: \`kit env --write\` puts secrets in it`)
   // What each part says once wired (registry.json's wire.after): where its routes are
   for (const part of parts) {
     const { after, over } = REGISTRY[part].wiring.wire
-    if (after) console.log(fillVars(after, wireVarsOf(root, over ? valueOf(over.flag) : undefined)))
+    if (after) console.log(fillVars(after, wireVarsOf(root, wireTarget(over))))
   }
   const installs = typeof install === 'function'
   const workers = existsSync(join(root, 'scripts/migrations.ts'))
   const installed = installs && install(`pnpm format${workers ? ' && pnpm migrations' : ''} && pnpm test`)
   // In the shape `pnpm format` keeps, so an edit by hand after --wire meets it; only with the app's own formatter
-  const sources = changed.map(([path]) => path).filter((path) => /\.tsx?$/.test(path))
+  const sources = changed.map(([path]) => path).filter((path) => /\.(?:tsx?|html|css|jsonc)$/.test(path))
   const formatter = join(root, 'node_modules/.bin/oxfmt')
   const formatted = sources.length > 0 && existsSync(formatter) && spawnSync(formatter, sources, { cwd: root }).status === 0
   if (formatted) console.log(`Formatted ${sources.join(', ')}`)
-  const rest = `${formatted ? '' : 'pnpm format && '}${workers ? 'pnpm migrations && ' : ''}pnpm test`
+  // A starter with the append-only option can add local D1 files without dropping any application migrations.
+  const migrations = join(root, 'scripts/migrations.ts')
+  const append = installs && workers && parts.length && existsSync(join(root, 'node_modules/tsx')) &&
+    !linked(root, migrations) && !linked(root, join(root, 'migrations')) && textOf(migrations).includes("process.argv.includes('--append-only')")
+  if (append && spawnSync(process.execPath, ['--import', 'tsx', 'scripts/migrations.ts', '--append-only'], { cwd: root, stdio: 'inherit' }).status !== 0)
+    fail('could not append local migration files. Check the error above and run `pnpm migrations` after reviewing the existing files.')
+  const rest = `${formatted ? '' : 'pnpm format && '}${workers && !append ? 'pnpm migrations && ' : ''}pnpm test`
   // Where the settings are, and the one command that makes a local value for each
   const examples = ENV_FILES.filter(({ example }) => existsSync(join(root, example)))
   const settingsIn = [...examples.map(({ example }) => example), ...(existsSync(join(root, 'container/entrypoint.sh')) ? ['container/entrypoint.sh'] : [])].join(', ').replace(/, ([^,]*)$/, ' and $1')
@@ -2636,26 +2744,38 @@ const commands = {
     const installed = new Set(readLock()?.modules ?? [])
     for (const [name, module] of Object.entries(REGISTRY)) {
       const needs = [...(module.requires ?? []), ...Object.keys(module.dependencies ?? {})]
-      console.log(`${installed.has(name) ? '●' : '○'} ${name.padEnd(11)} ${module.description}${needs.length ? `\n  ${''.padEnd(11)} needs: ${needs.join(', ')}` : ''}`)
+      const scope = module.web ? ' (--preset app)' : module.wiring?.wire?.runtime === 'node' ? ' (Node)' : ''
+      const wiring = module.wiring?.wire ? wireCommand(name) : 'included by init'
+      console.log(`${installed.has(name) ? '●' : '○'} ${name.padEnd(11)} ${module.description}${needs.length ? `\n  ${''.padEnd(11)} needs: ${needs.join(', ')}` : ''}\n  ${''.padEnd(11)} ${wiring}${scope}`)
     }
     for (const { name, description } of ROOT_ITEMS) console.log(`◇ ${name.padEnd(11)} ${description}\n  ${''.padEnd(11)} at the repo root: ${shadcnAdd(name)}`)
   },
 
   add: () => {
-    if (!names.length) fail('name the modules to add, e.g. `add core guide mcp`')
-    // --wire checks everything it needs before anything is copied
-    const wiring = flags.has('--wire') ? appRootOf() : null
-    if (flags.has('--wire')) {
-      const problems = wireProblems(wiring, names)
-      if (problems.length) fail(problems.join('\n'))
-    }
+    if (flags.has('--all') && (!flags.has('--wire') || names.length || flags.has('--force'))) fail('use kit add --wire --all without part names or --force')
+    if (!names.length && !flags.has('--all')) fail('name the modules to add, e.g. `add core guide mcp`')
     const lock = readLock()
     const webDir = webDirArg ?? lock?.webDir
-    const modules = withRequired([...(lock?.modules ?? []), ...names])
+    const wiring = flags.has('--wire') ? appRootOf() : null
+    const selection = flags.has('--wire') ? wireSelection(wiring, webDir, lock) : null
+    const plan = selection ? planWiring(wiring, selection.parts) : null
+    if (plan && (plan.missing.length || plan.conflicts.length)) {
+      const { missing, conflicts, said } = plan
+      const why = missing.length ? `this app has no wiring markers (made before kit ${VERSION}'s init): ${missing.join(', ')}` : conflicts.join('; ')
+      console.log(`Wired nothing: ${why}. The edits, to make by hand:`)
+      for (const [part, steps] of said) console.log(`\n${part}:\n${steps.map((step) => `  ${step}`).join('\n')}`)
+      process.exitCode = 1
+      return
+    }
+    const modules = withRequired([...(lock?.modules ?? []), ...(selection?.selected ?? names)])
     const expected = expectedFiles(modules, webDir)
     const hashes = { ...(lock?.files ?? {}) }
     const skipped = []
     for (const file of Object.keys(expected)) writableCopy(file, webDir)
+    if (selection && !flags.has('--force')) {
+      const collisions = statusOf(lock ?? { files: {} }, expected).filter(({ state, file }) => state === 'untracked' || (file === 'index.ts' && state === 'both changed'))
+      if (collisions.length) fail(`Wired nothing: review local edits in ${collisions.map(({ file }) => file).join(', ')} before adding parts`)
+    }
     for (const [file, text] of Object.entries(expected)) {
       const path = pathOf(file, webDir)
       mkdirSync(dirname(path), { recursive: true })
@@ -2665,15 +2785,15 @@ const commands = {
         skipped.push(file)
         continue
       }
-      writeFileSync(path, text)
+      if (local !== text) writeFileSync(path, text)
       hashes[file] = sha(text)
     }
     const partial = skipped.some((file) => lock?.files[file] && lock.files[file] !== sha(expected[file]))
     writeLock(modules, hashes, webDir, partial ? lock.version : VERSION, keptOf(lock), lock)
     console.log(`Copied ${modules.join(', ')} (kit ${VERSION}) into ${relative(process.cwd(), dir) || '.'}`)
     if (skipped.length) console.log(`Kept your version of ${skipped.join(', ')} (it differs from the kit); --force overwrites`)
-    const root = names.includes('brand') ? appRootOf() : null
-    if (names.includes('brand') && !root) console.log(`Brand: no package.json above ${dirArg}, so brand/ was not made: \`kit add brand --dir ${dirArg} --app <app>\` names the app`)
+    const root = !wiring && names.includes('brand') ? appRootOf() : null
+    if (!wiring && names.includes('brand') && !root) console.log(`Brand: no package.json above ${dirArg}, so brand/ was not made: \`kit add brand --dir ${dirArg} --app <app>\` names the app`)
     if (root) {
       const pkg = existsSync(join(root, 'package.json')) ? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) : {}
       const name = basename(pkg.name ?? basename(root))
@@ -2686,7 +2806,7 @@ const commands = {
     }
     // --wire installs too (--no-install leaves it to Next): a wired app whose gate fails on a missing module helps no one
     const installing = flags.has('--install') || (wiring && !flags.has('--no-install'))
-    const wired = wiring ? wireParts(wiring, names, installing ? (rest) => install(modules, rest) : addCommandOf(modules)?.join(' ')) : false
+    const wired = wiring ? wireParts(wiring, selection, plan, installing ? (rest) => install(modules, rest) : addCommandOf(modules)?.join(' ')) : false
     if (!wiring) for (const line of wiringOf(names.filter((name) => !lock?.modules.includes(name)))) console.log(line)
     if (installing && !wiring) install(modules)
     // Wiring refused installs nothing: the app is told the edits first
