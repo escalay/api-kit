@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/escalay/api-kit/compare/v1.47.0...v1.48.0) (2026-12-12)
+
+
+### New
+
+* test kit upgrades and add approved app deployments ([0035886](https://github.com/escalay/api-kit/commit/00358862e60005a81aa6bb1a1b9d0228f871350d))
+
 ## [1.47.0](https://github.com/escalay/api-kit/compare/v1.46.1...v1.47.0) (2026-12-12)
 
 
