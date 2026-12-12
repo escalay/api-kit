@@ -30,6 +30,9 @@ parts an app copies in (`npx @escalay/kit add`, see the README); its `testing` p
   on Workers, `openDb(drizzle(env.DB))`; Turso by passing its Drizzle database), and only a feature's repo queries it, never a handler. Each feature
   brings its tables and its migration steps (`migrate(db, feature, steps)`, recorded in `kit_migrations`); a step
   never changes once shipped. Read-only catalogs (a built store, JSON in memory) stay behind their own store module.
+- **PostgreSQL** runs through `openDb(postgresUrl)` on Node and a request-scoped pool through Hyperdrive on Workers.
+  Keep caller-owned pools out of the isolate cache. Use `migrationSteps` for dialect differences. Each step number
+  keeps its original meaning on SQLite and D1. Test the same store contracts against PostgreSQL.
 - **OAuth is a part of its own** (`oauth`): `createAgentApi({ oauth: createOAuth({ store: await dbOAuthStore(db) }) })`.
 
 ## 2. Resources and URLs
@@ -62,6 +65,8 @@ parts an app copies in (`npx @escalay/kit add`, see the README); its `testing` p
 
 - Cursor paging: `?limit=` (documented max) and `?cursor=` copied from `_links.next`; items under
   `_embedded.<plural>`, `count` on the page, `total` only when cheap. Keep reading until `_links.next` is absent.
+- A sorted cursor holds the sort value and ID. Bind it to its path, order, filters and owner where applicable.
+  Reject a mismatched scope with a 400. A cursor never confers access to the owner's rows.
 - Small in-memory lists may page by `page`/`perPage` with `first`/`prev`/`next`/`last` links; the item shape is the
   same.
 - Filters are plain query parameters; repeating one means OR (`?course=starter&course=main`). An unknown value is a
@@ -93,9 +98,9 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
 | `unavailable` | 503 | Data loading or being replaced; `Retry-After`. A thrown 503 the app didn't name becomes this, never `upstream`. |
 | `internal` | 500 | Our bug; quote `instance`. |
 
-## 6. OpenAPI 3.1
+## 6. OpenAPI 3.2
 
-`/openapi.json` (`doc31`) and Scalar at `/docs`. The document is the contract, so it must stand on its own:
+`/openapi.json` ([3.2.1](https://spec.openapis.org/oas/v3.2.1.html), `OpenApiGeneratorV32`) and Scalar at `/docs`. The document is the contract, so it must stand on its own:
 
 - Every operation: a unique camelCase `operationId` (`listRecipes`, `searchRecipes`), a `summary` ≤ 80 characters, a
   `description` that says when to use it and what comes back, one or more declared `tags`, a description on every
@@ -174,6 +179,9 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
   the app's key check guards them.
 - A 401 carries `WWW-Authenticate: Bearer realm="<app>"` (plus `error="invalid_token"` for a wrong key; with OAuth on,
   `resource_metadata` and `scope="read write"`). Keys never go in URLs or logs.
+- An authorization server with `clientIdMetadata` resolves HTTPS client IDs through the app's trusted resolver.
+  Check the document ID, public client type and callback before consent and again at approval. Keep registration
+  available for older clients. A stored-key lookup may cache misses. Recheck a valid key on every request.
 - **Agents that get their own token (optional, `oauth.ts`):** the app is its own OAuth server. MCP clients follow the
   401's `resource_metadata` to `/.well-known/oauth-protected-resource[/mcp]`, register (RFC 7591, public clients), and
   send the owner to `/oauth/authorize` (code + PKCE S256); other agents follow `/auth.md` (anonymous or by email),
@@ -192,7 +200,7 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
   access tokens at once (`revokeGrant`), and a claimed agent's identity assertion with them; `revokeClient` also drops the registration and refuses a code, device approval or claim token not yet collected, and a claim token collected after its grant was revoked is refused too (the revoke markers outlive anything issued behind them, so nothing may be issued into a revoked grant or client). A code, a refresh token, a device code and a claim token are
   used once under concurrent requests, and so is each approval (a consent ticket, a typed claim or device code: a
   double-clicked Approve approves once): a second valid exchange of a code, or a refresh token sent again (outside an
-  optional `reuseGraceSeconds`, default 0), revokes the grant. OAuth rows live in SQLite or D1, never KV. Scopes: `read` for safe methods, `write` for the rest; the relay endpoints (`/mcp` or the OAuth
+  optional `reuseGraceSeconds`, default 0), revokes the grant. OAuth rows live in SQLite, D1, libSQL or PostgreSQL. Scopes: `read` for safe methods, `write` for the rest; the relay endpoints (`/mcp` or the OAuth
   server's `mcpPath`, `/a2a`, `auth.relay`) need only `read`, since each call they make reaches a route that checks its own scope (`auth.relay` takes the same path patterns as the open list, a star inside one whole segment: `/s/*/mcp`). In Access,
   `/oauth/claim` and `/oauth/device` stay gated, and `/oauth/authorize` unless the app passes `approve`;
   `/oauth/register|token|revoke|device_authorization`, `/agent/identity*`, `/auth.md` and `/.well-known/*` bypass it.
@@ -294,6 +302,13 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
   the header on each of them. Only a success is kept: a refusal (`401`, `403`, `404`, `408`, `409`, `422`, `429`, any
   `4xx`) or a server error changed nothing, so a retry with the same key runs again. The token endpoints (`/oauth/*`,
   `/agent/identity*`) are never kept; an app lists its own open routes that answer a secret in `skip`, so they never are.
+- `bodyLimit` counts bytes before hashing and parsing. Over the limit, return 413. With `guards.maxReplayBytes`,
+  a larger successful body goes out once. Store a small version-2 response with status 409 and retrieval guidance.
+  A retry of that body must never run the write again. A different body still gets 422.
+  New starters accept 12 MiB requests to fit an 8 MiB image with base64 framing. Replay storage and MCP
+  reads allow 1 MiB per body. Apps with different response sizes can set these limits in `src/app.ts`.
+- `queueJobs` can report a clamped delay. A long poll may back off and stop on abort. Expired in-memory rows
+  are reclaimed during writes even when their keys are never read again.
 - **A secret shown once is never kept to replay.** A route whose answer shows one (a new API key, an enrolment, a
   session cookie, an invite code) calls `showOnce(c, replay)`: the guard keeps only `replay`, never the body or a
   header, and a retry with the same key and body is a `409 shown_once` whose detail says what was made, where to see
@@ -386,6 +401,9 @@ fact, steps with checkable done-when criteria.
   2xx schema, with its JSON as `structuredContent`; a short text summary first; images as `resource_link`s. An app
   whose clients show `structuredContent` instead of the text may send it only for tools with an output schema
   (`structured: 'withOutput'`); the default sends it with every JSON answer, which the app's CLI reads for `--json`.
+- `maxBytes` caps the responses a tool reads, including results fetched by task polling. An oversized result
+  returns a tool error with `_meta.truncated`. Resource reads keep whole parts within a shared byte budget.
+  Error text carries individual validation messages and the route's retry interval.
 - Errors are tool results with `isError: true` and the problem's one-line summary, never protocol errors; the problem
   itself (with its `status`) rides in `_meta["api-kit/problem"]`. A route the summary names gets the tool that calls
   it beside it (`GET /api/models (\`get_models\`)`, `withToolNames`), so a problem written once for HTTP tells an MCP
@@ -451,7 +469,9 @@ fact, steps with checkable done-when criteria.
   through the routes, JSON as text and images as blobs; a part marked `optional` (an image that may be missing) is
   left out when it fails, so the rest still arrives. `resources/read` carries the URI in the `Mcp-Name` header.
   The guide lists them with `{{mcp.resources}}`.
-- **A2A (optional, `a2a.ts`):** A2A 1.0 over the same tools. `mountA2A` serves the Agent Card at
+- **A2A (optional, `a2a.ts`):** [A2A 1.0.1](https://a2a-protocol.org/latest/specification/) over the same tools.
+  Use 1.0 on the wire. Store one row per task. Page by status time and ID within one owner's filters.
+  Cap stored task bytes with `maxTaskBytes`. `mountA2A` serves the Agent Card at
   `/.well-known/agent-card.json` (one `JSONRPC` interface at `/a2a`, the API key and, with `oauth.ts`, the OAuth flow
   as security schemes, one skill per chosen tool) and JSON-RPC `SendMessage`, `GetTask`, `ListTasks`, `CancelTask`.
   A message's text fills the skill's main argument (a `data` part may give all of them; `metadata.skill` picks the
@@ -469,11 +489,18 @@ fact, steps with checkable done-when criteria.
   Access with the bypass paths above; a separate job syncs any read-only store in. The allowlist passes every key of
   the app's `Env` and nothing it never reads (a new app's `test/env.test.ts`, and `kit doctor`).
 - **Or on Cloudflare Workers** (`init --runtime cloudflare|both`): `wrangler.jsonc` holds no `account_id` and no
-  resource ids (`pnpm run deploy:env` takes yours from the environment: `CLOUDFLARE_ACCOUNT_ID`, `D1_<BINDING>_ID`), D1 is the database, secrets go in with `wrangler secret put` (locally
+  resource ids (`pnpm run deploy:env` takes yours from the environment: `CLOUDFLARE_ACCOUNT_ID`, `D1_<BINDING>_ID`), D1 is the default database, secrets go in with `wrangler secret put` (locally
   `.dev.vars`), and `pnpm run deploy` (never `pnpm deploy`, pnpm's own command) writes the guide module and the D1 migration files, applies them, then deploys.
   Deploy with a scoped token kept in the app's secrets.
+- With `kit init --database postgres`, set `DATABASE_URL` on Node. Workers use D1 locally and a manually
+  provisioned Hyperdrive binding in deployment. Configure `HYPERDRIVE_ID` and `CLOUDFLARE_ACCOUNT_ID`.
+  The deploy button cannot provision the PostgreSQL database or its connection.
+- The packed Node starter must pass an image build, health and discovery probes. The reference app has one
+  test scenario for every part, including browser clients and hooks. Its local-only fixtures send no paid requests.
 - **A browser app on Workers** (`init --preset app`): one package and one Worker. Vite with Cloudflare's plugin builds
-  the Worker from `src/` and the browser app from `web/`; the built files are the Worker's static assets, and
+  the Worker from `src/` and the browser app from `web/`. Cloudflare Vite plugin 2 uses `cloudflare.config.ts`.
+  Wrangler takes the assets from `.cloudflare/output/v1/workers/default/assets` and deploys with `wrangler.jsonc`.
+  The built files are the Worker's static assets, and
   `assets.run_worker_first` leaves only `/app/` to them (`["/*", "!/app/*"]`), so every other path reaches the
   API and an unknown one still gets a problem, never the app's page. `home: 'app'` sends `/` and `/app` to `/app/`. The dev
   server uses `base: '/app/'`; the build writes into `app/assets/` instead, because the built folder is served from
@@ -481,7 +508,7 @@ fact, steps with checkable done-when criteria.
   `wrangler.jsonc` and takes it from the environment instead.
 - **The Deploy to Cloudflare button** (`kit button`): anyone deploys the app to their own account from its README.
   The button reads only the repository (`?url=https://github.com/<owner>/<repo>`, a branch and folder as
-  `/tree/<branch>/<dir>`), makes every D1, KV, R2, queue and Hyperdrive the config names without an id, asks for each
+  `/tree/<branch>/<dir>`), makes the D1, KV, R2 and queue resources the config names without an id, asks for each
   secret in `.dev.vars.example`, shows the description `package.json` gives under `cloudflare.bindings`, then runs the
   `build` and `deploy` scripts. So: no ids or account in `wrangler.jsonc`, a description for every secret and every
   empty `vars` entry, a `deploy` script that applies the migrations. `kit button --check` holds an app to that (exit
@@ -545,7 +572,7 @@ CORS:
 | `/.well-known/ai-catalog.json` | AI Catalog (ARD): the API, the MCP server and each skill, with representative queries |
 | `/sitemap.xml` (`discovery.sitemap`) | the public pages only, named in robots.txt |
 | `/.well-known/agent-card.json` (`a2a.ts`) | A2A 1.0 Agent Card: the JSON-RPC interface, security schemes, skills |
-| `/.well-known/poppy.json` (`discovery.poppy`) | Personal Agent Protocol 0.3: the organization (this host, or the OAuth server's `publicOrigin`), its APIs and agent protocols, the issuer with scope hints |
+| `/.well-known/poppy.json` (`discovery.poppy`) | [Personal Agent Protocol 1.0](https://personalagentprotocol.org/docs/1.0/spec): the organization (this host, or the OAuth server's `publicOrigin`), its APIs and agent protocols, the issuer with scope hints |
 | with `oauth.ts` | `/.well-known/oauth-protected-resource[/<path>]`, `/.well-known/oauth-authorization-server` (with `agent_auth`, `protected_resources`, `poppy_domains`), `/.well-known/jwks.json`, `/auth.md` |
 
 An app with a public page adds WebMCP there itself (tools registered on load); DNS-AID records live in DNS, outside
@@ -579,6 +606,10 @@ Where items have pictures or prose worth searching by sense, not by keyword (`ve
 - **Routes.** `GET {path}?q=&by=look|meaning|both` (words), `POST {path}` (a picture: multipart `image` or JSON
   `{ image }`, filters in the query), `GET {item}/similar?by=` (likeness, free). Results are HAL,
   `_embedded.results[]` of `{ score, z, space, item }`. Every filter is declared on all three.
+- Strict budgets reserve `maxBatchCost` before starting each paid batch. Without a reliable bound or sufficient
+  funds, start no batch. Finish outstanding writes before releasing the lock. Coalesce identical in-flight queries.
+  Stream large ledgers with `readVectorSpace`. Use shared `guards` across paid routes and bound image reads
+  by byte count and time.
 - **Only what stands out.** Words and pictures keep rows `minZ` standard deviations above the query's own mean over
   the whole catalog (default `max(3.5, √(2 ln n) − 0.5)`); measure the bar on each catalog with real and nonsense
   queries and record it in the guide's trust page. A picture always has look-alikes, so it takes its own, lower bar
@@ -626,7 +657,9 @@ The owner's own collections of a catalog's items (`boards.ts`, `boards-client.ts
   `PUT|DELETE /api/boards/{id}/items/{ref}` (idempotent, also when two arrive together; a note per item: left out
   keeps it, `null` clears it), and `/suggestions` when the app can say
   what is alike (e.g. the centroid of the board's look vectors). Writes need `write`.
-- Boards are single-owner: every caller with `read` sees every board. Per-person boards are the app's own feature.
+- By default a deployment shares one set of boards. Before enabling `ownerOf(caller)`, assign each old board
+  a stable app-defined owner through `boardsRepo(db).assignOwner`. An unmapped caller cannot access private boards.
+  The list and item routes support scoped cursors. Set `pageSize` to bound the default page.
 - Agents get `list_boards`, `create_board`, `get_board`, `save_to_board`, `remove_from_board` (and
   `board_suggestions`); `boardTools({ refExample })` shows them the app's ref. Browsers use the headless client and hooks; the UI is the app's.
 
@@ -679,7 +712,8 @@ the deployment's `/mcp`, so it can't disagree with the tools.
   `route` for this. `--json` and the manifest stay exactly as the server wrote them.
 - **Sign-in**: `<app> auth login <url>` in the browser on this computer (authorization code with PKCE and a loopback
   redirect on `127.0.0.1`, RFC 8252) when a person is at a terminal and a browser can open, else (and with `--device`)
-  with a device code (RFC 8628); either way the CLI registers itself as a public client with the `oauth` part. Or
+  with a device code (RFC 8628). Follow the protected-resource metadata to the issuer. Validate issuer and resource,
+  prefer a configured client identity and retain dynamic registration as a fallback. Or use
   `--with-token` with a key on stdin; profiles per deployment in the user's config folder, mode
   0600, tokens renewed under a lock (a refresh token sent twice revokes the sign-in). `<APP>_URL`, `<APP>_API_KEY`
   and `<APP>_PROFILE` override them. A sign-in that fails or ends (an expired or unknown code, a refresh refused) says
@@ -728,6 +762,11 @@ What `init` sets up, and what an app keeps:
   `<job> / <called job>`, read from the called workflow at the ref the CI pins). With a `release.yml`, `v*` tags can't
   be moved or deleted. A private repository on GitHub's free plan has no rulesets: `check` says so, and the person
   merging is the gate.
+- Upgrade automation reads `kit doctor --json` per app. Three-way updates verify the baseline and preview every
+  change before writing. An unresolved or stale patch must leave the app untouched. Only an explicit scaffold
+  update can replace unchanged tracked CI, Dockerfile and hook files. Report customizations and `AGENTS.md` for review.
+- The kit's weekly CI check reports new stable revisions, changed schemas and failed lookups. A maintainer
+  reviews the implementation, generated clients and tests before updating a revision.
 - **Dependencies**: Dependabot monthly, one grouped pull request per ecosystem (npm minor and patch together, majors
   alone), a 7-day cooldown; security updates on.
 - **Toolchain pinned**: `.node-version` (the kit's Node) for CI and people alike, `packageManager` (the kit's pnpm) so
@@ -750,6 +789,8 @@ never switchable.
   in front of it). A switch is for everyone, one person (`person:<email>`) or one API key (`key:<name>`); the
   caller's own wins. An OAuth agent counts as the person who approved it; work no caller started (incoming mail,
   queue jobs, scheduled runs) is resolved for everyone.
+- A switch update must preserve the previous setting on failure. Query only the requested keys and scopes during
+  evaluation. An explicit fresh read bypasses the cache.
 - **Off means listed, answering 403**: every route a feature adds goes through `gated(app, key)` and answers
   `403 feature_disabled` with `detail` "This feature is disabled.", `feature`, `blockedBy` and `switchOn`. The gate
   runs after auth and before validation. The routes stay in the OpenAPI document and the tools in the MCP list, each

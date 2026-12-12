@@ -22,7 +22,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | A team: members through Cloudflare Access, with roles | `core` → `db` → `mcp` → `people` | `npx @escalay/kit add people` |
 | API keys made and revoked through the API, and `GET /api/me` | `core` → `db` → `mcp` → `keys` | `npx @escalay/kit add keys` |
 | Search by words, picture and likeness | `core` → `mcp` → `vectors` → `vector-search` → `search-client` → `search-react` → `vector-search-ui` | `npx @escalay/kit add vectors vector-search search-client search-react vector-search-ui`: the browser layers go into the frontend (`--web-dir`) |
-| Boards: the owner’s collections of the app’s items | `core` → `db` → `mcp` → `boards` → `boards-client` → `boards-react` | `npx @escalay/kit add boards boards-client boards-react` |
+| Boards: the owner’s collections of the app’s items | `core` → `db` → `pagination` → `mcp` → `boards` → `boards-client` → `boards-react` | `npx @escalay/kit add boards boards-client boards-react` |
 | Feature switches, and license keys for paid features | `core` → `db` → `mcp` → `switches` → `switches-client` → `switches-react` → `switches-ui` | `npx @escalay/kit add switches switches-client switches-react switches-ui` |
 | A daily anonymous usage report | `core` → `db` → `mcp` → `telemetry` | `npx @escalay/kit add telemetry` |
 | One brand on every surface | `core` → `brand` | `npx @escalay/kit add brand`: then `npx @escalay/kit brand` renders it |
@@ -34,8 +34,8 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 
 | Part | What it is | Needs | Import from | STANDARD | Browser layers | Docs |
 |---|---|---|---|---|---|---|
-| `core` | createAgentApi: OpenAPI 3.1 + Scalar docs, HAL links, problem+json, API keys + Access, ETags and Cache-Control, Idempotency-Key and rate limits, discovery (api-catalog, Link headers, robots.txt, Markdown for agents), a key-value store type, sortable ids (`newId`), long-poll waits (`waitFor`) and later work through a queue (`Jobs`: `queueJobs`, `memoryJobs`); an OAuth server plugs in from the `oauth` part | `hono`, `@hono/zod-openapi`, `zod`, `jose`, `@scalar/hono-api-reference` | `./kit/index.js` | §1–9, §12, §14 | — | [README](../src/core/README.md) |
-| `db` | The app's database through Drizzle: `openDb` (node:sqlite, Turso/libSQL, or any async Drizzle SQLite database), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance) | `core`, `drizzle-orm` | `./kit/index.js` | §1 | — | [README](../src/db/README.md) |
+| `core` | createAgentApi: OpenAPI 3.2 + Scalar docs, HAL links, problem+json, API keys + Access, ETags and Cache-Control, Idempotency-Key and rate limits, discovery (api-catalog, Link headers, robots.txt, Markdown for agents), a key-value store type, sortable ids (`newId`), long-poll waits (`waitFor`) and later work through a queue (`Jobs`: `queueJobs`, `memoryJobs`); an OAuth server plugs in from the `oauth` part | `hono`, `@hono/zod-openapi`, `@asteasolutions/zod-to-openapi`, `zod`, `jose`, `@scalar/hono-api-reference` | `./kit/index.js` | §1–9, §12, §14 | — | [README](../src/core/README.md) |
+| `db` | The app's database through Drizzle: `openDb` (PostgreSQL, node:sqlite, Turso/libSQL or D1), `migrate` (each feature's steps, recorded in `kit_migrations`), `testDb`; `dbGuardStore` (idempotency and rate limits shared by every instance) | `core`, `drizzle-orm` | `./kit/index.js` | §1 | — | [README](../src/db/README.md) |
 | `oauth` | The app as its own OAuth server: metadata, `/oauth/*`, agent registration (auth.md), ES256 tokens; `createOAuth` (with `approve`, `onGrant`, `onRevoke`, `ticketOf`, `answeredOf`, `complete`: the app's own sign-in page), `dbOAuthStore`, `memoryOAuthStore`, `generateOAuthKey` | `core`, `db` | `./kit/index.js` | §7, §11 | — | [README](../src/oauth/README.md) |
 | `pagination` | Cursor pages and sorting: limitQuery, cursorQuery, sortQuery, pageOf, pageSchema | `core` | `./kit/index.js` | §4 | — | [README](../src/pagination/README.md) |
 | `streams` | Long output followed by byte offset: one append-only log read as a cursor (Prefer: wait long-polls), as live Server-Sent Events that resume by Last-Event-ID, and as text with HTTP Range | `core` | `./kit/streams/index.js` | §24 | — | [README](../src/streams/README.md) |
@@ -48,7 +48,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | `vector-search` | Search by words, by picture and by likeness over the vectors: three documented routes (rate-limited where they cost) and the MCP tools that call them | `vectors`, `mcp` | `./kit/vector-search/index.js` | §15 | `search-client`, `search-react`, `vector-search-ui` | [README](../src/vector-search/README.md) |
 | `web` | The front door: a public landing page at /, the browser app under /app behind the sign-in, old addresses redirected, and the paths auth must leave open | `core`, `@hono/node-server` | `./kit/index.js` | §16 | — | [README](../src/web/README.md) |
 | `brand` | One brand on every surface: defineBrand (the app's brand/brand.ts) and createBrand for createAgentApi({ brand }): the favicon, PNG and SVG icons, manifest and OG card rendered at build time by `kit brand`, and MCP serverInfo, the Server Card, OpenAPI x-logo, the A2A card, the guide and head tags read it | `core` | `./kit/index.js` | §22 | — | [README](../src/brand/README.md) |
-| `boards` | The owner's collections of the app's items: boards with notes in SQLite, their routes (idempotent saves, where an item is saved, optional suggestions) and MCP tools | `db`, `mcp` | `./kit/index.js` | §17 | `boards-client`, `boards-react` | [README](../src/boards/README.md) |
+| `boards` | The owner's collections of the app's items: boards with notes in SQLite, their routes (idempotent saves, where an item is saved, optional suggestions) and MCP tools | `db`, `mcp`, `pagination` | `./kit/index.js` | §17 | `boards-client`, `boards-react` | [README](../src/boards/README.md) |
 | `keys` | API keys made and revoked through the app's own API beside `API_KEYS` (hashes only, first characters, maker, last use), `GET /api/me`, and the MCP tools; only deployment keys and signed-in people manage keys | `db`, `mcp` | `./kit/index.js` | §7 | — | [README](../src/keys/README.md) |
 | `people` | The owner and members of a deployment: passkey sign-in with an HttpOnly session cookie (hash stored), Access members matched to the team by email or domain, roles (owner, member), the team routes and MCP tools | `db`, `mcp`, `@simplewebauthn/server` | `./kit/index.js` | §7 | — | [README](../src/people/README.md) |
 | `setup` | Claiming a fresh deployment with the SETUP_CODE secret (fails closed, rate-limited), recovery by rotating it, and a self-checking setup checklist of the app's own steps | `people` | `./kit/index.js` | §7 | — | [README](../src/setup/README.md) |
@@ -140,6 +140,7 @@ flowchart LR
   brand --> core
   boards --> db
   boards --> mcp
+  boards --> pagination
   keys --> db
   keys --> mcp
   people --> db

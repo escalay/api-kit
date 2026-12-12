@@ -34,7 +34,29 @@ the version in `kit.json` up. `update` changes only the kit's folder: a change a
 a newer `init` writes in `src/app.ts`, the examples, CI) is a note under the part it belongs to, so no note means
 nothing to change there either.
 
+**Reviewing changes before an upgrade**
+
+Check `kit update --help` for the flags below first. Older versions including 1.46.1 can silently run an ordinary update if they see a flag they do not recognize.
+
+1. Run `kit doctor --json` for the installed and target versions, file status and scaffold report.
+2. Run `kit update --merge > kit.patch`. The preview verifies the original bytes with the lock's SHA-256. Pass `--base <old src>` for an offline copy. A conflict exits 1 and leaves the checkout unchanged apart from the redirected patch.
+3. Review the patch. Resolve conflicts in the added lines, then run `kit update --merge --apply kit.patch`. If an input changed, make a new preview.
+4. Run `kit update --scaffold` separately to refresh unchanged tracked CI workflows, the pre-push hook and Dockerfile. Review edited files and `AGENTS.md` yourself.
+
+**Updating generated apps**
+
+The kit copy and the starter configuration have separate owners. For a Node app, copy the new Dockerfile from `templates/app` after reviewing local changes. It includes the prepare hook before the frozen install and invokes the entrypoint through the shell.
+
+For the Cloudflare browser starter, take `cloudflare.config.ts` and `vite.config.ts` from `templates/preset-app`, replace their placeholders and match the Worker and D1 binding to your deployment. Update the dev dependencies and deployment scripts together. Cloudflare Vite plugin 2 writes assets under `.cloudflare/output/v1/workers/default/assets`. Keep `wrangler.jsonc` for D1, tests and deployment. Run `pnpm gate` and a Wrangler dry run before releasing.
+
 ## core
+
+### Unreleased (after 1.46.1)
+
+- Use Node 22.19 or later. Upgrade to Hono 5 and install the dependencies printed by `kit update`, including `@asteasolutions/zod-to-openapi`. Check JSON bodies as unknown values and handle missing query values.
+- The API now publishes OpenAPI 3.2.1 and Personal Agent Protocol 1.0 discovery. Regenerate SDK types and check any saved copies of the document.
+- To bound request bytes, set `bodyLimit`. Set `guards.maxReplayBytes` to return a large result once and replay a 409 receipt. Existing readers understand the receipt. Leave both unset for the previous behavior. New starters set 12 MiB for request bodies and 1 MiB each for replay and MCP reads. They keep MCP tasks in the database.
+- `waitFor` accepts a fourth argument with `signal` and `maxPollMs`. `queueJobs` accepts an optional callback for clamped delays.
 
 ### 1.44.0
 
@@ -160,6 +182,11 @@ nothing to change there either.
 
 ## db
 
+### Unreleased (after 1.46.1)
+
+- Run the new guards migration (step 3) to index expiry. Workers apps run `pnpm migrations` before deployment. File-backed SQLite connections now wait up to 250 ms on a locked database.
+- For PostgreSQL install `pg` and its types. Pass a URL to `openDb` on Node or a request-scoped pool through Hyperdrive on Workers. [Database setup](../src/db/README.md) covers migrations. New apps can pass `--database postgres` to `kit init`. Keep `HYPERDRIVE_ID` outside source control. Opening a different database does not transfer existing data.
+
 ### 1.44.2
 
 - **Changed:** `openDb` opens a path or `file:` URL in WAL mode with `synchronous = normal`. A write no longer waits for a
@@ -191,6 +218,11 @@ nothing to change there either.
   file in `migrations/` (`pnpm check` and CI fail until it is there), and the deploy applies it.
 
 ## oauth
+
+### Unreleased (after 1.46.1)
+
+- Apply OAuth step 3. It indexes existing task records by owner, time and ID. Keep old migrations unchanged.
+- `clientIdMetadata` enables trusted HTTPS client IDs. Use an allowlist and validate the metadata before serving it. Leave it unset to keep dynamic registration only.
 
 ### 1.37.2
 
@@ -412,6 +444,10 @@ Tokens, codes, refresh rows and claims from before grants keep working.
 
 ## pagination
 
+### Unreleased (after 1.46.1)
+
+- New feature lists bind cursors to their path. If an old cursor fails, start again without it. Supply the same scope to `pageOf` and `decodeCursor` when adopting scoped pagination.
+
 ### 1.44.0
 
 - **New:** `pageSchema(component, name, item, description, { path, items })` gives the page its example.
@@ -470,6 +506,11 @@ Nothing to do in any version recorded here.
   rendered once per origin instead of on every request.
 
 ## mcp
+
+### Unreleased (after 1.46.1)
+
+- Update the server SDK to 2.5.0 or later within v2. Task, resource and skill capabilities now appear on the compatibility greeting. Tool errors include validation details and retry timing.
+- Set `maxBytes` to cap a response before decoding. Check `_meta.truncated` and request a smaller page. Update the CLI engine with `kit cli --update` after reviewing local edits. Sign in again if the resource or issuer changes.
 
 ### 1.46.1
 
@@ -617,6 +658,10 @@ Nothing to do in any version recorded here.
 
 ## a2a
 
+### Unreleased (after 1.46.1)
+
+- Keep `A2A-Version: 1.0` for the 1.0.1 specification. Start a new list without an old numeric page token. Use the built-in stores for indexed pagination and concurrency. Check `maxTaskBytes` against your artifact sizes.
+
 ### 1.30.1
 
 - `mountA2A` never keeps its own answer and passes the caller's `Idempotency-Key` to the route a skill runs, as MCP
@@ -641,6 +686,10 @@ Nothing to do in any version recorded here.
 
 ## vectors
 
+### Unreleased (after 1.46.1)
+
+- Use `readVectorSpace` to stream existing ledgers into packed storage. With `strictBudget: true`, pass a reliable `maxBatchCost` and a budget. A batch that cannot reserve its maximum cost does not start.
+
 ### 1.30.0
 
 - `embedMissing` takes `<file>.lock` while it runs: a second run on the same ledger throws, naming the lock. A lock
@@ -649,6 +698,10 @@ Nothing to do in any version recorded here.
   line anywhere else still throws, with its line number.
 
 ## vector-search
+
+### Unreleased (after 1.46.1)
+
+- Pass the app's shared store as `guards` for the paid routes. Set `imageTimeoutMs` for remote image reads. Use a request body limit that allows multipart or base64 framing.
 
 ### 1.44.0
 
@@ -672,6 +725,11 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
   "<title>, an agent-ready API.": write what the product does, then `kit brand`.
 
 ## boards
+
+### Unreleased (after 1.46.1)
+
+- Apply step 2 before enabling ownership. Assign each existing board with `boardsRepo(db).assignOwner(boardId, ownerId)` and then set `ownerOf(caller)`. Keep owner IDs stable across sessions. Omit the option for a shared deployment.
+- With `pageSize` set, follow the next links on lists and items. Update the browser client with the server.
 
 ### 1.44.0
 
@@ -708,6 +766,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - `boardTools({ refExample })` shows agents the app's own ref: the tools' `ref` argument says `<type>:<id>`.
 
 ## keys
+
+### Unreleased (after 1.46.1)
+
+- `kit add keys --wire` registers the routes and tools. The generated lookup caches missed hashes briefly. Issued keys still check the database on every use.
 
 ### 1.44.0
 
@@ -824,6 +886,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## telemetry
 
+### Unreleased (after 1.46.1)
+
+- `kit add telemetry --wire` installs a local report preview. Configure the collector, report fields and schedule before enabling delivery.
+
 ### 1.44.0
 
 - **New:** every operation carries a request and answer example that works as it is (`examplesRun`).
@@ -840,6 +906,10 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - A `collect` that throws no longer fails `GET` and `PATCH /api/telemetry`.
 
 ## switches
+
+### Unreleased (after 1.46.1)
+
+- Read current and former names together. A failed replacement now preserves the previous override. Keep the fresh read before an action that leaves the app.
 
 ### 1.44.0
 
