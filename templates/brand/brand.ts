@@ -1,4 +1,4 @@
-// One brand on every surface. Edit it or icon.svg, then `npx @escalay/kit brand` renders src/brand.gen.ts again.
+// One brand on every surface. Edit it or icon.svg, then `pnpm exec kit brand` renders src/brand.gen.ts again.
 import { defineBrand } from '__kit_brand__'
 
 export default defineBrand({

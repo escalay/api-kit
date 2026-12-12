@@ -6,7 +6,7 @@ an MCP tool.
 
 ## Commands
 
-`pnpm install` · `pnpm test` · `pnpm typecheck` · `pnpm lint` (oxlint) · `pnpm format` (oxfmt) · `pnpm guide` (after editing `guide/`) · `npx @escalay/kit brand` (after editing `brand/`; needs `pnpm add -D @resvg/resvg-js`; text in the OG card and the monogram takes this machine's sans-serif font)
+`pnpm install`, `pnpm test`, `pnpm typecheck`, `pnpm lint` (oxlint), `pnpm format` (oxfmt). Run `pnpm guide` after editing `guide/`. After editing `brand/`, run `pnpm exec kit brand` (requires `pnpm add -D @resvg/resvg-js`). The OG card and monogram use this machine's sans-serif font.
 
 - `pnpm dev`: the API on Node at http://localhost:4400 (`/docs`, `/llms.txt`, `/mcp`) <!-- runtime:node -->
 - Set `DATABASE_URL` to a PostgreSQL connection string before starting Node. SQLite remains available for isolated tests. <!-- runtime:node --> <!-- runtime:postgres -->
@@ -15,17 +15,17 @@ an MCP tool.
 - `pnpm migrations` after adding a migration step; `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own command): guide, migrations, `wrangler d1 migrations apply`, `wrangler deploy` <!-- preset:api --> <!-- runtime:workers --> <!-- runtime:sqlite -->
 - `pnpm migrations` after adding a migration step; `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own command): guide, migrations, `vite build`, `wrangler d1 migrations apply`, `wrangler deploy` <!-- preset:app --> <!-- runtime:sqlite -->
 - `pnpm run deploy:env`: the same for a real deployment whose settings live outside the repository: `CLOUDFLARE_ACCOUNT_ID`, `D1_<BINDING>_ID`, every `vars` entry left `""` in `wrangler.jsonc`, optional `PUBLIC_HOST`, from the environment (a secret store's `run`). It writes the git-ignored `wrangler.deploy.jsonc`, makes missing queues and deploys. A repository that may go public keeps no account id or real domain: deploy it this way <!-- runtime:workers --> <!-- runtime:sqlite -->
-- For a PostgreSQL deployment, set `CLOUDFLARE_ACCOUNT_ID` and `HYPERDRIVE_ID`, then run `pnpm run deploy:env`. Keep caching off on the Hyperdrive binding. `pnpm run deploy` uses the same script. Local Worker development and tests use D1. <!-- runtime:workers --> <!-- runtime:postgres -->
+- Before a PostgreSQL deployment, run `pnpm run migrations --apply-postgres` with `DATABASE_URL` pointing to the database behind Hyperdrive. Set `CLOUDFLARE_ACCOUNT_ID` and `HYPERDRIVE_ID`, then run `pnpm run deploy:env`. Keep caching off on the Hyperdrive binding. `pnpm run deploy` uses the same script. Local Worker development and tests use D1. <!-- runtime:workers --> <!-- runtime:postgres -->
 - `npx skills add escalay/api-kit -y` (`-y`, or the installer stops to ask): the kit's skills for your coding agent: `api-kit-build` (parts, who may see what, a newer kit), `api-kit-feature` (a feature, its switch), `api-kit-review` (is it ready for agents), `api-kit-cli` (the command line, every `kit` command), `api-kit-skills` (this product's own skills). It skips `api-kit-part` (for the kit's own repository) and `npm-release` (for a repository that publishes to npm: `npx skills add escalay/api-kit --skill npm-release -y` adds it)
 
-A new feature: `npx @escalay/kit feature <plural-name> --fields "name:string minutes:int tags:string[] notes:text?"`
+A new feature: `pnpm exec kit feature <plural-name> --fields "name:string minutes:int tags:string[] notes:text?"`
 (its own fields in every file, `status:enum(to-read|done)` for fixed values; `kit feature --help` lists the types, `--singular`, `--no-remove` and `--under <parent>` for one inside another), then fill in what is its own. Removing one (the
-`notes` sample): `npx @escalay/kit feature --remove notes` (its folder, its lines in `src/features/index.ts` and
+`notes` sample): `pnpm exec kit feature --remove notes` (its folder, its lines in `src/features/index.ts` and
 `catalog.ts`), then on Workers `pnpm migrations` (it removes the feature's files). A PATCH schema never takes `.default()`: it would overwrite what a PATCH leaves out.
 
 ## Try it
 
-Every route but discovery wants a key. `npx @escalay/kit key` prints one and its `API_KEYS=` line (the app keeps only
+Every route but discovery wants a key. `pnpm exec kit key` prints one and its `API_KEYS=` line (the app keeps only
 the hash). Keep both from one run: each run makes a new pair, and a key with another run's line is a 401.
 
 - Node: `API_KEYS=dev:<hash> pnpm dev`, at http://localhost:4400 <!-- runtime:node -->
@@ -39,7 +39,7 @@ Each setting, `OAUTH_SIGNING_KEY` (without it OAuth is off, and the app says so)
 - `.env.example`, which `pnpm dev` reads as `.env` <!-- runtime:node -->
 - `.dev.vars.example`, which `wrangler dev` reads as `.dev.vars` <!-- runtime:workers -->
 
-`npx @escalay/kit env --write` makes those files, a value for each and a key it prints once (in place of `kit key`),
+`pnpm exec kit env --write` makes those files, a value for each and a key it prints once (in place of `kit key`),
 then start the app as above. It never overwrites one: `kit env` prints the lines instead.
 
 ```bash
@@ -59,20 +59,27 @@ first feature in `src/features/index.ts`.
 
 ## How changes ship
 
-- `pnpm gate` is everything CI runs: `pnpm check` (types, lint, format) and `pnpm test`. <!-- runtime:node-only -->
-- `pnpm gate` is everything CI runs: `pnpm check` (types, lint, format, `migrations/`) and `pnpm test`. <!-- preset:api --> <!-- runtime:workers -->
-- `pnpm gate` is everything CI runs: `pnpm check` (types, lint, format, `migrations/` and the build) and `pnpm test`. <!-- preset:app -->
+- `pnpm gate` runs `pnpm check` (types, lint, format) and `pnpm test`. <!-- runtime:node-only -->
+- `pnpm gate` runs `pnpm check` (types, lint, format, `migrations/`) and `pnpm test`. <!-- preset:api --> <!-- runtime:workers -->
+- `pnpm gate` runs `pnpm check` (types, lint, format, `migrations/` and the build) and `pnpm test`. <!-- preset:app -->
   `git push` runs it first (`.githooks/pre-push`; `--no-verify` skips it once). When it fails: `pnpm format`,
   `pnpm migrations` (Workers), then the error it names.
 - A change goes in through a pull request whose title is a Conventional Commit (`feat: add notes`,
   `fix(notes): keep the order`): CI checks it, and the pull request is squash-merged, so the title is the commit on
-  `main`. Merge only when every check is green. `npx @escalay/kit repo apply` sets the repository up that way once
+  `main`. Merge only when every check is green. `pnpm exec kit repo apply` sets the repository up that way once
   it is on GitHub (merges, auto-merge, a read-only Actions token, security alerts, the rules for `main`), and
   `kit repo check` reports what drifted.
-- Dependabot opens one grouped pull request a month per ecosystem, for versions out at least a week, and security
-  fixes at once. Merge it when green; a red one found a real break, so fix it there and never merge it red.
-- Deploy with `pnpm run deploy:env` from a machine that has the secrets, after the merge. <!-- runtime:workers -->
-- Anyone else deploys it with the README's Deploy to Cloudflare button (public repository only): `npx @escalay/kit button --check` must pass, so keep ids and the account out of `wrangler.jsonc` and give every setting the form asks for a description under `cloudflare.bindings` in `package.json`; `--smoke` proves it on a real account. <!-- runtime:workers --> <!-- runtime:sqlite -->
+- Dependabot groups routine updates monthly after a week on the registry. Security fixes arrive immediately.
+  The kit gets its own pull request. CI tries the pinned CLI on a disposable checkout and uploads a `kit-update`
+  patch for review. It cannot push. Check out the branch and run `pnpm install --frozen-lockfile`,
+  `pnpm run kit:doctor` and `pnpm exec kit diff --patch` before updating. Review any local edits first.
+  Run `pnpm run kit:update` to read the notes and update the copy. Follow any instructions for dependencies
+  and migrations, then run `pnpm gate`. Commit the reviewed files with `src/kit/kit.json` on the same branch.
+- [Set up deployments](https://github.com/escalay/api-kit/blob/main/docs/deploying.md) before publishing from Actions.
+  Check staging and production with `pnpm exec kit repo check --deploy-reviewers alice,bob` using real collaborator names.
+  Review the plan before applying it. Another reviewer approves each deployment on the protected default branch.
+- For a manual Worker deployment, use `pnpm run deploy:env` after the merge. <!-- runtime:workers -->
+- Anyone else deploys it with the README's Deploy to Cloudflare button (public repository only): `pnpm exec kit button --check` must pass, so keep ids and the account out of `wrangler.jsonc` and give every setting the form asks for a description under `cloudflare.bindings` in `package.json`; `--smoke` proves it on a real account. <!-- runtime:workers --> <!-- runtime:sqlite -->
 - CI's actions are pinned to commit SHAs with the version in a comment; Dependabot moves them. A new action is pinned
   the same way, and the `workflows / lint` check (actionlint, zizmor) must stay green. `workflows`, `secrets` and
   `title` call escalay/.github's shared workflows, pinned the same way.
@@ -95,10 +102,10 @@ first feature in `src/features/index.ts`.
 | `web/`, `index.html`, `vite.config.ts` | the browser app, served under `/app`: `main.tsx` (entry), `router.tsx`, `routes/` (one file per page, TanStack Router; `routeTree.gen.ts` is written by Vite), `styles.css` (Tailwind), tests beside the code as `*.test.tsx`. Checked by `tsconfig.web.json` | <!-- preset:app -->
 | `src/features/index.ts` | `FEATURES`, the one list of features, and the `Feature` shape |
 | `src/features/<name>/` | one feature: `schema.ts` (tables + migration steps) · `repo.ts` (the only queries) · `routes.ts` (OpenAPI contracts) · `handlers.ts` (request → repo → HAL) · `tools.ts` (MCP tools) · `index.ts` (register, tools, sample tool arguments) · `<name>.test.ts` |
-| `src/kit/` | The app owns the copy. Read each part's README. `kit.json` tracks versions, files and generated configuration. Run `npx @escalay/kit upgrading`, `doctor --json` and `diff --patch` before `update`. Check `update --help` for support before using new flags. `update --merge` previews a patch on stdout. Resolve conflicts there, then `update --merge --apply <patch>`. Use `update --scaffold` separately for untouched CI, hook and Dockerfile. |
+| `src/kit/` | The app owns the copy. Read each part's README. `kit.json` tracks versions, files and generated configuration. Run `pnpm exec kit upgrading`, `doctor --json` and `diff --patch` before `update`. Check `update --help` for support before using new flags. `update --merge` previews a patch on stdout. Resolve conflicts there, then `update --merge --apply <patch>`. Use `update --scaffold` separately for untouched CI, hook and Dockerfile. |
 | `guide/` | the agent guide: templates whose `{{api.endpoints}}` and `{{mcp.tools}}` are generated from the code |
 | `brand/` | the brand: `brand.ts` (name, title, a description of at most 100 characters, the accent) and `icon.svg` (add `icon-dark.svg` for dark backgrounds); MCP, the Server Card, the docs, the A2A card, the guide's `{{brand.*}}` and the favicon all read it |
-| `src/brand.gen.ts` | `brand/` rendered (`npx @escalay/kit brand`): the favicon, PNG icons and OG card as base64, committed so nothing renders at runtime; the SVG alone until the first render. `npx @escalay/kit doctor` says when it is stale |
+| `src/brand.gen.ts` | `brand/` rendered (`pnpm exec kit brand`): the favicon, PNG icons and OG card as base64, committed so nothing renders at runtime; the SVG alone until the first render. `pnpm exec kit doctor` says when it is stale |
 | `guide/skills/__name__/` | the skill this product ships to the agents that use it: `SKILL.md` routes, `references/<job>.md` is one playbook per job. Served at `/skills/*`, offered over MCP as skills and prompts, and installed with `npx skills add <this deployment's address> -y` or from the repository |
 | `.agents/skills/` | skills for developing this repository (`.claude/skills` links here). Never served, and marked `metadata.internal: true` so installing from the repository does not offer them |
 | `skills.sh.json` | tells `npx skills add <this repository> -y` that the product's skill is in `guide/skills/` |
@@ -118,5 +125,5 @@ first feature in `src/features/index.ts`.
 - A new env var the API reads goes into `Env` in `src/app.ts` and `container/entrypoint.sh` (`${NAME:+NAME="$NAME"}`): `test/env.test.ts` and `kit doctor` fail until both have it. Locally it goes in `.env` (`.env.example` lists it). <!-- runtime:node -->
 - The browser app owns `/app` and nothing else: `wrangler.jsonc` sends every other path to the Worker. It calls the API with same-origin `fetch` and holds no key. Import images and fonts from code (there is no `public/` folder), so they are built under `/app/assets/`. <!-- preset:app -->
 - `src/kit/` and generated files are left out of `pnpm lint` and `pnpm format`: the kit's copy must stay as the kit wrote it for `doctor` and `update`. What `init` and `feature` write is in the kit's long-line style, so run `pnpm format` after either.
-- The starter's text is the product's to replace: the product skill's description, `brand/brand.ts`'s description, and each feature's in `src/features/catalog.ts`. `npx @escalay/kit doctor` fails while any is left.
+- The starter's text is the product's to replace: the product skill's description, `brand/brand.ts`'s description, and each feature's in `src/features/catalog.ts`. `pnpm exec kit doctor` fails while any is left.
 - A product skill holds no `{{placeholder}}`: the copy in the repository is the copy people install. Run `pnpm guide` after editing one. The kit's `api-kit-skills` skill (`npx skills add escalay/api-kit -y`) is how to write them: from a test of what agents get wrong, never from the route list.

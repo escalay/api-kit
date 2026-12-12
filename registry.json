@@ -191,7 +191,7 @@
         ],
         "wiring": {
           "settings": [
-            { "name": "OAUTH_SIGNING_KEY", "local": "es256", "what": "the OAuth server's ES256 key, a secret: `npx @escalay/kit env --write` makes one (or `generateOAuthKey()` from ./kit/index.js); without it OAuth is off", "test": "await generateOAuthKey()", "testImport": "import { generateOAuthKey } from './src/kit/index.js'" }
+            { "name": "OAUTH_SIGNING_KEY", "local": "es256", "what": "the OAuth server's ES256 key, a secret: `pnpm exec kit env --write` makes one (or `generateOAuthKey()` from ./kit/index.js); without it OAuth is off", "test": "await generateOAuthKey()", "testImport": "import { generateOAuthKey } from './src/kit/index.js'" }
           ]
         }
       }

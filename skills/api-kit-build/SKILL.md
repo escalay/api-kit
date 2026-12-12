@@ -6,14 +6,15 @@ description: Use when starting a new HTTP API that agents should use without hel
 # Build an API on the kit
 
 The kit (`escalay/api-kit`) is a set of **parts** an app copies in and owns: `core`, `db`, `oauth`, `guide`, `mcp`,
-`testing`, and more (`npx @escalay/kit list`). A **preset** is a starting combination: `api`, or `app` for an API with a browser app beside it.
+`testing`, and more (`pnpm exec kit list`). A **preset** is a starting combination: `api`, or `app` for an API with a browser app beside it.
 Each part's rules travel with it in `src/kit/<part>/README.md`; the full standard is the kit's `docs/STANDARD.md`.
 
 ## A new API
 
 1. `npm create escalay@latest my-api` (add `-- --runtime node` or `cloudflare`; the default is both). For a tool people
-   also open in a browser: `-- --preset app` (Cloudflare only; `web/` served under `/app` by the same Worker).
-   It installs the app, formats it and writes its migrations, so its gate passes as made. First, as it prints, give
+   also open in a browser: `--preset app` after `--` (Cloudflare only; `web/` served under `/app` by the same Worker).
+   For Docker use `--preset api --runtime node`. `selfhosted` is reserved. See [ADR 0002](https://github.com/escalay/api-kit/blob/main/docs/decisions/0002-node-and-workers.md).
+   It installs the app with an exact kit pin, formats it and writes its migrations, so its gate passes as made. First, as it prints, give
    your coding agent the kit's skills: `npx skills add escalay/api-kit -y` (without `-y` the installer stops to ask).
    Then run what its `Next:` line prints, up to `pnpm dev`: `cd my-api && pnpm test`; with `-- --no-install`, or
    without pnpm, it is `cd my-api && pnpm install && pnpm format && pnpm migrations && pnpm test` (with
@@ -34,13 +35,13 @@ In this order; stop at the first that fits.
 
 1. Only you: `API_KEYS` (hashes), and the person Cloudflare Access proves approves agents (`owner` in `src/app.ts`).
 2. A team: `people` (passkeys for the owner, Access members with roles) and `setup` (the first person with the
-   deploy's `SETUP_CODE` becomes the owner): `npx @escalay/kit add people setup --wire` wires both, the people
+   deploy's `SETUP_CODE` becomes the owner): `pnpm exec kit add people setup --wire` wires both, the people
    part's owner (`personOf`) included. Keys made through the API: `keys`.
 3. Agents signing in for a person: `oauth`, the owner approving on the kit's page. An app's own page deciding: the
    `approve` hook, `complete` with a `resource`, and `onGrant` / `onRevoke` to mirror who holds access
    (`src/kit/oauth/README.md`).
 4. Other people, and their agents, into one part of the app (a space): `sharing`, by single-use invite or the
-   owner's approval at the space: `npx @escalay/kit add sharing --wire --spaces <feature>` wires an app made by
+   owner's approval at the space: `pnpm exec kit add sharing --wire --spaces <feature>` wires an app made by
    `init` whole, settings and schedule too (its README's Wire it has the same blocks, for an older app).
    - `SHARING_SECRET`: 32+ random bytes, its own entry in your secret store, never the OAuth signing key.
    - `createOAuth` with `publicOrigin` and `...sharing.oauth`; `SHARING_OPEN_PATHS` in `auth.open`, `sharing.relay`
@@ -69,36 +70,38 @@ part, what it needs and the order to add them: the kit's `docs/PARTS.md`):
 | Features the owner can switch off | `switches` (in every new app); in the browser `switches-client`, `switches-react`, `switches-ui` |
 | A daily anonymous usage report | `telemetry` |
 | A public front page and a browser app under `/app` | `web` (Node only; on Workers the `app` preset serves `web/`) |
-| One name and icon on every surface | `brand`, then `npx @escalay/kit brand` |
+| One name and icon on every surface | `brand`, then `pnpm exec kit brand` |
 | Other people into one part of the app (invites, the owner's approval) | `sharing` (step 4 above); in the browser `sharing-client`, `sharing-react`, `sharing-ui` |
 
-Add one with `npx @escalay/kit add <part> --dir src/kit --install` (browser parts take `--web-dir`), then read its
+Add one with `pnpm exec kit add <part> --dir src/kit --install` (browser parts take `--web-dir`), then read its
 `src/kit/<part>/README.md` and wire it in `src/app.ts`; `keys`, `telemetry`, `a2a` (`--skills <feature>`), `people`, `setup`, `boards` (`--items <feature>`) and
 `sharing` (`--spaces <feature>`) wire themselves with `--wire`, then `pnpm format`. A new feature the owner can switch off:
-`npx @escalay/kit feature <plural-name> --switch` (`api-kit-feature`).
+`pnpm exec kit feature <plural-name> --switch` (`api-kit-feature`).
 
 ## An existing app
 
-1. Copy the parts: `npx @escalay/kit add core db oauth guide mcp testing --dir src/kit --install`.
-   One part alone also installs with `npx shadcn add escalay/api-kit/<part>`; then `npx @escalay/kit adopt` writes
+1. Pin the CLI with `pnpm add -D -E @escalay/kit@<version>`. Copy the parts with `pnpm exec kit add core db oauth guide mcp testing --dir src/kit --install`.
+   One part alone also installs with `npx shadcn add escalay/api-kit/<part>`; then `pnpm exec kit adopt` writes
    `src/kit/kit.json` so later updates can tell your edits from the kit's.
 2. Build the app with `createAgentApi` (`src/kit/core/README.md`) and move routes into feature folders
    (`api-kit-feature`). Keep `app.ts` to wiring: auth, each feature, the guide, MCP.
 3. Data the API only reads (a built store) stays behind its own store module. What the API writes goes through `db`.
 4. Add the tests from `src/kit/testing/README.md`. Done when they return `[]` and
-   `npx @escalay/kit doctor` exits 0.
+   `pnpm exec kit doctor` exits 0.
 5. Before and after the move, save `/openapi.json`, the tool list and `/llms.txt`. A move that changes no behaviour
    leaves them identical.
 
 ## Taking a newer kit
 
-1. `npx @escalay/kit upgrading`: it prints, for the parts in `src/kit/kit.json`, every upgrade note after the
+Start with the kit Dependabot PR or choose a target with `pnpm add -D -E @escalay/kit@<version>`.
+
+1. `pnpm exec kit upgrading`: it prints, for the parts in `src/kit/kit.json`, every upgrade note after the
    version it records: what each part changed and what the app must do. After `update`, the `--from` it prints
    still finds them.
-2. `npx @escalay/kit doctor` lists each problem and its fix. Pin the CLI version in CI and use `--json` for the
+2. `pnpm exec kit doctor` lists each problem and its fix. Pin the CLI version in CI and use `--json` for the
    installed and target versions, file status, scaffold, notes and findings.
-3. `npx @escalay/kit diff --patch`: each changed file from the app's (-) to the kit's (+), as `update` goes.
-4. `npx @escalay/kit update`: writes what the kit changed and keeps every file you edited. When it exits 1, the
+3. `pnpm exec kit diff --patch`: each changed file from the app's (-) to the kit's (+), as `update` goes.
+4. `pnpm exec kit update`: writes what the kit changed and keeps every file you edited. When it exits 1, the
    kit's [Taking a new version](https://github.com/escalay/api-kit/blob/main/docs/upgrading.md#taking-a-new-version)
    says what to do.
 5. Record each edit you mean to keep with `doctor --keep <file>` (`update` ends with that line, the files named). Done when `doctor` exits 0 and `pnpm test` passes.
@@ -117,8 +120,9 @@ Review customizations and `AGENTS.md` yourself.
 - On a container host: `container/entrypoint.sh` passes the API only the variables it reads. A new variable goes
   there too.
 - On Cloudflare Workers: `pnpm run deploy` (never `pnpm deploy`, which is pnpm's own command). For strangers to deploy
-  their own copy: `npx @escalay/kit button --check`, then `--write` puts the Deploy to Cloudflare button in the README.
-- On GitHub: `npx @escalay/kit repo apply` sets the repository up as the standard says (§20).
+  their own copy: `pnpm exec kit button --check`, then `--write` puts the Deploy to Cloudflare button in the README.
+- On GitHub: `pnpm exec kit repo apply` sets the repository up as the standard says (§20).
+- For manual releases, [configure environments](https://github.com/escalay/api-kit/blob/main/docs/deploying.md) with `kit repo check` then `apply --deploy-reviewers alice,bob`.
 - Back up the database before a release that adds a migration step.
 
 ## Pitfalls
@@ -131,4 +135,4 @@ Review customizations and `AGENTS.md` yourself.
 
 ## Done when
 
-`pnpm test` and `pnpm typecheck` pass, `npx @escalay/kit doctor` exits 0, and the `api-kit-review` checks pass.
+`pnpm test` and `pnpm typecheck` pass, `pnpm exec kit doctor` exits 0, and the `api-kit-review` checks pass.

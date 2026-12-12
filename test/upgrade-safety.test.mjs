@@ -104,7 +104,9 @@ describe('diagnosis and upgrade safety', () => {
     const { root, base } = diverged()
     const before = snapshot(root)
     const preview = cli(root, 'update', '--merge', 'core', '--base', base)
-    expect(preview.stderr, preview.stdout).not.toContain('error')
+    expect(preview.stderr).toMatch(/^Upgrade notes for core after kit 1\.0\.0/)
+    expect(preview.stderr).not.toMatch(/^(?:kit: |error\b)/m)
+    expect(preview.stdout).not.toContain('Upgrade notes')
     expect(preview.status, preview.stderr).toBe(0)
     expect(preview.stdout).toContain('core/api.ts')
     expect(preview.stdout).toContain('core/hal.ts')
@@ -177,7 +179,8 @@ describe('starter configuration ownership', () => {
     const files = initial.scaffold.files
     const hook = '.githooks/pre-push'
     const ci = '.github/workflows/ci.yml'
-    for (const file of [hook, ci, 'Dockerfile', 'AGENTS.md']) expect(files[file], file).toBe(hash(read(root, file)))
+    const workflows = ['app-release', 'image-release', 'deploy'].map((name) => '.github/workflows/' + name + '.yml')
+    for (const file of [hook, ci, ...workflows, '.github/dependabot.yml', 'Dockerfile', 'AGENTS.md']) expect(files[file], file).toBe(hash(read(root, file)))
     const mode = statSync(join(root, hook)).mode
     for (const file of [hook, ci]) {
       write(root, file, 'prior generated file\n')

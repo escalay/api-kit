@@ -2,7 +2,7 @@
 /** Builds and boots the Node starter from the tarball users install. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -14,7 +14,12 @@ run('pnpm', ['pack', '--pack-destination', parent], process.cwd())
 const packages = readdirSync(parent).filter((file) => file.endsWith('.tgz'))
 assert.equal(packages.length, 1)
 run('tar', ['-xzf', packages[0]])
+// Keep the generated version pin even on release PRs, before the package exists on npm.
+const overrides = JSON.stringify({ '@escalay/kit': 'file:' + join(parent, packages[0]) })
+process.env.pnpm_config_overrides = overrides
 run(process.execPath, ['package/cli.mjs', 'init', 'box', '--runtime', 'node', '--no-git', '--yes'])
+// Frozen installs check overrides, but --prod never needs this development tarball inside the image.
+appendFileSync(join(parent, 'box/pnpm-workspace.yaml'), '\noverrides: ' + overrides + '\n')
 const image = 'api-kit-starter:test'
 run('docker', ['build', '-t', image, '.'], join(parent, 'box'))
 const id = docker('run', '-d', '--label', 'project=api-kit-test', '-p', '127.0.0.1::80', image)

@@ -29,7 +29,7 @@
  *   kit update --scaffold [--dir src/kit]     refresh only tracked, unedited CI, pre-push hook and Dockerfile
  *   kit upgrading [--dir src/kit] [--from <version>]
  *                                             what changed for the parts in kit.json since its version (or --from), up to
- *                                             this kit, and what to do: their notes from the kit's docs/upgrading.md, part by part;
+ *                                             this kit, and what to do: the notes in docs/upgrading.md and docs/upgrades/;
  *                                             first, each edit the kit changed too in a part whose notes name a fix
  *   kit doctor [--dir src/kit] [--json] [--adopt] [--keep <file…>]
  *                                             --json reports versions, file states, scaffold, notes and findings without writing
@@ -43,7 +43,9 @@
  *                                             migrations, so its gate passes as made (--no-install leaves them to you).
  *                                             --database postgres needs DATABASE_URL on Node and HYPERDRIVE_ID at
  *                                             Worker deploy. Local Worker development and tests still use D1.
- *                                             It never asks; --yes is accepted
+ *                                             api (default) supports both runtimes. app includes a browser and requires
+ *                                             Cloudflare. For a self-hosted API use --preset api --runtime node.
+ *                                             See docs/decisions/0002-node-and-workers.md. --yes is accepted
  *   kit feature <plural-name> [--app .] [--switch] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
  *                                             a new feature folder (schema, repo, routes, handlers, tools), listed;
  *                                             --switch lists it in src/features/catalog.ts so an owner can switch it off;
@@ -73,11 +75,13 @@
  *                                             settings the form can't describe, migrations the deploy skips), exit 1;
  *                                             --write puts it in README.md; --smoke deploys a copy as a stranger would,
  *                                             checks it answers, and deletes all it made (CLOUDFLARE_API_TOKEN/_ACCOUNT_ID)
- *   kit repo [check|apply] [--app .] [--repo owner/name] [--merge squash|rebase] [--checks a,b]
+ *   kit repo [check|apply] [--app .] [--repo owner/name] [--merge squash|rebase] [--checks a,b] [--deploy-reviewers alice,bob]
  *                                             the GitHub repository set up as the standard says (§20), through `gh`:
  *                                             merges, the Actions token, security alerts, and the rules for main
  *                                             (required checks: ci.yml's jobs that always run, and for a job calling a
  *                                             reusable workflow, "<job> / <its job>"); check exits 1 on drift
+ *                                             --deploy-reviewers creates staging and production for the default branch
+ *                                             with required approval by one of the named users (no self-approval)
  *   kit brand [--app .] [--check]             brand/ (brand.ts, icon.svg, icon-dark.svg) rendered into src/brand.gen.ts: the
  *                                             favicon, PNG icons and OG card, committed (needs @resvg/resvg-js in the app);
  *                                             --check exits 1 when brand/ changed since. `kit add brand` scaffolds brand/
@@ -151,6 +155,7 @@ const dirArg = valueOf('--dir') ?? 'src/kit'
 const webDirArg = valueOf('--web-dir')
 /** Flags that take the next argument as their value, so it is never read as a name. */
 const VALUE_FLAGS = new Set([...ITEMS.flatMap((item) => item.meta?.wiring?.wire?.over?.flag ?? []), '--fields', '--singular', '--under', '--toolset', '--set', '--dir', '--web-dir', '--title', '--runtime', '--preset', '--app', '--from', '--out', '--package', '--bin', '--repo', '--merge', '--checks', '--branch', '--subdir', '--private', '--public', '--product', '--licensee', '--plan', '--grants', '--days', '--instance'])
+if (command === 'repo') VALUE_FLAGS.add('--deploy-reviewers')
 if (command === 'init') VALUE_FLAGS.add('--database')
 if (command === 'update') {
   VALUE_FLAGS.delete('--merge')
@@ -389,7 +394,7 @@ const keepEdits = (lock) => {
   console.log(`Kept ${names.join(', ')} in kit.json: doctor notes ${names.length === 1 ? 'it' : 'them'} until ${names.length === 1 ? 'it changes' : 'they change'} or the kit changes ${names.length === 1 ? 'it' : 'them'} too`)
 }
 
-// ---- Upgrade notes: docs/upgrading.md, which the npm package ships ----
+// ---- Upgrade notes shipped with the npm package ----
 
 /** Below zero when version `a` is older than `b`: `1.9.0` is older than `1.10.0`. */
 const compareVersions = (a, b) => {
@@ -421,10 +426,55 @@ const notesSince = (markdown, folder, since) => {
     if (!fenced && line.startsWith('### ')) {
       const [, version, after] = NOTE_HEADING.exec(line) ?? []
       const newer = version ? compareVersions(version, since) > 0 && compareVersions(version, VERSION) <= 0 : after ? compareVersions(after, since) >= 0 && compareVersions(after, VERSION) <= 0 : true
-      notes.push({ newer, lines: [line] })
+      notes.push({ newer, version, lines: [line] })
     } else notes.at(-1)?.lines.push(line)
   }
-  return notes.filter(({ newer }) => newer).map(({ lines }) => lines.join('\n').trim())
+  return notes.filter(({ newer }) => newer)
+    .sort((a, b) => a.version && b.version ? compareVersions(b.version, a.version) : Number(!!a.version) - Number(!!b.version))
+    .map(({ lines }) => lines.join('\n').trim())
+}
+
+/** Each release file names exact registry parts, including individual browser parts. */
+const releaseNotesSince = (since) => {
+  const directory = join(KIT, 'docs/upgrades')
+  if (!existsSync(directory)) return []
+  return readdirSync(directory).flatMap((file) => {
+    const version = /^(\d+\.\d+\.\d+)\.md$/.exec(file)?.[1]
+    if (!version || compareVersions(version, since) <= 0 || compareVersions(version, VERSION) > 0) return []
+    const body = readFileSync(join(directory, file), 'utf8').replace(/^# [^\n]*\n/, '')
+    return [body.replace(/^## ([\w-]+)$/gm, `## $1\n\n### ${version}`)]
+  })
+}
+
+/** Only an explicit request prints advice on edits. Keep redirected patches free of upgrade notes. */
+const printUpgradeNotes = (lock, { since = lock.version, explicit = false, patch = false } = {}) => {
+  if (!explicit && (!isVersion(since) || compareVersions(since, VERSION) >= 0)) return
+  const print = patch ? console.error : console.log
+  const releases = releaseNotesSince(since)
+  const markdown = [readFileSync(join(KIT, 'docs/upgrading.md'), 'utf8'), ...releases].join('\n')
+  const known = lock.modules.filter((name) => REGISTRY[name])
+  const folders = [...new Set(known.map(notesFolderOf))]
+  const sections = [...new Set([...folders, ...known])].map((part) => [part, notesSince(markdown, part, since)]).filter(([, notes]) => notes.length)
+  if (!sections.length) {
+    if (!explicit) return
+    print(`No upgrade notes for ${folders.join(', ')} after kit ${since} (this is kit ${VERSION}): nothing to do by hand beyond \`kit update\`, which changes only ${dirArg}. A change an app must make to its own files (src/app.ts, the examples, CI) would be a note here under its part, and there is none`)
+    for (const line of keepLineOf(lock)) print(line)
+    return
+  }
+  print(`Upgrade notes for ${folders.join(', ')} after kit ${since}, up to kit ${VERSION} (the kit's docs/upgrading.md${releases.length ? ' and docs/upgrades/' : ''}):`)
+  if (explicit) {
+    const fixed = new Set(sections.filter(([, notes]) => notes.some((note) => /\*\*(Fixed|Security)\b/.test(note))).map(([part]) => part))
+    const statuses = fixed.size ? statusOf(lock, expectedFiles(known, lock.webDir)) : []
+    for (const { file, state } of statuses) {
+      if (state !== 'both changed') continue
+      const part = partOf(file, known)
+      if (part === 'kit') continue
+      const section = fixed.has(part) ? part : notesFolderOf(part)
+      if (fixed.has(section)) print(`fix      ${file}: your edit, and the kit changed it since; ${section}'s notes below name a fix: ${keptFix([part])}`)
+    }
+  }
+  for (const [part, notes] of sections) print(`\n## ${part}\n\n${notes.join('\n\n')}`)
+  if (explicit) for (const line of keepLineOf(lock)) print(`\n${line}`)
 }
 
 /** What an app behind this kit runs to read what changed: printed by `doctor` and `update`. */
@@ -602,6 +652,7 @@ const mergeCopy = (lock, modules, expected, statuses) => {
       throw error
     }
     console.log(`Applied ${written.length} files. kit.json → ${VERSION}. Dependencies: ${installCommand(modules)}`)
+    printUpgradeNotes(lock)
   } catch (error) {
     console.error(`kit: ${error.message}`)
     process.exitCode = 1
@@ -641,7 +692,7 @@ const WEB_DEV = Object.fromEntries(['@cloudflare/config', '@cloudflare/vite-plug
  */
 /** openapi-typescript, pinned: `kit sdk` turns the API's document into the client's types with it. */
 const OPENAPI_TYPESCRIPT = '7.13.0'
-const PRESETS = ['api', 'app', 'selfhosted']
+const PRESETS = ['api', 'app']
 /** A Node app's dev script: .env holds its local settings (`kit env --write`). */
 const NODE_DEV = 'tsx watch --env-file-if-exists=.env src/server.ts'
 const scriptsFor = (runtime, preset, postgres) => {
@@ -655,6 +706,8 @@ const scriptsFor = (runtime, preset, postgres) => {
   const typecheck = runtime === 'node' ? 'tsc --noEmit' : 'tsc --noEmit && tsc --noEmit -p test/workers/tsconfig.json'
   // `check` is CI's checks job and `gate` everything CI runs, so a push that passes the pre-push hook passes CI
   const gateOf = (...more) => ({
+    'kit:doctor': 'pnpm exec kit doctor --json',
+    'kit:update': 'pnpm exec kit update',
     lint: 'oxlint',
     format: 'oxfmt',
     // Each failure names its fix: oxfmt's own message doesn't, and the migrations check does
@@ -726,7 +779,11 @@ const keepMarked = (text, keeps) => {
 
 // ---- Generated configuration ----
 
-const REPO_SCAFFOLD = ['.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/workflows/scorecard.yml', '.githooks/pre-push']
+const REPO_SCAFFOLD = [
+  '.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/workflows/scorecard.yml',
+  '.github/workflows/deploy.yml', '.github/workflows/app-release.yml',
+  '.github/workflows/image-release.yml', '.github/dependabot.yml', '.githooks/pre-push',
+]
 const SCAFFOLD = [...REPO_SCAFFOLD, 'Dockerfile', 'AGENTS.md']
 const scaffoldTemplate = (file) => join(KIT, 'templates/app', file.replace(/^\./, ''))
 
@@ -1691,6 +1748,54 @@ const rulesetShape = (ruleset) => ({
   checks: ((ruleset.rules ?? []).find((rule) => rule.type === 'required_status_checks')?.parameters?.required_status_checks ?? []).map((check) => check.context).sort(),
 })
 
+/** Validate identities before changing any repository setting. */
+const deploymentReviewers = (repo, names) => {
+  const logins = names.split(',').map((name) => name.trim().toLowerCase())
+  if (logins.length > 6 || new Set(logins).size !== logins.length || logins.some((name) => !/^[a-z0-9][a-z0-9-]{0,38}$/.test(name)))
+    fail('--deploy-reviewers needs one to six distinct GitHub usernames, separated by commas')
+  return logins.map((login) => {
+    const access = ghApi('GET', `repos/${repo}/collaborators/${login}/permission`)
+    if (access.failed || !['admin', 'maintain', 'write', 'triage', 'read'].includes(access.permission) || !Number.isSafeInteger(access.user?.id))
+      fail(`cannot verify read access to ${repo} for deployment reviewer ${login}`)
+    return { type: 'User', id: access.user.id }
+  })
+}
+
+/** Only create missing environments. Existing protection rules belong to the app. */
+const deploymentFindings = (repo, reviewers, branch) => {
+  if (!branch || ['*', '?', '[', ']', '\\'].some((glob) => branch.includes(glob))) fail('cannot use the default branch as an exact deployment policy')
+  return ['staging', 'production'].flatMap((name) => {
+    const path = `repos/${repo}/environments/${name}`
+    const environment = ghApi('GET', path)
+    const what = `environment "${name}"`
+    const want = `${branch} only, required reviewers, no self-approval`
+    if (environment.failed) {
+      if (environment.status !== 404) fail(`can't read ${what}: ${environment.message}`)
+      return [{ what, has: 'missing', want, fix: 'environment', path, branch }]
+    }
+    const rule = environment.protection_rules?.find((rule) => rule.type === 'required_reviewers')
+    const actual = rule?.reviewers ?? []
+    const same = reviewers.length === actual.length && reviewers.every(({ id }) => actual.some((entry) => entry.type === 'User' && entry.reviewer?.id === id))
+    if (!same || !rule.prevent_self_review || !environment.deployment_branch_policy?.custom_branch_policies)
+      return [{ what, has: 'custom protection rules (review manually)', want, fix: 'review' }]
+    const policies = ghApi('GET', `${path}/deployment-branch-policies`)
+    if (policies.failed) fail(`can't read ${what} branch policies: ${policies.message}`)
+    if (policies.total_count === 0) return [{ what, has: 'no branch policy', want, fix: 'branch', path, branch }]
+    const [policy] = policies.branch_policies
+    if (policies.total_count === 1 && policy?.name === branch && policy.type === 'branch') return []
+    return [{ what, has: 'custom branch policies (review manually)', want, fix: 'review' }]
+  })
+}
+
+const createDeploymentPolicy = (reviewers, { what, path, branch, fix }) => {
+  if (fix === 'environment') {
+    const created = ghApi('PUT', path, { reviewers, prevent_self_review: true, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } })
+    if (created.failed) fail(`couldn't protect ${what}. Check your plan and permissions for required reviewers: ${created.message}`)
+  }
+  const policy = ghApi('POST', `${path}/deployment-branch-policies`, { type: 'branch', name: branch })
+  if (policy.failed) fail(`couldn't restrict ${what} to ${branch}: ${policy.message}`)
+}
+
 /** Every difference between the repository and its plan, one line each, with what fixes it; and what the plan can't reach. */
 const repoFindings = (repo, plan) => {
   const findings = []
@@ -1717,10 +1822,15 @@ const repoFindings = (repo, plan) => {
       const [has, want] = [rulesetShape(full), rulesetShape(wanted)]
       for (const key of Object.keys(want)) if (JSON.stringify(has[key]) !== JSON.stringify(want[key])) findings.push({ what: `ruleset "${wanted.name}" ${key}`, has: has[key], want: want[key], fix: 'ruleset', ruleset: wanted, id: found.id })
     }
+  if (plan.reviewers) {
+    if (rulesets.failed) fail('cannot check default branch protection for deployment environments')
+    findings.push(...deploymentFindings(repo, plan.reviewers, current.default_branch))
+  }
   return { findings, notes }
 }
 
 const applyFinding = (repo, plan, finding) => {
+  if (finding.fix === 'environment' || finding.fix === 'branch') return createDeploymentPolicy(plan.reviewers, finding)
   const answer =
     finding.fix === 'settings' ? ghApi('PATCH', `repos/${repo}`, plan.settings)
     : finding.fix === 'workflow' ? ghApi('PUT', `repos/${repo}/actions/permissions/workflow`, plan.workflow)
@@ -1737,7 +1847,7 @@ const applyFinding = (repo, plan, finding) => {
 const DEPLOY_FORM = {
   PUBLIC_HOST: { description: 'The host this Worker answers on: `<name>.<your-subdomain>.workers.dev`, or a custom domain such as `api.example.com`. MCP accepts requests for this host only.' },
   API_KEYS: { description: 'Optional. Keys as `name:sha256` pairs, comma-separated: the hash of each key, never the key (`printf \'my-key\' | shasum -a 256`).' },
-  OAUTH_SIGNING_KEY: { description: 'Optional. Turns on OAuth sign-in for agents: an ES256 private key as JWK JSON. Make one in a clone: `npx @escalay/kit env` prints one.' },
+  OAUTH_SIGNING_KEY: { description: 'Optional. Turns on OAuth sign-in for agents: an ES256 private key as JWK JSON. Make one in a clone: `pnpm exec kit env` prints one.' },
   ACCESS_TEAM: { description: 'Optional, with ACCESS_AUD. Your Cloudflare Access team name, to let people in through Access.' },
   ACCESS_AUD: { description: 'Optional, with ACCESS_TEAM. The Application Audience (AUD) tag of the Access application in front of this Worker.' },
 }
@@ -2481,7 +2591,7 @@ const wireParts = (root, parts, install = null) => {
   // Where the settings are, and the one command that makes a local value for each
   const examples = ENV_FILES.filter(({ example }) => existsSync(join(root, example)))
   const settingsIn = [...examples.map(({ example }) => example), ...(existsSync(join(root, 'container/entrypoint.sh')) ? ['container/entrypoint.sh'] : [])].join(', ').replace(/, ([^,]*)$/, ' and $1')
-  const making = examples.length ? `; \`npx @escalay/kit env --write\` makes ${examples.map(({ file }) => file).join(' and ')} from ${examples.length > 1 ? 'them' : 'it'}, a value for each` : ''
+  const making = examples.length ? `; \`pnpm exec kit env --write\` makes ${examples.map(({ file }) => file).join(' and ')} from ${examples.length > 1 ? 'them' : 'it'}, a value for each` : ''
   if (changed.length || installed || (!installs && install)) console.log(`Next: ${installs || !install ? '' : `${install} && `}${rest} (each part's README says what it does; its settings are in ${settingsIn}${making})`)
   return installs
 }
@@ -2600,6 +2710,7 @@ const commands = {
     const changed = statuses.filter((status) => status.state !== 'unchanged')
     const patch = flags.has('--patch')
     console.log(`Kit ${lock.version} in ${dirArg} → kit ${VERSION}`)
+    printUpgradeNotes(lock, { patch })
     // With the patches, only the files they are about
     for (const { file, state } of patch ? changed : statuses) console.log(`  ${state.padEnd(15)} ${file}`)
     if (patch && changed.length < statuses.length) console.log(`  and ${statuses.length - changed.length} unchanged`)
@@ -2628,11 +2739,11 @@ const commands = {
   init: () => {
     const [target] = names
     if (!target) fail('name the folder: init <dir>')
-    const preset = valueOf('--preset') ?? 'api'
+    const preset = valueOf('--preset') ?? (flags.has('--preset') ? '' : 'api')
     const database = valueOf('--database') ?? (flags.has('--database') ? '' : 'sqlite')
     if (!['sqlite', 'postgres'].includes(database)) fail('--database is sqlite or postgres')
     const postgres = database === 'postgres'
-    if (preset === 'selfhosted') fail('the selfhosted preset arrives with escalay/selfhost-kit; use --preset api')
+    if (preset === 'selfhosted') fail('selfhosted is reserved. For Docker use --preset api --runtime node')
     if (!PRESETS.includes(preset)) fail(`--preset is one of ${PRESETS.join(', ')}`)
     const root = resolve(process.cwd(), target)
     if (existsSync(root) && readdirSync(root).length) fail(`${target} is not empty`)
@@ -2677,7 +2788,7 @@ const commands = {
     // Served as SVG until `kit brand` renders the PNGs (that needs @resvg/resvg-js)
     writeSvgOnlyBrand(root)
     const runtimeDeps = { ...(runtime === 'cloudflare' ? {} : RUNTIME), ...(preset === 'app' ? WEB_DEPS : {}), ...(postgres && { pg: KIT_DEV.pg }) }
-    const devDeps = { ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}), ...(postgres && { '@types/pg': KIT_DEV['@types/pg'] }) }
+    const devDeps = { '@escalay/kit': VERSION, ...DEV, ...LINT_DEV, ...(runtime === 'node' ? {} : WORKERS_DEV), ...(runtime === 'cloudflare' ? { tsx: RUNTIME.tsx } : {}), ...(preset === 'app' ? WEB_DEV : {}), ...(postgres && { '@types/pg': KIT_DEV['@types/pg'] }) }
     const sorted = (deps) => Object.fromEntries(Object.entries(deps).sort())
     // What the Deploy to Cloudflare form says about each setting (kit button --check wants one for each it asks)
     const cloudflare = runtime === 'node' ? {} : { cloudflare: { bindings: DEPLOY_FORM } }
@@ -2694,9 +2805,9 @@ const commands = {
     // First, so a coding agent has the kit's skills before it builds; -y: the installer otherwise stops to ask, and an agent's shell never answers
     console.log(`Skills first: npx skills add ${REPO} -y gives your coding agent the kit's skills: build on the kit, add a feature, review it, its command line`)
     console.log(`Next: cd ${relative(process.cwd(), root)} && ${[...left.map((args) => `pnpm ${args.join(' ')}`), 'pnpm test', 'pnpm dev'].join(' && ')}`)
-    console.log(`Brand: make brand/ yours, then ${RESVG_INSTALL} && \`npx @escalay/kit brand\` renders the favicon, PNG icons and OG card into ${BRAND_MODULE}`)
+    console.log(`Brand: make brand/ yours, then ${RESVG_INSTALL} && \`pnpm exec kit brand\` renders the favicon, PNG icons and OG card into ${BRAND_MODULE}`)
     // A new app's first doctor fails on the starter's text: said before it runs
-    console.log(`Doctor: \`npx @escalay/kit doctor\` fails on a new app until the starter's text is yours, in the files it names: ${STARTER_TEXT.flatMap(({ files, said }) => files(root).map((path) => `${path} (${said})`)).join(', ')}; then ${RESVG_INSTALL} and \`npx @escalay/kit brand\` render the brand`)
+    console.log(`Doctor: \`pnpm exec kit doctor\` fails on a new app until the starter's text is yours, in the files it names: ${STARTER_TEXT.flatMap(({ files, said }) => files(root).map((path) => `${path} (${said})`)).join(', ')}; then ${RESVG_INSTALL} and \`pnpm exec kit brand\` render the brand`)
   },
 
   adopt,
@@ -2835,17 +2946,20 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     const repo = valueOf('--repo') ?? spawnSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], { cwd: app, encoding: 'utf8' }).stdout?.trim()
     if (!repo) fail('no GitHub repository here: run it in a clone, or pass --repo owner/name')
     const plan = repoPlan({ merge, release: existsSync(join(app, '.github/workflows/release.yml')), checks })
+    const reviewers = valueOf('--deploy-reviewers') ?? (flags.has('--deploy-reviewers') ? '' : undefined)
+    if (reviewers !== undefined) plan.reviewers = deploymentReviewers(repo, reviewers)
     let { findings, notes } = repoFindings(repo, plan)
     if (mode === 'apply' && findings.length) {
-      const fixes = [...new Map(findings.map((finding) => [finding.fix === 'ruleset' ? finding.ruleset.name : finding.fix, finding])).values()]
+      const actionable = findings.filter((finding) => finding.fix !== 'review')
+      const fixes = [...new Map(actionable.map((finding) => [finding.path ?? finding.ruleset?.name ?? finding.fix, finding])).values()]
       for (const finding of fixes) applyFinding(repo, plan, finding)
       const named = { settings: 'settings', workflow: 'the Actions token', alerts: 'vulnerability alerts', fixes: 'security updates' }
-      console.log(`Set ${fixes.map((finding) => named[finding.fix] ?? `ruleset "${finding.ruleset.name}"`).join(', ')} on ${repo}`)
+      if (fixes.length) console.log(`Set ${fixes.map((finding) => named[finding.fix] ?? finding.what).join(', ')} on ${repo}`)
       ;({ findings, notes } = repoFindings(repo, plan))
     }
     for (const finding of findings) console.log(`differs  ${finding.what}: has ${JSON.stringify(finding.has)}, wants ${JSON.stringify(finding.want)}`)
     for (const note of notes) console.log(`note     ${note}`)
-    const again = ['kit repo apply', ...(merge === 'squash' ? [] : ['--merge', merge]), ...(valueOf('--checks') ? ['--checks', JSON.stringify(valueOf('--checks'))] : [])].join(' ')
+    const again = ['kit repo apply', ...(merge === 'squash' ? [] : ['--merge', merge]), ...(valueOf('--checks') ? ['--checks', JSON.stringify(valueOf('--checks'))] : []), ...(reviewers ? ['--deploy-reviewers', reviewers.replaceAll(' ', '')] : [])].join(' ')
     console.log(findings.length ? `${findings.length} to fix on ${repo}: \`${again}\`` : `${repo} is set up as the standard says (${merge} merges; required: ${checks.join(', ')})`)
     process.exitCode = findings.length ? 1 : 0
   },
@@ -2981,7 +3095,10 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
       if (state === 'untracked' && !(forced(file) && (names.length || flags.has('--all')))) fail(`untracked ${file}: this path already belongs to the app. No files changed.`)
       if (state !== 'dropped by kit') writableCopy(file, lock.webDir)
     }
-    if (flags.has('--merge')) return mergeCopy(lock, modules, expected, statuses)
+    if (flags.has('--merge')) {
+      if (!valueOf('--apply')) printUpgradeNotes(lock, { patch: true })
+      return mergeCopy(lock, modules, expected, statuses)
+    }
     const edits = statuses.filter(({ state }) => state === 'both changed' || state === 'you edited').map(({ file }) => file)
     if (flags.has('--force') && !names.length && !flags.has('--all') && edits.length) {
       const parts = [...new Set(edits.map((file) => partOf(file, modules)))]
@@ -3023,6 +3140,7 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     writeLock(modules, hashes, lock.webDir, kept.length ? lock.version : VERSION, keptOf(lock), lock)
     // kit.json may now record this kit, so the command names the version the app came from
     if (isVersion(lock.version) && compareVersions(lock.version, VERSION) < 0) console.log(`What changed for these parts since kit ${lock.version}: ${upgradingCommand(lock.version, true)}`)
+    printUpgradeNotes(lock)
     if (kept.length) {
       console.log(`${kept.length} ${kept.length === 1 ? 'file' : 'files'} kept at kit ${lock.version}: ${kept.join(', ')}. ${keptFix([...new Set(kept.map((file) => partOf(file, modules)))])}`)
       console.log(`Dependencies: ${installCommand(modules)}`)
@@ -3038,26 +3156,7 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     const lock = readLock() ?? fail(`no kit.json in ${dirArg}; add modules first`)
     const since = valueOf('--from') ?? lock.version
     if (!isVersion(since)) fail(`--from is a version, like 1.29.0`)
-    const markdown = readFileSync(join(KIT, 'docs/upgrading.md'), 'utf8')
-    const folders = [...new Set(lock.modules.filter((name) => REGISTRY[name]).map(notesFolderOf))]
-    const sections = folders.map((folder) => [folder, notesSince(markdown, folder, since)]).filter(([, notes]) => notes.length)
-    if (!sections.length) {
-      console.log(`No upgrade notes for ${folders.join(', ')} after kit ${since} (this is kit ${VERSION}): nothing to do by hand beyond \`kit update\`, which changes only ${dirArg}. A change an app must make to its own files (src/app.ts, the examples, CI) would be a note here under its part, and there is none`)
-      for (const line of keepLineOf(lock)) console.log(line)
-      return
-    }
-    console.log(`Upgrade notes for ${folders.join(', ')} after kit ${since}, up to kit ${VERSION} (the kit's docs/upgrading.md):`)
-    // An edit kept over a fix holds the bug: the notes mark a fix `**Fixed` or `**Security`, per part, never per file
-    const fixed = new Set(sections.filter(([, notes]) => notes.some((note) => /\*\*(Fixed|Security)\b/.test(note))).map(([folder]) => folder))
-    // Only the parts this kit knows: a kit.json may name one a later kit added
-    const known = lock.modules.filter((name) => REGISTRY[name])
-    // The generated index.ts is no part's, so no part's notes name a fix in it
-    const overFixes = fixed.size ? statusOf(lock, expectedFiles(known, lock.webDir)).filter(({ file, state }) => state === 'both changed' && partOf(file, known) !== 'kit' && fixed.has(notesFolderOf(partOf(file, known)))) : []
-    if (overFixes.length) console.log('')
-    for (const { file } of overFixes) console.log(`fix      ${file}: your edit, and the kit changed it since; ${notesFolderOf(partOf(file, known))}'s notes below name a fix: ${keptFix([partOf(file, known)])}`)
-    for (const [folder, notes] of sections) console.log(`\n## ${folder}\n\n${notes.join('\n\n')}`)
-    const keep = keepLineOf(lock)
-    if (keep.length) console.log(`\n${keep[0]}`)
+    printUpgradeNotes(lock, { since, explicit: true })
   },
 }
 

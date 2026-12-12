@@ -9,7 +9,11 @@ const FAKE = join(import.meta.dirname, 'fixtures/fake-gh.mjs')
 const TEMPLATE_CI = readFileSync(join(import.meta.dirname, '..', 'templates/app/github/workflows/ci.yml'), 'utf8')
 const SHARED = join(import.meta.dirname, 'fixtures/shared-workflows')
 
-type State = { name: string; repo: Record<string, unknown>; workflow: Record<string, unknown>; alerts: boolean; fixes: boolean; rulesets: unknown[] | 'forbidden'; contents: Record<string, string> }
+type State = {
+  users?: Record<string, number>
+  environmentError?: number
+  environments?: Record<string, { branches: { name: string; type: string }[]; protection_rules: unknown[]; deployment_branch_policy: Record<string, boolean> }>
+  name: string; repo: Record<string, unknown>; workflow: Record<string, unknown>; alerts: boolean; fixes: boolean; rulesets: unknown[] | 'forbidden'; contents: Record<string, string> }
 
 /** What GitHub serves for each escalay/.github workflow the CI calls, at the ref it pins: the stand-ins in fixtures/shared-workflows. */
 const sharedContentsOf = (ci: string) =>
@@ -85,6 +89,56 @@ describe('kit repo', () => {
     expect(checked.stdout).toContain('note     rules for main and auto-merge: GitHub offers them on a private repository only with a paid plan')
     expect(checked.stdout).not.toContain('allow_auto_merge')
   })
+
+  it('sets staging and production to the actual default branch and requires independent approval only on request', () => {
+    const { kit, read, calls } = setUp({ repo: { default_branch: 'trunk' }, users: { alex: 21, robin: 22 } })
+    const args = ['--checks', 'test', '--deploy-reviewers', 'alex,robin']
+    expect(kit('check', ...args).stdout).toContain('environment "staging"')
+    expect(calls()).toEqual([])
+    const applied = kit('apply', ...args)
+    expect(applied.status, applied.stderr).toBe(0)
+    const environments = read().environments!
+    expect(Object.keys(environments)).toEqual(['staging', 'production'])
+    for (const environment of Object.values(environments)) {
+      expect(environment.branches).toEqual([{ name: 'trunk', type: 'branch' }])
+      expect(environment.deployment_branch_policy).toEqual({ custom_branch_policies: true, protected_branches: false })
+      expect(environment.protection_rules).toEqual([{
+        type: 'required_reviewers', prevent_self_review: true,
+        reviewers: [21, 22].map((id) => ({ type: 'User', reviewer: { id } })),
+      }])
+    }
+    const before = calls()
+    expect(kit('apply', '--checks', 'test', '--deploy-reviewers=robin,alex').status).toBe(0)
+    const drift = kit('apply', '--checks', 'test', '--deploy-reviewers', 'alex')
+    expect(drift.status).toBe(1)
+    expect(drift.stdout).toContain('review manually')
+    expect(calls()).toEqual(before)
+  }, 30_000)
+
+  it('leaves custom branch rules alone and restores an interrupted environment setup', () => {
+    const target = {
+      deployment_branch_policy: { custom_branch_policies: true, protected_branches: false },
+      protection_rules: [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [{ type: 'User', reviewer: { id: 21 } }] }],
+    }
+    const { kit, calls } = setUp({
+      repo: { default_branch: 'trunk' }, users: { alex: 21 },
+      environments: { staging: { ...target, branches: [] }, production: { ...target, branches: [{ type: 'tag', name: 'trunk' }] } },
+    })
+    const applied = kit('apply', '--checks', 'test', '--deploy-reviewers', 'alex')
+    expect(applied.status).toBe(1)
+    expect(applied.stdout).toContain('custom branch policies')
+    expect(calls().filter((line) => line.includes('/environments/'))).toEqual(['POST repos/acme/notes/environments/staging/deployment-branch-policies'])
+  }, 20_000)
+
+  it('rejects invalid reviewers or unavailable environment protection before writing settings', () => {
+    const { kit, calls } = setUp({ repo: { default_branch: 'main' }, users: { alex: 21 }, environmentError: 403 })
+    for (const reviewers of ['', 'alex,Alex', 'a,b,c,d,e,f,g', 'other', 'alex', '../eve']) {
+      const result = kit('apply', '--checks', 'test', '--deploy-reviewers', reviewers)
+      expect(result.status).toBe(1)
+      expect(result.stderr).toMatch(/distinct GitHub usernames|cannot verify read access|required reviewers unavailable/)
+    }
+    expect(calls()).toEqual([])
+  }, 20_000)
 
   it('takes rebase merges, named checks, and changes a ruleset that drifted', () => {
     const { kit, read, calls } = setUp({})

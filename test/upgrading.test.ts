@@ -197,6 +197,6 @@ describe('kit upgrading', () => {
   })
 
   it('is how the kit’s skill and a new app’s AGENTS.md take a newer kit', async () => {
-    for (const path of ['skills/api-kit-build/SKILL.md', 'templates/app/AGENTS.md']) expect(await readFile(join(KIT, path), 'utf8'), path).toContain('npx @escalay/kit upgrading')
+    for (const path of ['skills/api-kit-build/SKILL.md', 'templates/app/AGENTS.md']) expect(await readFile(join(KIT, path), 'utf8'), path).toContain('pnpm exec kit upgrading')
   })
 })

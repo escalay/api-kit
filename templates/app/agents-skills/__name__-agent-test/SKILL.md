@@ -19,7 +19,7 @@ REQUIRED:
 
 ## Steps
 
-1. **Start it:** `pnpm dev` with a test key: `npx @escalay/kit key` prints one and its `API_KEYS=` line (`AGENTS.md`
+1. **Start it:** `pnpm dev` with a test key: `pnpm exec kit key` prints one and its `API_KEYS=` line (`AGENTS.md`
    › Try it), or point at a real deployment through a wrapper that injects the key
    (`infisical run … -- bash -c 'curl -H "Authorization: Bearer $KEY" "$URL/llms.txt"'`), so the key never shows.
 2. **Set the scene** the job needs (data to find, something already broken) through the API.

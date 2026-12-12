@@ -24,6 +24,8 @@ Every part is a folder under `src/`. A feature with routes and data keeps the on
 | `scripts/check-protocols.mjs`, `.github/workflows/protocols.yml` | `pnpm protocols:check` compares published revisions and schema hashes. Weekly report only. Check upstream changes and test the behavior before updating a baseline. |
 | `test/upgrade-safety.test.mjs` | `doctor --json`, verified per-file merge previews, stale patches, scaffold ownership and new-file collisions. |
 | `test/postgres.test.ts`, `test/workers/postgres.test.ts` | Guard, OAuth and sharing contracts on PostgreSQL, including request-scoped Hyperdrive. Set `PG_TEST_URL` to a disposable database. |
+| `templates/app/github/workflows/{deploy,image-release,app-release}.yml` | Reusable workflows for Workers, GHCR and GitHub releases. Each supports manual dispatch. [Deployment setup](docs/deploying.md) and `kit repo check\|apply --deploy-reviewers <users>` cover staging and production. |
+| `scripts/upgrade-notes.mjs` | On a release branch, collect the squash commits' upgrade trailers by part and finalize the guide headings. See [the release process](docs/releasing.md). |
 | `scripts/starter-check.mjs` | `pnpm test:starter`: scaffolds one app per preset in the OS temp folder (`init` installs it, formats it and writes its migrations), runs its gate with nothing run by hand first, and for `app` the build and a dry-run deploy (CI runs it). Lint runs here and not in `test/kit.test.ts`: oxlint finds no files under the git-ignored `test/.generated/` |
 | `scripts/release-check.mjs` | `pnpm release:check`: read-only; clean tree on `main`, one version across the public packages, what each tarball holds, whether the version is on npm, whether npm trusts `release.yml`. Generic: it ships in `npm-release` |
 | `scripts/release-smoke.sh` | what `release.yml` runs after publishing: `npm create escalay@<version>` (which installs it), then its gate |
@@ -70,8 +72,9 @@ Check `kit update --help` before scripted upgrades. Version 1.46.1 ignores previ
 
 ## Using it from another repo
 
-- `npx @escalay/kit add <parts…> --dir <app>/src/kit --install`, or one part with
-  `npx shadcn add escalay/api-kit/<part>` and then `npx @escalay/kit adopt` (the README has the rest). The app imports
+- Install `pnpm add -D -E @escalay/kit@<version>` in an existing app. Generated apps already pin it. Use
+  `pnpm exec kit add <parts…> --dir <app>/src/kit --install`, or one part with
+  `npx shadcn add escalay/api-kit/<part>` and then `pnpm exec kit adopt` (the README has the rest). The app imports
   `./kit/index.js` and each entry part's folder (`./kit/mcp/index.js`, `./kit/testing/index.js`); its container build needs nothing from this repo.
 - A new app: `npm create escalay@latest <name>` (`init <dir>`); a new feature in it: `feature <plural-name>`.
 - The app owns the copy. Before taking a new kit version: `doctor`, `diff --patch`, then `update`; how `update` treats
@@ -86,11 +89,10 @@ Check `kit update --help` before scripted upgrades. Version 1.46.1 ignores previ
    dependencies change (a test fails when a file under `src/` is not listed, or a `src/browser` file is in no browser
    part). Adding or changing a part: the `api-kit-part` skill.
 2. Open a pull request whose title is a Conventional Commit that reads well in release notes (CI checks it), and
-   squash-merge it.
-3. Before merging the release pull request, rename `docs/upgrading.md`'s `### Unreleased (after X)` headings to the
-   version it names, in a commit pushed to release-please's own branch (the release pull request's head): the heading
-   test in `test/readmes.test.mjs` passes only beside the version bump, so a docs pull request before it fails, and
-   one after it ships the release with the old headings. Merge the release pull request (`chore(main): release X.Y.Z`) to publish: it bumps `package.json` (the CLI
+   squash-merge it. Include `Upgrade: <part>: <action>` trailers in the squash commit for changes apps must act on.
+3. On release-please's own branch, fetch tags and run `pnpm upgrade:notes`. Review and commit `docs/upgrading.md` and
+   any new `docs/upgrades/<version>.md`. Verify with `pnpm upgrade:notes --check` and wait for CI. Merging
+   the release pull request (`chore(main): release X.Y.Z`) publishes the version it selected in `package.json` (the CLI
    stamps that version into each app's `kit.json`) and `packages/create-escalay/package.json` together, and
    `release.yml` publishes both to npm, then runs `scripts/release-smoke.sh`.
 4. `pnpm release:check` on `main` when something looks off. The trusted publishers, set once per package:

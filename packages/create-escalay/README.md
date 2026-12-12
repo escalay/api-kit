@@ -9,4 +9,11 @@ npm create escalay@latest -- --help  # the options
 npx skills add escalay/api-kit -y    # in the app: your coding agent's skills, api-kit-build (parts, a newer kit), api-kit-feature, api-kit-review, api-kit-cli, api-kit-skills
 ```
 
+The default `--preset api` supports Node and Cloudflare Workers. Add `--runtime node` for a Docker API.
+Use `--preset app` for a browser app served by a Worker. `selfhosted` is reserved.
+See [ADR 0002](https://github.com/escalay/api-kit/blob/main/docs/decisions/0002-node-and-workers.md) for runtime limits.
+
+In the app, `pnpm exec kit` runs the pinned version. `pnpm exec kit doctor --json` reports changes.
+[Deployment setup](https://github.com/escalay/api-kit/blob/main/docs/deploying.md) covers manual releases.
+
 Runs `init` from [`@escalay/kit`](https://github.com/escalay/api-kit) with the same arguments; its README lists them.

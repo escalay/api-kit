@@ -46,6 +46,34 @@ if (path === `${base}/automated-security-fixes`) {
   if (method === 'PUT') (state.fixes = true), save()
   answer(method === 'PUT' ? undefined : { enabled: state.fixes, paused: false })
 }
+const collaborator = path.match(/\/collaborators\/([\w-]+)\/permission$/)?.[1]
+if (collaborator) {
+  const id = state.users?.[collaborator]
+  if (!id) refuse(404, 'unknown collaborator')
+  answer({ permission: 'read', user: { id } })
+}
+const target = path.match(/\/environments\/(staging|production)(\/deployment-branch-policies)?$/)
+if (target) {
+  if (state.environmentError) refuse(state.environmentError, 'required reviewers unavailable')
+  const name = target[1]
+  state.environments ??= {}
+  if (method === 'PUT') {
+    state.environments[name] = {
+      protection_rules: [{ type: 'required_reviewers', prevent_self_review: body.prevent_self_review, reviewers: body.reviewers.map(({ type, id }) => ({ type, reviewer: { id } })) }],
+      deployment_branch_policy: body.deployment_branch_policy,
+      branches: [],
+    }
+    save()
+  }
+  const environment = state.environments[name]
+  if (!environment) refuse(404, 'not found')
+  if (!target[2]) answer(environment)
+  if (method === 'POST') {
+    environment.branches.push(body)
+    save()
+  }
+  answer({ total_count: environment.branches.length, branch_policies: environment.branches })
+}
 if (path.startsWith(`${base}/rulesets`)) {
   if (state.rulesets === 'forbidden') refuse(403, 'Upgrade to GitHub Pro or make this repository public to enable this feature.')
   if (method === 'POST') state.rulesets.push({ ...body, id: 100 + state.rulesets.length }), save()

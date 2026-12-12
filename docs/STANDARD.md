@@ -740,8 +740,7 @@ the deployment's `/mcp`, so it can't disagree with the tools.
 What `init` sets up, and what an app keeps:
 
 - **One gate.** `pnpm check` (types, lint, `oxfmt --check`, `migrations.ts --check` on Workers, the build for the
-  `app` preset) and `pnpm test`; `pnpm gate` runs both. CI's jobs call those two scripts and nothing else, and
-  `.githooks/pre-push` runs `gate`, so a push the hook lets through passes CI.
+  `app` preset) and `pnpm test`. `pnpm gate` runs both locally and in `.githooks/pre-push`. CI also tests kit upgrades.
 - **CI** (`.github/workflows/ci.yml`): `checks` and `test` in parallel, `workflows` (actionlint, zizmor), `secrets`
   (gitleaks over the whole history, `.gitleaks.toml` allowing `src/kit/kit.json`), and on pull requests `title`. The
   last three call the shared workflows in [escalay/.github](https://github.com/escalay/.github), pinned to a release's
@@ -763,13 +762,20 @@ What `init` sets up, and what an app keeps:
   `<job> / <called job>`, read from the called workflow at the ref the CI pins). With a `release.yml`, `v*` tags can't
   be moved or deleted. A private repository on GitHub's free plan has no rulesets: `check` says so, and the person
   merging is the gate.
+- **Deployments** start manually on the protected default branch. The [deployment workflows](deploying.md)
+  run the gate before a release, a Worker deployment or an image push. Use `kit repo check --deploy-reviewers alice,bob`
+  and review its plan before `apply`. A new staging or production environment requires a named reviewer other
+  than the initiator and allows only the default branch. Keep custom rules under app control.
+  Run database migrations before publishing a Worker and check the deployed service afterward.
 - Upgrade automation reads `kit doctor --json` per app. Three-way updates verify the baseline and preview every
   change before writing. An unresolved or stale patch must leave the app untouched. Only an explicit scaffold
   update can replace unchanged tracked CI, Dockerfile and hook files. Report customizations and `AGENTS.md` for review.
 - The kit's weekly CI check reports new stable revisions, changed schemas and failed lookups. A maintainer
   reviews the implementation, generated clients and tests before updating a revision.
-- **Dependencies**: Dependabot monthly, one grouped pull request per ecosystem (npm minor and patch together, majors
-  alone), a 7-day cooldown; security updates on.
+- **Dependencies**. Pin `@escalay/kit` exactly as a development dependency. Use `pnpm exec kit` in the app.
+  Dependabot proposes the kit separately from other npm and Actions updates, monthly with a seven-day cooldown.
+  Keep security updates on. CI checks the copied files against the target package. A version bump alone cannot
+  stand in for the reviewed source changes. The [support policy](releasing.md#supported-kit-versions) covers older copies.
 - **Toolchain pinned**: `.node-version` (the kit's Node) for CI and people alike, `packageManager` (the kit's pnpm) so
   corepack installs the pnpm that wrote the lockfile.
 - The kit proves it: `scripts/starter-check.mjs` runs `gate` on each new starter, and `scripts/release-smoke.sh` checks
