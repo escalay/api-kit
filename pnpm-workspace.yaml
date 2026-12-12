@@ -7,3 +7,5 @@ allowBuilds:
   sharp: false
   # Prebuilt per-platform binaries come as optional packages, like esbuild
   workerd: false
+minimumReleaseAgeExclude:
+  - '@cloudflare/workers-types@5.20261210.1'

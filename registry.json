@@ -7,13 +7,14 @@
       "name": "core",
       "type": "registry:item",
       "title": "Core",
-      "description": "createAgentApi: OpenAPI 3.1 + Scalar docs, HAL links, problem+json, API keys + Access, ETags and Cache-Control, Idempotency-Key and rate limits, discovery (api-catalog, Link headers, robots.txt, Markdown for agents), a key-value store type, sortable ids (`newId`), long-poll waits (`waitFor`) and later work through a queue (`Jobs`: `queueJobs`, `memoryJobs`); an OAuth server plugs in from the `oauth` part",
+      "description": "createAgentApi: OpenAPI 3.2 + Scalar docs, HAL links, problem+json, API keys + Access, ETags and Cache-Control, Idempotency-Key and rate limits, discovery (api-catalog, Link headers, robots.txt, Markdown for agents), a key-value store type, sortable ids (`newId`), long-poll waits (`waitFor`) and later work through a queue (`Jobs`: `queueJobs`, `memoryJobs`); an OAuth server plugs in from the `oauth` part",
       "dependencies": [
-        "hono@^4.13.18",
-        "@hono/zod-openapi@^1.6.3",
+        "hono@^5.0.1",
+        "@hono/zod-openapi@^1.6.4",
+        "@asteasolutions/zod-to-openapi@^9.1.0",
         "zod@^4.6.7",
-        "jose@^6.2.17",
-        "@scalar/hono-api-reference@^0.12.20"
+        "jose@^6.3.1",
+        "@scalar/hono-api-reference@^0.12.31"
       ],
       "files": [
         {
@@ -382,7 +383,7 @@
       "title": "MCP server",
       "description": "An MCP server (2026-07-28) over the app's own routes: tools, resources, prompts, skills, and its Server Card; each tool publishes its command-line name",
       "dependencies": [
-        "@modelcontextprotocol/server@^2.4.0"
+        "@modelcontextprotocol/server@^2.5.0"
       ],
       "registryDependencies": [
         "escalay/api-kit/core"
@@ -676,7 +677,7 @@
       "title": "People and sign-in",
       "description": "The owner and members of a deployment: passkey sign-in with an HttpOnly session cookie (hash stored), Access members matched to the team by email or domain, roles (owner, member), the team routes and MCP tools",
       "dependencies": [
-        "@simplewebauthn/server@^14.1.0"
+        "@simplewebauthn/server@^14.2.0"
       ],
       "registryDependencies": [
         "escalay/api-kit/db",

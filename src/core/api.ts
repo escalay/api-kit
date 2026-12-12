@@ -1,6 +1,6 @@
 /**
  * One call gives an app the whole standard: an `OpenAPIHono` whose every error is problem+json, every request has an
- * id, the OpenAPI 3.1 document at `/openapi.json` describes auth, tags and the agent guide, Scalar renders it at
+ * id, the OpenAPI 3.2 document at `/openapi.json` describes auth, tags and the agent guide, Scalar renders it at
  * `/docs`, `/problems/{code}` explains each error, and `/api/health` answers without a key. The app then adds its own
  * routes with `createRoute` and `app.openapi`.
  *
@@ -13,6 +13,7 @@
  * })
  * app.openapi(getAppRoute, (c) => c.json(appOf(c.req.valid('param').id), 200))
  */
+import { OpenApiGeneratorV32 } from '@asteasolutions/zod-to-openapi'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { Scalar } from '@scalar/hono-api-reference'
 import type { MiddlewareHandler } from 'hono'
@@ -279,8 +280,8 @@ export const createAgentApi = (config: AgentApiConfig) => {
     const key = `${originOf(c)} ${config.oauth?.issuerOf?.(c) ?? ''}`
     const kept = specs.get(key)
     if (kept !== undefined) return c.body(kept, 200, { 'content-type': 'application/json' })
-    const doc = app.getOpenAPI31Document({
-      openapi: '3.1.0',
+    const doc = new OpenApiGeneratorV32(app.openAPIRegistry.definitions).generateDocument({
+      openapi: '3.2.1',
       info: { title: config.title, version: config.version, description: config.description, ...(brand ? { 'x-logo': { url: originOf(c) + brand.logo, backgroundColor: brand.background, altText: brand.title }, ...(brand.termsUrl ? { termsOfService: brand.termsUrl } : {}) } : {}) },
       servers: [{ url: originOf(c), description: 'This server' }],
       security: [{ [SECURITY_SCHEME]: [] }, ...(config.oauth ? [{ oauth: [...DEFAULT_SCOPES] }] : [])],

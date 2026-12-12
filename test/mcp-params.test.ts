@@ -50,7 +50,7 @@ const shelvesApi = ({ spaces = 'none', seen = [] }: { spaces?: 'none' | 'before'
   app.openapi(recipesRoute('get'), (c) => c.json(answer(c.req.valid('param').shelf), 200))
   app.openapi(recipesRoute('post'), async (c) => {
     const { shelf } = c.req.valid('param')
-    shelves.set(shelf, [...(shelves.get(shelf) ?? []), (await c.req.json()).name])
+    shelves.set(shelf, [...(shelves.get(shelf) ?? []), (await c.req.json<{ name: string }>()).name])
     return c.json(answer(shelf), 200)
   })
   app.get('/api/shelves', (c) => c.json({ count: shelves.size }))

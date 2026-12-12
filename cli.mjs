@@ -613,8 +613,8 @@ const mergeCopy = (lock, modules, expected, statuses) => {
 const APP_MODULES = ['core', 'db', 'oauth', 'pagination', 'guide', 'mcp', 'brand', 'switches', 'testing']
 /** The browser parts the app preset's web/ starts with. */
 const WEB_APP_MODULES = ['switches-client', 'switches-react']
-const RUNTIME = { '@hono/node-server': '^2.1.8', tsx: '^4.23.15' }
-const DEV = { '@types/node': '^26.6.6', typescript: '^7.0.2', vitest: '^5.1.0' }
+const RUNTIME = { '@hono/node-server': '^2.1.11', tsx: '^4.23.15' }
+const DEV = { '@types/node': '^26.6.12', typescript: '^7.0.2', vitest: '^5.1.2' }
 /** What the Cloudflare side adds, at the versions the kit tests with. */
 const KIT_DEV = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8')).devDependencies
 const WORKERS_DEV = Object.fromEntries(['wrangler', '@cloudflare/vitest-plugin', '@cloudflare/workers-types'].map((name) => [name, KIT_DEV[name]]))
@@ -622,16 +622,16 @@ const WORKERS_DEV = Object.fromEntries(['wrangler', '@cloudflare/vitest-plugin',
  * The pnpm the kit is built with, pinned in each new app so its CI installs with the pnpm that wrote its lockfile.
  * Written here because `pnpm pack` drops `packageManager` from the published package.json; a test keeps it equal to ours.
  */
-const KIT_PACKAGE_MANAGER = 'pnpm@12.3.4'
-/** The newest compatibility date the pinned workerd is sure to know: the day its types were cut (`5.20261106.1` → `2026-11-06`). Today's date fails once it is ahead of that binary. */
-const COMPATIBILITY_DATE = KIT_DEV['@cloudflare/workers-types'].replace(/^\D*\d+\.(\d{4})(\d{2})(\d{2})\..*$/, '$1-$2-$3')
+const KIT_PACKAGE_MANAGER = 'pnpm@12.29.0'
+/** The installed workerd's date, verified in the starter test. */
+const COMPATIBILITY_DATE = '2026-12-08'
 /** The runtimes an app can run on: `node` (server.ts, a container), `cloudflare` (worker.ts, D1), or `both`. */
 const RUNTIMES = ['both', 'cloudflare', 'node']
 /** The linter and formatter every new app gets, at the versions the kit tests with. */
 const LINT_DEV = Object.fromEntries(['oxlint', 'oxfmt'].map((name) => [name, KIT_DEV[name]]))
 /** What the browser app of the `app` preset adds, at the versions the kit tests with. */
 const WEB_DEPS = Object.fromEntries(['@tanstack/react-query', '@tanstack/react-router', 'react', 'react-dom'].map((name) => [name, KIT_DEV[name]]))
-const WEB_DEV = Object.fromEntries(['@cloudflare/vite-plugin', '@tailwindcss/vite', '@tanstack/router-plugin', '@testing-library/react', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'happy-dom', 'tailwindcss', 'vite'].map((name) => [name, KIT_DEV[name]]))
+const WEB_DEV = Object.fromEntries(['@cloudflare/config', '@cloudflare/vite-plugin', '@tailwindcss/vite', '@tanstack/router-plugin', '@testing-library/react', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'happy-dom', 'tailwindcss', 'vite'].map((name) => [name, KIT_DEV[name]]))
 /**
  * The starting combinations: `api` is the kit's parts for an API with one example feature; `app` is that API with a
  * browser app beside it (web/: React, TanStack Router and Query, Tailwind), built by Vite and served by one Worker.
@@ -2666,7 +2666,7 @@ const commands = {
     const sorted = (deps) => Object.fromEntries(Object.entries(deps).sort())
     // What the Deploy to Cloudflare form says about each setting (kit button --check wants one for each it asks)
     const cloudflare = runtime === 'node' ? {} : { cloudflare: { bindings: DEPLOY_FORM } }
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ name, version: '0.1.0', private: true, type: 'module', packageManager: KIT_PACKAGE_MANAGER, engines: { node: '>=22.16.0' }, scripts: scriptsFor(runtime, preset), dependencies: sorted({ ...dependenciesOf(modules), ...runtimeDeps }), devDependencies: sorted(devDeps), ...cloudflare }, null, 2) + '\n')
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name, version: '0.1.0', private: true, type: 'module', packageManager: KIT_PACKAGE_MANAGER, engines: { node: '>=22.19.0' }, scripts: scriptsFor(runtime, preset, postgres), dependencies: sorted({ ...dependenciesOf(modules), ...runtimeDeps }), devDependencies: sorted(devDeps), ...cloudflare }, null, 2) + '\n')
     if (!flags.has('--bare')) addFeature(root, 'notes', { singular: 'note', next: false })
     else syncTryIt(root)
     console.log(`Made ${title} in ${relative(process.cwd(), root)} for ${runtime === 'both' ? 'Node and Cloudflare Workers' : runtime === 'node' ? 'Node' : 'Cloudflare Workers'}${preset === 'app' ? ', with a browser app in web/,' : ''} with kit ${VERSION} (${modules.join(', ')})`)
