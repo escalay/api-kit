@@ -53,7 +53,7 @@ const agentSharer = (caller: Extract<Caller, { kind: 'agent' }>, { root, mcpPath
  * sharerOf(spaceAgent, facts)                                                                          // null
  */
 export const sharerOf = (caller: Caller | undefined, facts: SharerFacts): Sharer | null => {
-  if (caller?.kind === 'key') return facts.fixedKeys.includes(caller.name) ? { kind: 'key', by: caller.name } : null
+  if (caller?.kind === 'key') return !caller.keyId && facts.fixedKeys.includes(caller.name) ? { kind: 'key', by: caller.name } : null
   if (caller?.kind === 'person') return personSharer(caller, facts.owner)
   if (caller?.kind === 'agent') return agentSharer(caller, facts)
   return null

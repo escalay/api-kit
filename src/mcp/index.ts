@@ -181,7 +181,7 @@ const declaresTasks = (ctx: { mcpReq?: { envelope?: Record<string, unknown> } } 
 }
 
 /** Who a task belongs to: the caller `mountMcp` authenticated (an OAuth agent by its client and grant). */
-const taskOwnerOf = (auth: AuthInfo | undefined) => `${auth?.clientId ?? 'anonymous'}/${String(auth?.extra?.grant ?? '-')}`
+const taskOwnerOf = (auth: AuthInfo | undefined) => auth?.extra?.keyId ? `stored-key:${auth.extra.keyId}` : `${auth?.clientId ?? 'anonymous'}/${String(auth?.extra?.grant ?? '-')}`
 
 type StoredTask = {
   owner: string
@@ -698,7 +698,7 @@ export const mountMcp = (app: Hono<any, any, any>, { path = '/mcp', factory, all
     if (rejected) return rejected
     const greeting = (await modernInitialize(c, factory, brandOf())) ?? (await unselectedCall(c, factory, brandOf()))
     if (greeting) return greeting
-    const caller = c.get('caller' as never) as { kind: string; name?: string; email?: string; client?: string; grant?: string } | undefined
+    const caller = c.get('caller' as never) as { kind: string; name?: string; keyId?: string; email?: string; client?: string; grant?: string } | undefined
     const authInfo: AuthInfo = {
       token: (c.req.header('authorization') ?? '').replace(/^bearer\s+/i, ''),
       // An OAuth agent by its client_id: the name is the one it gave itself, for display
@@ -708,6 +708,7 @@ export const mountMcp = (app: Hono<any, any, any>, { path = '/mcp', factory, all
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       // Tools call the routes in-process: pass the caller's credentials, and the public origin so links stay absolute
       extra: {
+        ...(caller?.keyId ? { keyId: caller.keyId } : {}),
         ...(caller?.grant ? { grant: caller.grant } : {}),
         ...(caller?.name ? { name: caller.name } : {}),
         // The mount path's parameters, read from the route: nothing a client sends can set them

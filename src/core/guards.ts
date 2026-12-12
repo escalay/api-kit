@@ -233,7 +233,8 @@ export const addressOf = (c: Context, trust?: AddressTrust): string => {
 
 /** Who the guards count: an OAuth agent by its client and grant (never the name it gave itself), else name or email, else the address. */
 const callerOf = (c: Context, trust?: AddressTrust) => {
-  const caller = c.get('caller' as never) as { kind: string; name?: string; email?: string; client?: string; grant?: string } | undefined
+  const caller = c.get('caller' as never) as { kind: string; name?: string; keyId?: string; email?: string; client?: string; grant?: string } | undefined
+  if (caller?.kind === 'key' && caller.keyId) return `stored-key:${caller.keyId}`
   if (caller?.kind === 'agent' && caller.client) return `agent:${caller.client}/${caller.grant ?? '-'}`
   return caller ? `${caller.kind}:${caller.name ?? caller.email}` : `ip:${addressOf(c, trust)}`
 }

@@ -64,7 +64,7 @@ export const roleOf = (db: Db) => async (email: string): Promise<Role | null> =>
  * other keys made through the API and other agents are not.
  */
 export const isAdmin = (caller: Caller | undefined, fixedKeys: string[] = []) =>
-  (caller?.kind === 'person' && caller.role === 'owner') || (caller?.kind === 'key' && fixedKeys.includes(caller.name)) || (caller?.kind !== 'person' && hasScope(caller, 'admin'))
+  (caller?.kind === 'person' && caller.role === 'owner') || (caller?.kind === 'key' && !caller.keyId && fixedKeys.includes(caller.name)) || (caller?.kind !== 'person' && hasScope(caller, 'admin'))
 
 /** Why an enrolment was given: the deployment was claimed, or an owner is recovering it. */
 export type EnrolmentPurpose = 'claim' | 'recovery'

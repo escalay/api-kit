@@ -769,6 +769,7 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ### Unreleased (after 1.46.1)
 
+- **Fixed:** A2A tasks, MCP tasks and replay records now use the ID of an issued key. Reusing a name no longer shares old results. Update core, keys and the relays together. Finish pending tasks and reconcile writes before switching, as old name-based records will no longer match. Custom `storedKeys` callbacks should return a stable `keyId`.
 - `kit add keys --wire` registers the routes and tools. The generated lookup caches missed hashes briefly. Issued keys still check the database on every use.
 
 ### 1.44.0

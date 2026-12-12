@@ -182,6 +182,7 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
 - An authorization server with `clientIdMetadata` resolves HTTPS client IDs through the app's trusted resolver.
   Check the document ID, public client type and callback before consent and again at approval. Keep registration
   available for older clients. A stored-key lookup may cache misses. Recheck a valid key on every request.
+  Bind tasks and replay records to a stored key's immutable ID. Reusing its display name grants no prior state.
 - **Agents that get their own token (optional, `oauth.ts`):** the app is its own OAuth server. MCP clients follow the
   401's `resource_metadata` to `/.well-known/oauth-protected-resource[/mcp]`, register (RFC 7591, public clients), and
   send the owner to `/oauth/authorize` (code + PKCE S256); other agents follow `/auth.md` (anonymous or by email),

@@ -150,7 +150,8 @@ export const mountA2A = (app: Hono<any, any, any>, config: A2AConfig) => {
 
   /** Whose tasks these are: an OAuth agent by its client and grant (as the guards key it), never by its display name. */
   const ownerOf = (c: Context) => {
-    const caller = c.get('caller' as never) as { kind: string; name?: string; email?: string; client?: string; grant?: string } | undefined
+    const caller = c.get('caller' as never) as { kind: string; name?: string; keyId?: string; email?: string; client?: string; grant?: string } | undefined
+    if (caller?.kind === 'key' && caller.keyId) return `stored-key:${caller.keyId}`
     if (caller?.kind === 'agent' && caller.client) return `agent:${caller.client}/${caller.grant ?? '-'}`
     return `${caller?.kind ?? 'anonymous'}:${caller?.name ?? caller?.email ?? ''}`
   }

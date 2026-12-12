@@ -119,7 +119,7 @@ describe.runIf(address)('PostgreSQL', () => {
     const now = new Date().toISOString()
     const keys = keysRepo(db)
     await keys.create({ id: 'key-1', name: 'reader', hash: 'test-hash', start: 'test', createdAt: now, createdBy: 'owner', lastUsedAt: null, scopes: 'read' })
-    expect(await keys.nameOf('test-hash')).toEqual({ name: 'reader', scopes: ['read'] })
+    expect(await keys.nameOf('test-hash')).toEqual({ keyId: 'key-1', name: 'reader', scopes: ['read'] })
     const people = peopleRepo(db)
     await people.add({ id: 'owner', email: 'owner@example.test', role: 'owner', createdAt: now, lastSeenAt: null, name: null })
     await people.addPasskey({ id: 'pass', personId: 'owner', publicKey: 'fixture', counter: 4_000_000_000, transports: ['usb'], deviceType: 'singleDevice', backedUp: true, rpId: 'example.test', name: null, createdAt: now, lastUsedAt: null })

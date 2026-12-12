@@ -106,6 +106,7 @@ sequenceDiagram
 ## Limits
 
 - `storedKeysOf(db, { missTtlMs, maxMisses })` can keep up to 2,000 missed hashes. The default TTL is zero.
+- Each issued key owns its tasks and replay records by `keyId`. Revoking a key frees its name for a new key with a different ID.
 - One lookup by hash per request with a made key; its last use is written at most once an hour.
 - Node and Workers, on any database `openDb` opens.
 
