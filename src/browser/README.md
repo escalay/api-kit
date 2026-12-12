@@ -165,6 +165,8 @@ sequenceDiagram
 - The clients use the page's own sign-in (same-origin cookies); a failure is a typed error with the API's `detail`.
 - Typechecked with bundler resolution (`tsconfig.web.json`).
 - `useFeature` says `on: false` until the list arrived (`ready`), so a switchable screen never flashes in and out.
+- `createBoardsClient` collects every page for `list` and `get`, following only the cursor on the original route.
+  A repeated cursor stops the read with `BoardsError`.
 - Build and read board refs with `boardRef` / `parseBoardRef` (copied with `boards-client`).
 - An invite's code is in the answer that made it and nowhere else: the hook keeps it in no state, a list never
   carries it, and a retry with the same Idempotency-Key is a `ShownOnceError` saying which invite was made.

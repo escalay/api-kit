@@ -17,6 +17,7 @@
  * mcpServerFactory({ tools: [...boardTools({ noun: 'recipes', label: (recipe) => recipe.title }), …], … })
  */
 import type { OpenAPIHono, z } from '@hono/zod-openapi'
+import type { Caller } from '../core/auth.js'
 import { migrate, type Db } from '../db/index.js'
 import { boardHandlers } from './handlers.js'
 import { boardsRepo } from './repo.js'
@@ -34,6 +35,10 @@ export type BoardsConfig = {
   path?: string
   /** The app's database (`openDb`); the boards tables are migrated into it. */
   db: Db
+  /** Map the authenticated caller to a stable owner ID. A missing mapping denies access. */
+  ownerOf?: (caller: Caller) => string | null | Promise<string | null>
+  /** Default number of boards or items to return, 1–200. Without it an unpaged request returns all. */
+  pageSize?: number
   /** The OpenAPI schema of an item's card. */
   item: z.ZodTypeAny
   /** A ref → the app's card for it, or null when it left the catalog; a promise of either when it is looked up. */
@@ -52,9 +57,14 @@ export type BoardsConfig = {
  * Registers the board routes on the app, after migrating the boards tables. Call it after `createAgentApi`.
  */
 export const registerBoards = async (app: OpenAPIHono, config: BoardsConfig) => {
+  if (config.pageSize !== undefined && (!Number.isInteger(config.pageSize) || config.pageSize < 1 || config.pageSize > 200))
+    throw new Error('registerBoards: pageSize must be an integer from 1 to 200')
   await migrate(config.db, 'boards', BOARDS_MIGRATIONS)
+  const repo = boardsRepo(config.db)
+  if (config.ownerOf && (await repo.list(undefined, { limit: 1 })).length)
+    throw new Error('registerBoards: assign each existing board with boardsRepo(db).assignOwner(id, ownerId) before enabling ownerOf')
   const routes = boardRoutes(config)
-  const handle = boardHandlers(config, boardsRepo(config.db))
+  const handle = boardHandlers(config, repo)
   app.openapi(routes.list, handle.list)
   app.openapi(routes.create, handle.create)
   app.openapi(routes.get, handle.get)

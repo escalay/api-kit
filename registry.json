@@ -576,7 +576,8 @@
       "description": "The owner's collections of the app's items: boards with notes in SQLite, their routes (idempotent saves, where an item is saved, optional suggestions) and MCP tools",
       "registryDependencies": [
         "escalay/api-kit/db",
-        "escalay/api-kit/mcp"
+        "escalay/api-kit/mcp",
+        "escalay/api-kit/pagination"
       ],
       "files": [
         {

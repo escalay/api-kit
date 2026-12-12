@@ -2,6 +2,7 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { EXAMPLE_ORIGIN, HAL_JSON, LinksSchema } from '../core/hal.js'
 import { problemResponses } from '../core/problem.js'
+import { cursorQuery } from '../pagination/index.js'
 import type { BoardsConfig } from './index.js'
 import { BOARD_REF } from './refs.js'
 
@@ -37,13 +38,17 @@ export const boardRoutes = (config: BoardsConfig) => {
   const SuggestionsSchema = z.object({ count: z.number().int(), _links: LinksSchema, _embedded: z.object({ items: z.array(config.item) }) }).openapi('BoardSuggestions', { description: 'Items like those on a board, best first.', example: { count: config.itemExample === undefined ? 0 : 1, _links: { self: { href: `${EXAMPLE_ORIGIN}${path}/${boardId}/suggestions` } }, _embedded: { items: config.itemExample === undefined ? [] : [config.itemExample] } } })
   const id = z.string().min(1).max(80).openapi({ description: 'The board’s id.', example: '0b2e4c1a-5d1f-4b3e-9a51-7c8f2e6d1a90' })
   const ref = z.string().regex(config.refPattern ?? BOARD_REF).openapi({ description: 'The item’s ref, e.g. `' + config.refExample + '`.', example: config.refExample })
+  const paging = {
+    limit: z.coerce.number().int().min(1).max(200).optional().openapi({ description: `How many per page (1–200, default ${config.pageSize ?? 'all'}).`, example: 20 }),
+    cursor: cursorQuery,
+  }
   const ok = <Schema extends z.ZodTypeAny>(description: string, schema: Schema) => ({ content: { [HAL_JSON]: { schema } }, description })
 
   return {
     list: createRoute({
       method: 'get', path, operationId: 'listBoards', tags: [tag], summary: 'Boards', description: 'Every board with how many items it holds, most recently changed first. `item` keeps only the boards that hold that item (to show where something is saved).',
-      request: { query: z.object({ item: ref.optional().openapi({ description: 'Only boards holding this ref.' }) }) },
-      responses: { 200: ok('Boards.', BoardListSchema), ...problemResponses(400, 401) },
+      request: { query: z.object({ item: ref.optional().openapi({ description: 'Only boards holding this ref.' }), ...paging }) },
+      responses: { 200: ok('Boards.', BoardListSchema), ...problemResponses(400, 401, 403) },
     }),
     create: createRoute({
       method: 'post', path, operationId: 'createBoard', tags: [tag], summary: 'Make a board', description: 'A new, empty board with a name and what it is for. Answers 201 with its address in `Location`.',
@@ -51,9 +56,9 @@ export const boardRoutes = (config: BoardsConfig) => {
       responses: { 201: ok('The new board.', BoardSchema), ...problemResponses(400, 401, 403) },
     }),
     get: createRoute({
-      method: 'get', path: `${path}/{id}`, operationId: 'getBoard', tags: [tag], summary: 'One board with its items', description: 'A board and everything on it, newest first, each with its note and the item’s card (null if it left the catalog).',
-      request: { params: z.object({ id }) },
-      responses: { 200: ok('The board.', BoardSchema), ...problemResponses(401, 404) },
+      method: 'get', path: `${path}/{id}`, operationId: 'getBoard', tags: [tag], summary: 'One board with its items', description: 'A board and its items, newest first. Follow _links.next for more. Each entry has a note and the item’s card (null if it left the catalog).',
+      request: { params: z.object({ id }), query: z.object(paging) },
+      responses: { 200: ok('The board.', BoardSchema), ...problemResponses(400, 401, 403, 404) },
     }),
     update: createRoute({
       method: 'patch', path: `${path}/{id}`, operationId: 'updateBoard', tags: [tag], summary: 'Rename or describe a board', description: 'Changes a board’s name, its description, or both.',
@@ -78,7 +83,7 @@ export const boardRoutes = (config: BoardsConfig) => {
     suggestions: createRoute({
       method: 'get', path: `${path}/{id}/suggestions`, operationId: 'listBoardSuggestions', tags: [tag], summary: 'More like what is on a board', description: 'Items like the ones on the board, best first, leaving out what is already on it. Free.',
       request: { params: z.object({ id }), query: z.object({ limit: z.coerce.number().int().min(1).max(100).default(24).openapi({ description: 'At most this many (1–100, default 24).' }) }) },
-      responses: { 200: ok('Suggestions.', SuggestionsSchema), ...problemResponses(400, 401, 404) },
+      responses: { 200: ok('Suggestions.', SuggestionsSchema), ...problemResponses(400, 401, 403, 404) },
     }),
   }
 }

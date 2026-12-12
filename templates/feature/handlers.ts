@@ -28,13 +28,14 @@ export const __camel__Handlers = (repo: __Pascal__Repo, parents: { get: (id: str
     const query = c.req.valid('query')
     const { __parent_param__ } = c.req.valid('param') // feature:under
     await parentOf(__parent_param__) // feature:under
-    const rows = await repo.list({ after: decodeCursor(query.cursor, PositionSchema), limit: query.limit }) // feature:flat
-    const rows = await repo.list({ after: decodeCursor(query.cursor, PositionSchema), limit: query.limit, __parent_param__ }) // feature:under
+    const scope = { path: c.req.path, sortBy: 'createdAt', order: 'desc' } as const
+    const after = decodeCursor(query.cursor, PositionSchema, scope)
+    const rows = await repo.list({ after, limit: query.limit }) // feature:flat
+    const rows = await repo.list({ after, limit: query.limit, __parent_param__ }) // feature:under
     const last = rows[query.limit - 1]
     const origin = originOf(c)
     const next = rows.length > query.limit && last ? { createdAt: last.createdAt, id: last.id } : null
-    return c.json(pageOf({ origin, path: PATH, query, name: '__camel__', items: rows.slice(0, query.limit).map((row) => cardOf(origin, row)), next }), 200) // feature:flat
-    return c.json(pageOf({ origin, path: pathUnder(__parent_param__), query, name: '__camel__', items: rows.slice(0, query.limit).map((row) => cardOf(origin, row)), next }), 200) // feature:under
+    return c.json(pageOf({ origin, path: scope.path, scope, query, name: '__camel__', items: rows.slice(0, query.limit).map((row) => cardOf(origin, row)), next }), 200)
   }
   const get: RouteHandler<Routes['get']> = async (c) => c.json(cardOf(originOf(c), await rowOf(c.req.valid('param').id)), 200)
   const create: RouteHandler<Routes['create']> = async (c) => {

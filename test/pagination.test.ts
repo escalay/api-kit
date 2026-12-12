@@ -2,7 +2,7 @@ import { z } from '@hono/zod-openapi'
 import { and, asc, desc, eq, gt, lt, or } from 'drizzle-orm'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vitest'
-import { decodeCursor, encodeCursor, migrate, ProblemError, testDb, type Db } from '../src/index.js'
+import { decodeCursor, encodeCursor, migrate, pageOf, ProblemError, testDb, type Db } from '../src/index.js'
 
 // The pagination README's keyset example, as written
 const recipes = sqliteTable('recipes', { id: text('id').primaryKey(), name: text('name').notNull(), createdAt: text('created_at').notNull() })
@@ -26,11 +26,11 @@ const recipesAfter = (db: Db, { sortBy, order, after, limit }: { sortBy: SortBy;
 }
 
 const pageAt = async (db: Db, query: { sortBy: SortBy; order?: 'asc' | 'desc'; cursor?: string; limit: number }) => {
-  const sort = `${query.sortBy}:${query.order ?? ''}`
-  const after = decodeCursor(query.cursor, z.object({ sort: z.literal(sort), sortValue: z.string(), id: z.string() }))
+  const scope = { path: '/api/recipes', sortBy: query.sortBy, order: query.order ?? SORTS[query.sortBy].natural }
+  const after = decodeCursor(query.cursor, z.object({ sortValue: z.string(), id: z.string() }), scope)
   const rows = await recipesAfter(db, { sortBy: query.sortBy, order: query.order, after, limit: query.limit })
   const last = rows[query.limit - 1]
-  return { items: rows.slice(0, query.limit), next: rows.length > query.limit && last ? { sort, sortValue: SORTS[query.sortBy].valueOf(last), id: last.id } : null }
+  return { items: rows.slice(0, query.limit), next: rows.length > query.limit && last ? encodeCursor({ sortValue: SORTS[query.sortBy].valueOf(last), id: last.id }, scope) : undefined }
 }
 
 describe('pagination', () => {
@@ -50,7 +50,7 @@ describe('pagination', () => {
         do {
           const page = await pageAt(db, { sortBy, order, cursor, limit: 4 })
           seen.push(...page.items.map((row) => row.id))
-          cursor = page.next ? encodeCursor(page.next) : undefined
+          cursor = page.next
         } while (cursor)
         expect(seen, `${sortBy} ${order ?? 'natural'}`).toEqual(expected)
       }
@@ -58,7 +58,21 @@ describe('pagination', () => {
 
   it('refuses a cursor made under another sort (a 400 bad_request)', async () => {
     const db = await testDb()
-    const cursor = encodeCursor({ sort: 'name:', sortValue: 'soup', id: 'r01' })
+    const cursor = encodeCursor({ sortValue: 'soup', id: 'r01' }, { path: '/api/recipes', sortBy: 'name', order: 'asc' })
     await expect(pageAt(db, { sortBy: 'newest', cursor, limit: 4 })).rejects.toMatchObject({ code: 'bad_request' } satisfies Partial<ProblemError>)
+  })
+
+  it('scopes a next link to its route, ordering, filter and owner without exposing the owner', () => {
+    const scope = { path: '/api/recipes', sortBy: 'name', order: 'asc', filter: 'soup', owner: 'chef@example.test' } as const
+    const schema = z.object({ id: z.string() })
+    const next = { id: 'a2' }
+    const page = pageOf({ origin: 'https://test.invalid', path: scope.path, name: 'recipes', query: { limit: 1 }, items: [next], next, scope })
+    const cursor = new URL(page._links.next!.href).searchParams.get('cursor')!
+    expect(decodeCursor(cursor, schema, scope)).toEqual(next)
+    expect(Buffer.from(cursor, 'base64url').toString()).not.toContain(scope.owner)
+    for (const change of [{ path: '/api/menu' }, { order: 'desc' as const }, { owner: 'other' }, { filter: 'salad' }])
+      expect(() => decodeCursor(cursor, schema, { ...scope, ...change })).toThrow(ProblemError)
+    expect(() => decodeCursor(encodeCursor(next), schema, scope)).toThrow(ProblemError)
+    expect(decodeCursor('eyJpZCI6ImEyIn0', schema)).toEqual(next)
   })
 })
