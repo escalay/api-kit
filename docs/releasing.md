@@ -4,6 +4,36 @@ How an npm package gets from a merged pull request to the registry with no manua
 any pnpm repo: `npx shadcn add escalay/api-kit/npm-release` copies it (the workflow, the release-please files, the
 check and this page).
 
+## Supported kit versions
+
+The latest stable release of `@escalay/kit` and `create-escalay` receives fixes and protocol updates.
+Each generator installs the matching CLI as an exact development dependency. Apps own their copied files.
+Older copies keep running on their own schedules. There are no separate maintenance branches or automatic backports.
+
+1. Choose a target in a branch. Review the kit Dependabot PR or run `pnpm add -D -E @escalay/kit@<version>`.
+2. Run `pnpm exec kit doctor --json` to compare the installed copy to that target. Read `pnpm exec kit upgrading` and review `pnpm exec kit diff --patch`.
+3. Apply the [upgrade](https://github.com/escalay/api-kit/blob/main/docs/upgrading.md#taking-a-new-version).
+   Commit the source, kit record, manifest and lockfile together after `pnpm gate`. Review starter configuration separately.
+
+For an existing app, compare `node_modules/@escalay/kit/templates/app/github/` with `.github/`.
+Copy the deployment workflows together if you want to enable them. Preserve your jobs and environment names.
+`pnpm exec kit update --scaffold` adopts exact matches and leaves untracked customizations alone.
+Review the new `ci.yml` and `dependabot.yml` together. In a monorepo, point their paths and working directory at the app.
+
+## Upgrade notes in api-kit
+
+For a breaking change or new wiring, include a trailer for each affected part at the end of the **squash commit**.
+Keep one action per line, separated from the commit body by a blank line. For example, a migration could use the following trailer.
+
+```text
+Upgrade: db: Apply the new database migration before starting the Worker.
+```
+
+On the release branch, fetch the previous tag and run `pnpm upgrade:notes` after release-please updates the changelog.
+Review the result in `docs/upgrades/<version>.md` and the finalized headings in `docs/upgrading.md`.
+Commit those changes on the release branch, then run `pnpm upgrade:notes --check`. Repeat if the release branch changes.
+Only the kit repository needs this step. The generic npm workflow also works in repositories without kit parts.
+
 ## How a change becomes a release
 
 1. **A pull request with a Conventional Commit title.** CI checks the title, because it becomes the commit.
@@ -11,7 +41,7 @@ check and this page).
 3. **The release pull request.** `release.yml` runs release-please on every push to `main`. It opens, and keeps
    current, one pull request titled `chore(main): release X.Y.Z`: the version bumps and `CHANGELOG.md`.
    `feat` raises the minor version, `fix` and `perf` the patch, a `!` after the type the major.
-4. **Merge it when you want to release.** That is the only decision a person makes.
+4. **Merge it when you want to release.** In api-kit, first check the upgrade notes above and wait for the release branch to pass CI.
 5. **Publish.** The same workflow tags `vX.Y.Z`, drafts the GitHub release, then typechecks and tests the tagged
    commit, packs every public package, publishes each to npm, waits until npm serves them, runs
    `scripts/release-smoke.sh X.Y.Z` when the repo has one, attaches the tarballs and publishes the GitHub release.

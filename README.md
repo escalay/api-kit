@@ -30,12 +30,12 @@ survives a restart. `pnpm test:docker` tests the Node starter from the packed ki
 npm create escalay@latest my-api                 # the `api` preset, with an example `notes` feature, installed, formatted, migrations written
 cd my-api && pnpm test && pnpm dev               # http://localhost:4400/docs, /llms.txt, /mcp
 npx skills add escalay/api-kit -y                # your coding agent's skills: api-kit-build (parts, a newer kit), api-kit-feature, api-kit-review, api-kit-cli, api-kit-skills
-npx @escalay/kit feature recipes --fields "name:string minutes:int tags:string[]"   # a new feature folder, its own fields, listed and tested
-npx @escalay/kit sdk                             # a typed TypeScript client in sdk/, a method per operation
-npx @escalay/kit mcp size                        # each MCP toolset's tools and what a model reads of them
-gh repo create my-api --private --source . --push && npx @escalay/kit repo apply   # CI runs; the repository set up as §20 says
-npx @escalay/kit button --check && npx @escalay/kit button --write                 # the Deploy to Cloudflare button, ready and in the README
-pnpm add -D @resvg/resvg-js && npx @escalay/kit brand    # brand/ (a monogram to start) rendered: favicon, PNG icons, OG card
+pnpm exec kit feature recipes --fields "name:string minutes:int tags:string[]"   # a new feature folder, its own fields, listed and tested
+pnpm exec kit sdk                             # a typed TypeScript client in sdk/, a method per operation
+pnpm exec kit mcp size                        # each MCP toolset's tools and what a model reads of them
+gh repo create my-api --private --source . --push && pnpm exec kit repo apply   # CI runs; the repository set up as §20 says
+pnpm exec kit button --check && pnpm exec kit button --write                 # the Deploy to Cloudflare button, ready and in the README
+pnpm add -D @resvg/resvg-js && pnpm exec kit brand    # brand/ (a monogram to start) rendered: favicon, PNG icons, OG card
 ```
 
 For PostgreSQL, pass `-- --database postgres` to `npm create escalay@latest my-api`. Node uses
@@ -47,7 +47,13 @@ pre-push hook running `pnpm gate` (what CI runs), and Node and pnpm pinned; its 
 `npm create escalay@latest my-api -- --runtime node --title "My API"` passes flags on: `--runtime both|cloudflare|node`
 (default `both`), `--preset api`, `--bare` (no example feature), `--no-git`, `--no-install` (leaves `pnpm install`,
 `format` and `migrations` to you), `--yes` (it never asks; accepted for scripts); `-- --help` lists them.
-`--preset selfhosted` is not built yet: it arrives with `escalay/selfhost-kit`.
+Choose `--preset api` for Node, Workers or both. `--preset app` adds a browser app on Workers only.
+For Docker, use `--preset api --runtime node`. The name `selfhosted` is reserved.
+[ADR 0002](docs/decisions/0002-node-and-workers.md) explains the runtime choices.
+
+New apps pin the kit CLI in `devDependencies`. Use `pnpm exec kit` in that app.
+To set up manual releases, see [staging and production deployments](docs/deploying.md).
+The workflows can publish a Worker, a container image or a GitHub release.
 
 On Workers, `pnpm run deploy:env` deploys with the account id, database ids and settings taken from the environment
 (a secret store's `run`), so a repository that may go public holds none of them. Every app also ships a developer
@@ -157,19 +163,22 @@ the parts depend on each other, and which parts a goal takes, in the order they 
 
 ## Add parts to an existing app
 
-For an app made by `kit init`, run `npx @escalay/kit add keys telemetry a2a --wire --skills notes`.
+If the app has no local CLI, choose a [supported version](docs/releasing.md#supported-kit-versions)
+with `pnpm add -D -E @escalay/kit@<version>`. Run the kit commands in that package.
+
+For an app made by `kit init`, run `pnpm exec kit add keys telemetry a2a --wire --skills notes`.
 This registers key management, a local report preview and a read-only A2A skill for notes. Replace
 `notes` with a feature you generated. The other wiring options are `people`, `setup`, `boards --items <feature>`
 and `sharing --spaces <feature>`.
 
 ```bash
-npx @escalay/kit add core db oauth guide mcp testing --dir apps/api/src/kit --install
-npx @escalay/kit list                                # parts, what they need, what's installed
-npx @escalay/kit doctor --dir apps/api/src/kit       # missing, edited, behind: one line each with its fix; exits 1
-npx @escalay/kit doctor --keep core/guards.ts        # an edit the team keeps: noted, no longer failing
-npx @escalay/kit upgrading --dir apps/api/src/kit   # what changed for your parts since kit.json's version
-npx @escalay/kit diff --dir apps/api/src/kit --patch # before upgrading
-npx @escalay/kit update --dir apps/api/src/kit       # never overwrites your edits without --force
+pnpm exec kit add core db oauth guide mcp testing --dir apps/api/src/kit --install
+pnpm exec kit list                                # parts, what they need, what's installed
+pnpm exec kit doctor --dir apps/api/src/kit       # missing, edited, behind: one line each with its fix; exits 1
+pnpm exec kit doctor --keep core/guards.ts        # an edit the team keeps: noted, no longer failing
+pnpm exec kit upgrading --dir apps/api/src/kit   # what changed for your parts since kit.json's version
+pnpm exec kit diff --dir apps/api/src/kit --patch # before upgrading
+pnpm exec kit update --dir apps/api/src/kit       # never overwrites your edits without --force
 ```
 
 What changes for an app between versions, part by part: [docs/upgrading.md](docs/upgrading.md). How `update` treats
@@ -182,8 +191,8 @@ The browser parts go into the frontend. Either a kit of their own, or, in a repo
 (relative to `--dir`, remembered in `kit.json`) so one `kit.json` tracks the server and browser files:
 
 ```bash
-npx @escalay/kit add search-react --dir apps/web/src/search
-npx @escalay/kit add boards boards-react --dir src/kit --web-dir ../web
+pnpm exec kit add search-react --dir apps/web/src/search
+pnpm exec kit add boards boards-react --dir src/kit --web-dir ../web
 ```
 
 ### One part with the shadcn CLI
@@ -194,13 +203,13 @@ files land in `src/kit/<part>/`, so no `components.json` is needed; parts it req
 ```bash
 npx shadcn add escalay/api-kit/pagination          # core comes with it
 npx shadcn add escalay/api-kit/vector-search-ui    # the search block; needs shadcn's button and input
-npx @escalay/kit adopt                             # then write kit.json from what is on disk
+pnpm exec kit adopt                             # then write kit.json from what is on disk
 ```
 
 The shadcn CLI writes no record, so run `adopt` once (or `doctor --adopt`): it records every part found in `--dir`
 and writes the generated `index.ts`. A file you already changed shows as edited.
 
-Use `kit doctor --json` in CI. Check `kit update --help` before using the new flags with an older CLI.
+Use `pnpm exec kit doctor --json` in CI. A separate Dependabot PR proposes the next kit version. Check the generated patch before merging. Check `kit update --help` before using the new flags with an older CLI.
 `kit update --merge` prints a patch and leaves the app unchanged. [Review and apply it](docs/upgrading.md#taking-a-new-version).
 `kit update --scaffold` updates only unchanged tracked workflows, the pre-push hook and Dockerfile.
 
@@ -220,7 +229,7 @@ owner can also approve an app at a space, list and remove members, and invite on
 [docs/STANDARD.md §23](docs/STANDARD.md#23-sharing); wiring: [its README](src/sharing/README.md).
 
 ```bash
-npx @escalay/kit add sharing --dir src/kit --install
+pnpm exec kit add sharing --dir src/kit --install
 ```
 
 ## Using it with agents
