@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.0](https://github.com/escalay/api-kit/compare/v1.46.1...v1.47.0) (2026-12-12)
+
+
+### New
+
+* run all kit parts in Docker and add PostgreSQL support ([ffff835](https://github.com/escalay/api-kit/commit/ffff835fdb57518f24ec423121f0181c9cfe93de))
+
 ## [1.46.1](https://github.com/escalay/api-kit/compare/v1.46.0...v1.46.1) (2026-12-01)
 
 
