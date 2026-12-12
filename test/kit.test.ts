@@ -2407,7 +2407,7 @@ describe('the copy-in CLI', () => {
       expect(await read('wrangler.jsonc')).toContain('"assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/*", "!/app/*"] },')
       expect(await read('wrangler.jsonc')).not.toMatch(/account_id": "[0-9a-f]/)
       expect(manifest.scripts.check).toMatch(/scripts\/migrations\.ts --check && vite build$/)
-      expect((await read('AGENTS.md')).split('\n').filter((line) => line.startsWith('- `pnpm gate`'))).toEqual(['- `pnpm gate` is everything CI runs: `pnpm check` (types, lint, format, `migrations/` and the build) and `pnpm test`.'])
+      expect((await read('AGENTS.md')).split('\n').filter((line) => line.startsWith('- `pnpm gate`'))).toEqual(['- `pnpm gate` runs `pnpm check` (types, lint, format, `migrations/` and the build) and `pnpm test`.'])
       expect(await read('src/app.ts')).toContain("    home: 'app',\n")
       expect(await read('web/routes/index.tsx')).toContain('>Desk</h1>')
       const agents = await read('AGENTS.md')

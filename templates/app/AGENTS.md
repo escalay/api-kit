@@ -59,9 +59,9 @@ first feature in `src/features/index.ts`.
 
 ## How changes ship
 
-- `pnpm gate` runs the local checks: `pnpm check` (types, lint, format) and `pnpm test`. <!-- runtime:node-only -->
-- `pnpm gate` runs the local checks: `pnpm check` (types, lint, format, `migrations/`) and `pnpm test`. <!-- preset:api --> <!-- runtime:workers -->
-- `pnpm gate` runs the local checks: `pnpm check` (types, lint, format, `migrations/` and the build) and `pnpm test`. <!-- preset:app -->
+- `pnpm gate` runs `pnpm check` (types, lint, format) and `pnpm test`. <!-- runtime:node-only -->
+- `pnpm gate` runs `pnpm check` (types, lint, format, `migrations/`) and `pnpm test`. <!-- preset:api --> <!-- runtime:workers -->
+- `pnpm gate` runs `pnpm check` (types, lint, format, `migrations/` and the build) and `pnpm test`. <!-- preset:app -->
   `git push` runs it first (`.githooks/pre-push`; `--no-verify` skips it once). When it fails: `pnpm format`,
   `pnpm migrations` (Workers), then the error it names.
 - A change goes in through a pull request whose title is a Conventional Commit (`feat: add notes`,
