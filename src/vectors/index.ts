@@ -14,7 +14,7 @@
  * @example
  * const embedder = createEmbedder({ apiKey: process.env.OPENROUTER_API_KEY! })
  * await embedMissing({ file: 'vectors/meaning.jsonl', items: notes.map((note) => ({ key: note.id, content: documentText(note.client, [note.industry]) })), embed: embedder.documents })
- * const meaning = vectorSpace(await readLedger('vectors/meaning.jsonl'))
+ * const meaning = await readVectorSpace('vectors/meaning.jsonl')
  * standouts(meaning, await embedder.query('a fox made of triangles'), { limit: 24 })
  */
 import { createHash } from 'node:crypto'
@@ -131,13 +131,24 @@ const inBatches = async (apiKey: string, fetchImpl: typeof fetch, inputs: Embedd
  */
 export const createEmbedder = ({ apiKey, fetchImpl = fetch, cacheSize = 500 }: { apiKey: string; fetchImpl?: typeof fetch; cacheSize?: number }) => {
   const cache = new Map<string, Float32Array>()
+  const pending = new Map<string, Promise<Float32Array>>()
   const cached = async (id: string, input: EmbeddingInput) => {
-    const hit = cache.get(id)
+    const hit = cache.get(id) ?? pending.get(id)
     if (hit) return hit
-    const [vector] = (await embedRequest(apiKey, [input], fetchImpl)).vectors
-    if (cache.size >= cacheSize) cache.delete(cache.keys().next().value!)
-    cache.set(id, vector!)
-    return vector!
+    const request = embedRequest(apiKey, [input], fetchImpl).then(({ vectors }) => {
+      const vector = vectors[0]!
+      if (cacheSize > 0) {
+        if (cache.size >= cacheSize) cache.delete(cache.keys().next().value!)
+        cache.set(id, vector)
+      }
+      return vector
+    })
+    pending.set(id, request)
+    try {
+      return await request
+    } finally {
+      pending.delete(id)
+    }
   }
   return {
     /** Documents (`documentText`) → vectors in order, 100 per request. */
@@ -155,33 +166,43 @@ export type Embedder = ReturnType<typeof createEmbedder>
 
 // ---- Ledgers: one JSONL per space, append-only, the last line per key wins ----
 
-/** A ledger's lines by key, and its torn last line (a crash mid-append) when it has one: its number and byte offset. */
-type ParsedLedger = { ledger: Map<string, LedgerLine>; torn: { line: number; at: number } | null }
+type TornLine = { line: number; at: number }
 
-/**
- * Reads a ledger's text. A line that isn't JSON with only empty lines after it is torn (a write cut short) and left
- * out; any other line that isn't JSON is damage, never made by appending, so it throws with its number.
- */
-const parseLedger = (file: string, text: string): ParsedLedger => {
-  const lines = text.split('\n')
-  const ledger = new Map<string, LedgerLine>()
+/** Scan without retaining the file. Only a malformed final line can be the result of an interrupted append. */
+const scanLedger = async (file: string, visit: (entry: LedgerLine, line: number) => void): Promise<{ torn: TornLine | null; unended: boolean }> => {
+  const handle = await open(file, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+    return null
+  })
+  if (!handle) return { torn: null, unended: false }
+  let torn: TornLine | null = null
   let at = 0
-  for (const [index, line] of lines.entries()) {
-    if (line) {
+  let line = 0
+  const consume = (text: string) => {
+    line++
+    if (text.trim()) {
+      if (torn) throw new Error(`${file}: line ${torn.line} is not a ledger line. Restore the file from its copy.`)
+      let parsed: LedgerLine
       try {
-        const parsed = JSON.parse(line) as LedgerLine
-        ledger.set(parsed.key, parsed)
+        parsed = JSON.parse(text)
       } catch {
-        const isLast = lines.slice(index + 1).every((after) => !after)
-        if (!isLast) throw new Error(`${file}: line ${index + 1} is not a ledger line. Appending never makes one, so the file was damaged: restore it from its copy.`)
-        return { ledger, torn: { line: index + 1, at } }
+        torn = { line, at }
+        return
       }
+      if (typeof parsed?.key !== 'string' || typeof parsed.hash !== 'string' || typeof parsed.vector !== 'string') throw new Error(`${file}: line ${line} is not a ledger line.`)
+      visit(parsed, line)
     }
-    at += Buffer.byteLength(line) + 1
+    at += Buffer.byteLength(text) + 1
   }
-  return { ledger, torn: null }
+  let pending = ''
+  for await (const chunk of handle.createReadStream({ encoding: 'utf8' })) {
+    const lines = (pending + chunk).split('\n')
+    pending = lines.pop()!
+    for (const text of lines) consume(text)
+  }
+  if (pending) consume(pending)
+  return { torn, unended: Boolean(pending) }
 }
-
 const tornWarning = (file: string, torn: { line: number }) => `${file}: line ${torn.line} is torn (a write cut short) and left out; the next embedMissing drops it and embeds its item again.`
 
 /**
@@ -189,11 +210,35 @@ const tornWarning = (file: string, torn: { line: number }) => `${file}: line ${t
  * @example const ledger = await readLedger('vectors/look.jsonl')
  */
 export const readLedger = async (file: string): Promise<Map<string, LedgerLine>> => {
-  const { ledger, torn } = parseLedger(file, await readFile(file, 'utf8').catch(() => ''))
+  const ledger = new Map<string, LedgerLine>()
+  const { torn } = await scanLedger(file, (entry) => ledger.set(entry.key, entry))
   if (torn) console.warn(tornWarning(file, torn))
   return ledger
 }
 
+/**
+ * Load a space directly from a JSONL file. The first pass finds the final row per key and the second fills the matrix.
+ * @example const space = await readVectorSpace('vectors/look.jsonl', (key) => catalog.has(key))
+ */
+export const readVectorSpace = async (file: string, keep: (key: string) => boolean = () => true): Promise<VectorSpace> => {
+  const last = new Map<string, number>()
+  const { torn } = await scanLedger(file, ({ key }, line) => last.set(key, line))
+  if (torn) console.warn(tornWarning(file, torn))
+  const keys = [...last.keys()].filter(keep)
+  const rowOf = new Map(keys.map((key, row) => [key, row]))
+  const matrix = new Float32Array(keys.length * DIMENSIONS)
+  let filled = 0
+  if (keys.length) await scanLedger(file, ({ key, vector }, line) => {
+    const row = rowOf.get(key)
+    if (row === undefined || last.get(key) !== line) return
+    const decoded = decodeVector(vector)
+    if (decoded.length !== DIMENSIONS) throw new Error(`${file}: expected ${DIMENSIONS} dimensions on line ${line}`)
+    matrix.set(decoded, row * DIMENSIONS)
+    filled++
+  })
+  if (filled !== keys.length) throw new Error(`${file}: ledger changed during loading, try again.`)
+  return { keys, matrix, rowOf }
+}
 const isAlive = (pid: number) => {
   try {
     process.kill(pid, 0)
@@ -254,7 +299,8 @@ export type EmbedRun = { embedded: number; fresh: number; failed: string[]; toke
 
 /**
  * Embeds the items whose vectors are missing or stale and appends each batch to the ledger as soon as it returns, so
- * nothing paid for is lost. Starts no new batch once `budget` (USD, as OpenRouter reports it) is spent, and stops on a
+ * nothing paid for is lost. With a finite budget, batches run one at a time unless strictBudget reserves maxBatchCost
+ * for each in advance. Strict mode stops before charging when no reliable maximum fits. Either mode stops on a
  * `SpendCapError`; a rerun picks up where it stopped. `limit` embeds at most that many (a pilot). An item whose input
  * can't be made (a picture that won't render) is skipped and named in `failed`; the rest of its batch still goes.
  * One run writes a ledger at a time (`<file>.lock`; a second throws), and it first drops a torn last line.
@@ -271,59 +317,89 @@ export const embedMissing = async (options: EmbedMissingOptions): Promise<EmbedR
   }
 }
 
-type EmbedMissingOptions = { file: string; items: LedgerItem[]; embed: (inputs: EmbeddingInput[]) => Promise<Embedded>; batchSize?: number; concurrency?: number; budget?: number; limit?: number; log?: (message: string) => void }
+type EmbedMissingOptions = {
+  file: string
+  items: LedgerItem[]
+  embed: (inputs: EmbeddingInput[]) => Promise<Embedded>
+  batchSize?: number
+  concurrency?: number
+  budget?: number
+  strictBudget?: boolean
+  /** Reliable upper bound in USD for one call to embed, including any requests it makes internally. */
+  maxBatchCost?: number
+  limit?: number
+  log?: (message: string) => void
+}
 
-/** embedMissing's work, once it holds the ledger's lock. */
-const embedLocked = async ({ file, items, embed, batchSize = 100, concurrency = 4, budget = Infinity, limit = Infinity, log = () => {} }: EmbedMissingOptions): Promise<EmbedRun> => {
-  const text = await readFile(file, 'utf8').catch(() => '')
-  const { ledger, torn } = parseLedger(file, text)
-  // Appending after a torn line would glue the next line to it: drop it, and its item is embedded again. A whole last
-  // line cut before its newline is kept, ended first
+const embedLocked = async ({ file, items, embed, batchSize = 100, concurrency = 4, budget = Infinity, strictBudget = false, maxBatchCost, limit = Infinity, log = () => {} }: EmbedMissingOptions): Promise<EmbedRun> => {
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || !Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError('batchSize and concurrency must be positive integers.')
+  if (!(budget >= 0)) throw new RangeError('budget must be non-negative.')
+  const hashes = new Map<string, string>()
+  const { torn, unended } = await scanLedger(file, ({ key, hash }) => hashes.set(key, hash))
   if (torn) {
     console.warn(tornWarning(file, torn))
     await truncate(file, torn.at)
-  } else if (text && !text.endsWith('\n')) {
-    await appendFile(file, '\n')
-  }
-  const outdated = items.map((item) => ({ item, hash: hashOf(item.content) })).filter(({ item, hash }) => ledger.get(item.key)?.hash !== hash)
+  } else if (unended) await appendFile(file, '\n')
+  const outdated = items.map((item) => ({ item, hash: hashOf(item.content) })).filter(({ item, hash }) => hashes.get(item.key) !== hash)
   const stale = outdated.slice(0, limit)
   const run: EmbedRun = { embedded: 0, fresh: items.length - outdated.length, failed: [], tokens: 0, cost: 0 }
-  const batches = Array.from({ length: Math.ceil(stale.length / batchSize) }, (_, n) => stale.slice(n * batchSize, (n + 1) * batchSize))
-  let next = 0
-  const worker = async () => {
-    while (next < batches.length && !run.stopped) {
-      if (run.cost >= budget) {
-        run.stopped = 'budget'
-        return
-      }
-      const made = await Promise.allSettled(batches[next++]!.map(async ({ item, hash }) => ({ item, hash, input: await (item.input?.() ?? (typeof item.content === 'string' ? item.content : Promise.reject(new Error(`${item.key}: bytes need an input() that makes the image data URL`)))) })))
-      const batch = made.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
-      for (const result of made)
-        if (result.status === 'rejected') {
-          const reason = String((result.reason as Error)?.message ?? result.reason)
-          run.failed.push(reason)
-          log(`skipped: ${reason}`)
-        }
-      if (!batch.length) continue
-      const inputs = batch.map(({ input }) => input)
-      try {
-        const { vectors, tokens, cost } = await embed(inputs)
-        await appendLedger(file, batch.map(({ item, hash }, n) => ({ key: item.key, hash, vector: encodeVector(vectors[n]!) })))
-        run.embedded += batch.length
-        run.tokens += tokens
-        run.cost += cost
-        log(`${run.embedded}/${stale.length} embedded · ${run.tokens} tokens · $${run.cost.toFixed(4)}`)
-      } catch (error) {
-        if (!(error instanceof SpendCapError)) throw error
-        run.stopped = 'spend cap'
-        log(String(error.message))
-      }
-    }
+  const slots = !strictBudget && Number.isFinite(budget) ? 1 : concurrency
+  const reservation = strictBudget ? maxBatchCost ?? NaN : 0
+  const active = new Set<Promise<void>>()
+  let writing = Promise.resolve()
+  let failure: { error: unknown } | undefined
+  const dispatch = async (batch: { item: LedgerItem; hash: string; input: EmbeddingInput }[]) => {
+    const { vectors, tokens, cost } = await embed(batch.map(({ input }) => input))
+    if (vectors.length !== batch.length) throw new Error('The embedder returned the wrong number of vectors.')
+    const lines = batch.map(({ item, hash }, n) => ({ key: item.key, hash, vector: encodeVector(vectors[n]!) }))
+    // A failed append can leave a torn line. Never append over it.
+    writing = writing.then(() => appendLedger(file, lines))
+    const invalid = !Number.isFinite(cost) || cost < 0 || (strictBudget && cost > reservation)
+    if (invalid) failure ??= { error: new Error('The embedder returned an invalid cost or exceeded maxBatchCost. Check its pricing before resuming.') }
+    await writing
+    run.embedded += batch.length
+    run.tokens += tokens
+    run.cost += cost
+    log(`${run.embedded}/${stale.length} embedded, ${run.tokens} tokens, $${run.cost.toFixed(4)}`)
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, worker))
+  const stopped = () => run.stopped !== undefined || failure !== undefined
+  const affordable = () => run.cost + (active.size + 1) * reservation <= budget
+  try {
+    for (let at = 0; at < stale.length; at += batchSize) {
+      // An active job owns its reservation until its cost is known and the ledger contains the result.
+      while (!stopped() && active.size && (active.size >= slots || !affordable())) await Promise.race(active)
+      if (stopped()) break
+      if (run.cost >= budget || (strictBudget && (!Number.isFinite(budget) || !Number.isFinite(reservation) || reservation < 0 || !affordable()))) {
+        run.stopped = 'budget'
+        break
+      }
+      const made = await Promise.allSettled(stale.slice(at, at + batchSize).map(async ({ item, hash }) => {
+        if (!item.input && typeof item.content !== 'string') throw new Error(`${item.key}: bytes need an input() that makes the image data URL`)
+        return { item, hash, input: item.input ? await item.input() : item.content as string }
+      }))
+      const batch = made.flatMap((result) => {
+        if (result.status === 'fulfilled') return [result.value]
+        const reason = String((result.reason as Error)?.message ?? result.reason)
+        run.failed.push(reason)
+        log(`skipped: ${reason}`)
+        return []
+      })
+      if (stopped()) break
+      if (!batch.length) continue
+      const job = dispatch(batch).catch((error) => {
+        if (error instanceof SpendCapError) {
+          run.stopped = 'spend cap'
+          log(error.message)
+        } else failure ??= { error }
+      }).finally(() => active.delete(job))
+      active.add(job)
+    }
+  } finally {
+    await Promise.allSettled(active)
+  }
+  if (failure) throw failure.error
   return run
 }
-
 // ---- Search ----
 
 /**
@@ -367,25 +443,43 @@ const similarities = (space: VectorSpace, query: Float32Array) => {
 
 type Pick = { limit: number; keep?: (key: string) => boolean; groupOf?: (key: string) => string; perGroup?: number }
 
-// Sorts only the rows that pass, then caps each group (an app, a pack) so a page isn't one group's items
+// Keep only the best page in score order. Inserting after equals preserves the ledger's tie order.
 const best = (space: VectorSpace, scores: Float32Array, pass: (row: number) => boolean, { limit, keep = () => true, groupOf, perGroup = Infinity }: Pick) => {
-  const rows: number[] = []
-  for (let row = 0; row < scores.length; row++) if (pass(row) && keep(space.keys[row]!)) rows.push(row)
-  rows.sort((a, b) => scores[b]! - scores[a]!)
-  const taken = new Map<string, number>()
-  const picked: number[] = []
-  for (const row of rows) {
-    if (picked.length >= limit) break
-    const group = groupOf?.(space.keys[row]!)
-    if (group !== undefined) {
-      if ((taken.get(group) ?? 0) >= perGroup) continue
-      taken.set(group, (taken.get(group) ?? 0) + 1)
+  if (limit <= 0 || (groupOf && perGroup <= 0)) return []
+  const page: { row: number; score: number; group?: string }[] = []
+  const counts = new Map<string, number>()
+  for (let row = 0; row < scores.length; row++) {
+    const score = scores[row]!
+    if ((page.length >= limit && score <= page[page.length - 1]!.score) || !pass(row)) continue
+    const key = space.keys[row]!
+    if (!keep(key)) continue
+    const group = groupOf?.(key)
+    const count = group === undefined ? 0 : counts.get(group) ?? 0
+    if (group !== undefined && count >= perGroup) {
+      let last = page.length - 1
+      while (page[last]!.group !== group) last--
+      if (score <= page[last]!.score) continue
+      page.splice(last, 1)
+    } else if (group !== undefined) counts.set(group, count + 1)
+    let low = 0
+    let high = page.length
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (page[mid]!.score < score) high = mid
+      else low = mid + 1
     }
-    picked.push(row)
+    page.splice(low, 0, { row, score, group })
+    if (page.length > limit) {
+      const dropped = page.pop()!.group
+      if (dropped !== undefined) {
+        const left = counts.get(dropped)! - 1
+        if (left) counts.set(dropped, left)
+        else counts.delete(dropped)
+      }
+    }
   }
-  return picked
+  return page.map(({ row }) => row)
 }
-
 const rounded = (value: number) => Math.round(value * 1000) / 1000
 
 /**

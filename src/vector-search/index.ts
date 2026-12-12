@@ -18,7 +18,7 @@
  */
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi'
 import { singularOf } from '../core/cli.js'
-import { rateLimit } from '../core/guards.js'
+import { rateLimit, readWithin, type GuardStore } from '../core/guards.js'
 import { EXAMPLE_ORIGIN, HAL_JSON, linksOf, LinksSchema, originOf, pathWith } from '../core/hal.js'
 import { mcpTool, type McpTool } from '../mcp/index.js'
 import { problemResponses, ProblemError } from '../core/problem.js'
@@ -65,6 +65,10 @@ export type VectorSearchConfig = {
   imageHosts?: string[]
   /** Calls per caller per hour on the paid routes (words and pictures). */
   hourlyLimit?: number
+  /** Shared guard store for paid requests across processes and isolates. */
+  guards?: GuardStore
+  /** Maximum time for fetching an image, including reading its body. Default 10 seconds. */
+  imageTimeoutMs?: number
   /** False for a catalog with no pictures: no picture route, no picture tool. */
   pictures?: boolean
   /** The example query in the spec and the guide: something this catalog answers well. */
@@ -80,37 +84,73 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 /** A real 1×1 PNG as a data URL: the picture example a docs client can send as it is. */
 const EXAMPLE_PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
 const MAX_IMAGE = 8 * 1024 * 1024
+// Allow the encoded file and its JSON wrapper, then check the actual decoded or multipart file separately.
+const MAX_REQUEST = Math.ceil(MAX_IMAGE / 3) * 4 + JSON.stringify({ image: 'data:image/jpeg;base64,' }).length
+const tooLarge = () => new ProblemError('payload_too_large', { detail: 'The image is over 8 MiB or the request is too large. Send a smaller image.' })
 
-/** A picture a request sent, as the data URL a look vector is made from: a multipart file, a data URL, or an https URL on the allowlist. */
 /** The API's own origin, and a fetch that runs a path in-process with the caller's credentials. */
-type Own = { origin: string; fetch: (path: string) => Promise<Response> }
+type Own = { origin: string; signal: AbortSignal; fetch: (path: string, signal: AbortSignal) => Promise<Response> }
 
-const pictureOf = async (given: unknown, imageHosts: string[], fetchImpl: typeof fetch, own?: Own) => {
-  if (given instanceof File) {
-    if (!IMAGE_TYPES.includes(given.type)) throw new ProblemError('unsupported_media_type', { detail: `The image is ${given.type || 'untyped'}: send PNG, JPEG, WebP or GIF.` })
-    if (given.size > MAX_IMAGE) throw new ProblemError('payload_too_large', { detail: 'The image is over 8 MB: send a smaller one.' })
-    return imageDataUrl(new Uint8Array(await given.arrayBuffer()))
-  }
-  if (typeof given !== 'string') throw new ProblemError('bad_request', { detail: 'Send the picture: a multipart `image` file, or JSON `{ "image": "data:image/png;base64,…" }`.', errors: [{ in: 'body', path: 'image', message: 'required' }] })
-  if (given.startsWith('data:image/')) return imageDataUrl(Buffer.from(given.slice(given.indexOf(',') + 1), 'base64')).catch(() => {
-    throw new ProblemError('bad_request', { detail: 'The data URL is not an image this API can read (PNG, JPEG, WebP, GIF).', errors: [{ in: 'body', path: 'image', message: 'unreadable image' }] })
+const fetchImage = async (url: URL, ours: boolean, own: Own, fetchImpl: typeof fetch, timeoutMs: number) => {
+  const signal = AbortSignal.any([own.signal, AbortSignal.timeout(timeoutMs)])
+  const timeout = () => new ProblemError('upstream', { detail: 'The image request timed out or was cancelled. Retry or upload the picture directly.' })
+  let abort!: () => void
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(timeout())
+    signal.addEventListener('abort', abort, { once: true })
   })
-  const url = URL.canParse(given) ? new URL(given) : null
-  // An image link this API handed out is read in-process, with the caller's own access
-  const ours = !!url && !!own && url.host === new URL(own.origin).host
-  if (!ours && (url?.protocol !== 'https:' || !imageHosts.includes(url.hostname)))
-    throw new ProblemError('bad_request', {
-      detail: `A picture by URL must be one of this API's own image links${imageHosts.length ? ` or https on ${imageHosts.join(', ')}` : ''}. Otherwise send a data URL or upload the file.`,
-      errors: [{ in: 'body', path: 'image', message: 'host not allowed' }],
-    })
-  const response = await (ours ? own!.fetch(url!.pathname + url!.search) : fetchImpl(url!, { redirect: 'error' })).catch(() => null)
-  const type = response?.headers.get('content-type')?.split(';')[0] ?? ''
-  if (!response?.ok || !IMAGE_TYPES.includes(type)) throw new ProblemError('bad_request', { detail: `Could not fetch an image from ${url!.href} (${response ? `${response.status} ${type}` : 'no answer'}).`, errors: [{ in: 'body', path: 'image', message: 'not an image' }] })
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes.byteLength > MAX_IMAGE) throw new ProblemError('payload_too_large', { detail: 'The image is over 8 MB.' })
-  return imageDataUrl(bytes)
+  try {
+    if (signal.aborted) throw timeout()
+    const request = ours ? own.fetch(url.pathname + url.search, signal) : fetchImpl(url, { signal, redirect: 'error' })
+    const response = await Promise.race([request, cancelled])
+    const type = response.headers.get('content-type')?.split(';')[0] ?? ''
+    if (!response.ok || !IMAGE_TYPES.includes(type)) {
+      void response.body?.cancel().catch(() => undefined)
+      throw new ProblemError('bad_request', { detail: `Could not fetch an image from ${url.href} (${response.status} ${type}).`, errors: [{ in: 'body', path: 'image', message: 'not an image' }] })
+    }
+    if (Number(response.headers.get('content-length')) > MAX_IMAGE) {
+      void response.body?.cancel().catch(() => undefined)
+      throw tooLarge()
+    }
+    const body = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal })
+    const bytes = await Promise.race([readWithin(body ?? null, MAX_IMAGE), cancelled])
+    if (!bytes) throw tooLarge()
+    return bytes
+  } catch (error) {
+    if (error instanceof ProblemError) throw error
+    if (signal.aborted) throw timeout()
+    throw new ProblemError('bad_request', { detail: `Could not fetch an image from ${url.href}.`, errors: [{ in: 'body', path: 'image', message: 'unreadable image' }] })
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
 }
 
+const pictureOf = async (given: unknown, imageHosts: string[], fetchImpl: typeof fetch, own: Own, timeoutMs: number) => {
+  let bytes: Uint8Array
+  if (given instanceof File) {
+    if (!IMAGE_TYPES.includes(given.type)) throw new ProblemError('unsupported_media_type', { detail: `The image is ${given.type || 'untyped'}: send PNG, JPEG, WebP or GIF.` })
+    if (given.size > MAX_IMAGE) throw tooLarge()
+    bytes = new Uint8Array(await given.arrayBuffer())
+  } else if (typeof given !== 'string') {
+    throw new ProblemError('bad_request', { detail: 'Send a multipart image file or JSON with an image data URL.', errors: [{ in: 'body', path: 'image', message: 'required' }] })
+  } else if (given.startsWith('data:image/')) {
+    const encoded = given.slice(given.indexOf(',') + 1)
+    if (Buffer.byteLength(encoded, 'base64') > MAX_IMAGE) throw tooLarge()
+    bytes = Buffer.from(encoded, 'base64')
+  } else {
+    const url = URL.canParse(given) ? new URL(given) : null
+    const ours = url?.origin === new URL(own.origin).origin
+    if (!url || (!ours && (url.protocol !== 'https:' || !imageHosts.includes(url.hostname))))
+      throw new ProblemError('bad_request', {
+        detail: `A picture by URL must be one of this API's own image links${imageHosts.length ? ` or https on ${imageHosts.join(', ')}` : ''}. Otherwise send a data URL or upload the file.`,
+        errors: [{ in: 'body', path: 'image', message: 'host not allowed' }],
+      })
+    bytes = await fetchImage(url, ours, own, fetchImpl, timeoutMs)
+  }
+  return imageDataUrl(bytes).catch(() => {
+    throw new ProblemError('bad_request', { detail: 'Send an image this API can read (PNG, JPEG, WebP or GIF).', errors: [{ in: 'body', path: 'image', message: 'unreadable image' }] })
+  })
+}
 /** Embeds with the app's key, turning money and outages into problems an agent can act on. */
 const embedding = async (embedder: Embedder | undefined, make: (embedder: Embedder) => Promise<Float32Array>) => {
   if (!embedder) throw new ProblemError('unavailable', { detail: 'Search by words or picture needs this server’s embedding key, which is not set. Similar-by-id and every other route still work.' })
@@ -210,7 +250,16 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
       return item === undefined ? [] : [{ score, z, space, item }]
     })
 
-  if (config.hourlyLimit !== 0) app.use(path, rateLimit({ policy: `${noun}-search`, limit: config.hourlyLimit ?? 600, windowSeconds: 3600 }))
+  if (config.hourlyLimit !== 0) app.use(path, rateLimit({ policy: `${noun}-search`, limit: config.hourlyLimit ?? 600, windowSeconds: 3600, store: config.guards }))
+  if (config.pictures !== false) app.use(path, async (c, next) => {
+    const request = c.req.raw
+    if (request.method !== 'POST' || !request.body) return next()
+    if (Number(request.headers.get('content-length')) > MAX_REQUEST) throw tooLarge()
+    const bytes = await readWithin(request.body, MAX_REQUEST)
+    if (!bytes) throw tooLarge()
+    c.req.raw = new Request(request, { body: bytes })
+    return next()
+  })
   const ok = (description: string) => ({ 200: { description, content: { [HAL_JSON]: { schema: ResultsSchema } } } })
 
   app.openapi(
@@ -250,7 +299,7 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
           description: 'Required: the picture as a multipart `image` file, or JSON.',
           content: {
             'multipart/form-data': { schema: z.object({ image: z.any().openapi({ type: 'string', format: 'binary', description: 'The picture file.' }) }).openapi(`${name}ImageUpload`, { description: 'A picture file.' }) },
-            'application/json': { schema: z.object({ image: z.string().max(11_000_000).openapi({ description: `The picture as a data URL${config.imageHosts?.length ? ' or an https URL on an allowed host' : ''}.`, example: EXAMPLE_PICTURE }) }).strict().openapi(`${name}ImageQuery`, { description: 'A picture.', example: { image: EXAMPLE_PICTURE } }) },
+            'application/json': { schema: z.object({ image: z.string().max(MAX_REQUEST).openapi({ description: `The picture as a data URL${config.imageHosts?.length ? ' or an https URL on an allowed host' : ''}.`, example: EXAMPLE_PICTURE }) }).strict().openapi(`${name}ImageQuery`, { description: 'A picture.', example: { image: EXAMPLE_PICTURE } }) },
           },
         },
       },
@@ -263,7 +312,10 @@ export const registerVectorSearch = (app: OpenAPIHono, config: VectorSearchConfi
       const given = upload ? (await c.req.parseBody())['image'] : ((await c.req.json().catch(() => ({}))) as { image?: unknown }).image
       const origin = originOf(c)
       const credentials = Object.fromEntries(['authorization', 'cookie', 'cf-access-jwt-assertion'].flatMap((header) => (c.req.header(header) ? [[header, c.req.header(header)!]] : [])))
-      const picture = await pictureOf(given, config.imageHosts ?? [], fetchImpl, { origin, fetch: (own) => Promise.resolve(app.request(own, { headers: credentials })) })
+      const picture = await pictureOf(given, config.imageHosts ?? [], fetchImpl, {
+        origin, signal: c.req.raw.signal,
+        fetch: (own, signal) => Promise.resolve(app.request(own, { headers: credentials, signal })),
+      }, config.imageTimeoutMs ?? 10_000)
       const query = await embedding(config.embedder(), (embedder) => embedder.image(picture))
       const results = withItems(origin, rank(config, spaces, chosen, query, filters, count, true))
       return c.json(answer(origin, pathWith(path, c.req.query()), null, chosen, results, () => withItems(origin, rank(config, spaces, chosen, query, filters, CLOSEST, true, true))), 200)
