@@ -75,11 +75,13 @@
  *                                             settings the form can't describe, migrations the deploy skips), exit 1;
  *                                             --write puts it in README.md; --smoke deploys a copy as a stranger would,
  *                                             checks it answers, and deletes all it made (CLOUDFLARE_API_TOKEN/_ACCOUNT_ID)
- *   kit repo [check|apply] [--app .] [--repo owner/name] [--merge squash|rebase] [--checks a,b]
+ *   kit repo [check|apply] [--app .] [--repo owner/name] [--merge squash|rebase] [--checks a,b] [--deploy-reviewers alice,bob]
  *                                             the GitHub repository set up as the standard says (§20), through `gh`:
  *                                             merges, the Actions token, security alerts, and the rules for main
  *                                             (required checks: ci.yml's jobs that always run, and for a job calling a
  *                                             reusable workflow, "<job> / <its job>"); check exits 1 on drift
+ *                                             --deploy-reviewers creates staging and production for the default branch
+ *                                             with required approval by one of the named users (no self-approval)
  *   kit brand [--app .] [--check]             brand/ (brand.ts, icon.svg, icon-dark.svg) rendered into src/brand.gen.ts: the
  *                                             favicon, PNG icons and OG card, committed (needs @resvg/resvg-js in the app);
  *                                             --check exits 1 when brand/ changed since. `kit add brand` scaffolds brand/
@@ -153,6 +155,7 @@ const dirArg = valueOf('--dir') ?? 'src/kit'
 const webDirArg = valueOf('--web-dir')
 /** Flags that take the next argument as their value, so it is never read as a name. */
 const VALUE_FLAGS = new Set([...ITEMS.flatMap((item) => item.meta?.wiring?.wire?.over?.flag ?? []), '--fields', '--singular', '--under', '--toolset', '--set', '--dir', '--web-dir', '--title', '--runtime', '--preset', '--app', '--from', '--out', '--package', '--bin', '--repo', '--merge', '--checks', '--branch', '--subdir', '--private', '--public', '--product', '--licensee', '--plan', '--grants', '--days', '--instance'])
+if (command === 'repo') VALUE_FLAGS.add('--deploy-reviewers')
 if (command === 'init') VALUE_FLAGS.add('--database')
 if (command === 'update') {
   VALUE_FLAGS.delete('--merge')
@@ -776,7 +779,11 @@ const keepMarked = (text, keeps) => {
 
 // ---- Generated configuration ----
 
-const REPO_SCAFFOLD = ['.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/workflows/scorecard.yml', '.githooks/pre-push']
+const REPO_SCAFFOLD = [
+  '.github/workflows/ci.yml', '.github/workflows/codeql.yml', '.github/workflows/scorecard.yml',
+  '.github/workflows/deploy.yml', '.github/workflows/app-release.yml',
+  '.github/workflows/image-release.yml', '.github/dependabot.yml', '.githooks/pre-push',
+]
 const SCAFFOLD = [...REPO_SCAFFOLD, 'Dockerfile', 'AGENTS.md']
 const scaffoldTemplate = (file) => join(KIT, 'templates/app', file.replace(/^\./, ''))
 
@@ -1741,6 +1748,54 @@ const rulesetShape = (ruleset) => ({
   checks: ((ruleset.rules ?? []).find((rule) => rule.type === 'required_status_checks')?.parameters?.required_status_checks ?? []).map((check) => check.context).sort(),
 })
 
+/** Validate identities before changing any repository setting. */
+const deploymentReviewers = (repo, names) => {
+  const logins = names.split(',').map((name) => name.trim().toLowerCase())
+  if (logins.length > 6 || new Set(logins).size !== logins.length || logins.some((name) => !/^[a-z0-9][a-z0-9-]{0,38}$/.test(name)))
+    fail('--deploy-reviewers needs one to six distinct GitHub usernames, separated by commas')
+  return logins.map((login) => {
+    const access = ghApi('GET', `repos/${repo}/collaborators/${login}/permission`)
+    if (access.failed || !['admin', 'maintain', 'write', 'triage', 'read'].includes(access.permission) || !Number.isSafeInteger(access.user?.id))
+      fail(`cannot verify read access to ${repo} for deployment reviewer ${login}`)
+    return { type: 'User', id: access.user.id }
+  })
+}
+
+/** Only create missing environments. Existing protection rules belong to the app. */
+const deploymentFindings = (repo, reviewers, branch) => {
+  if (!branch || ['*', '?', '[', ']', '\\'].some((glob) => branch.includes(glob))) fail('cannot use the default branch as an exact deployment policy')
+  return ['staging', 'production'].flatMap((name) => {
+    const path = `repos/${repo}/environments/${name}`
+    const environment = ghApi('GET', path)
+    const what = `environment "${name}"`
+    const want = `${branch} only, required reviewers, no self-approval`
+    if (environment.failed) {
+      if (environment.status !== 404) fail(`can't read ${what}: ${environment.message}`)
+      return [{ what, has: 'missing', want, fix: 'environment', path, branch }]
+    }
+    const rule = environment.protection_rules?.find((rule) => rule.type === 'required_reviewers')
+    const actual = rule?.reviewers ?? []
+    const same = reviewers.length === actual.length && reviewers.every(({ id }) => actual.some((entry) => entry.type === 'User' && entry.reviewer?.id === id))
+    if (!same || !rule.prevent_self_review || !environment.deployment_branch_policy?.custom_branch_policies)
+      return [{ what, has: 'custom protection rules (review manually)', want, fix: 'review' }]
+    const policies = ghApi('GET', `${path}/deployment-branch-policies`)
+    if (policies.failed) fail(`can't read ${what} branch policies: ${policies.message}`)
+    if (policies.total_count === 0) return [{ what, has: 'no branch policy', want, fix: 'branch', path, branch }]
+    const [policy] = policies.branch_policies
+    if (policies.total_count === 1 && policy?.name === branch && policy.type === 'branch') return []
+    return [{ what, has: 'custom branch policies (review manually)', want, fix: 'review' }]
+  })
+}
+
+const createDeploymentPolicy = (reviewers, { what, path, branch, fix }) => {
+  if (fix === 'environment') {
+    const created = ghApi('PUT', path, { reviewers, prevent_self_review: true, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } })
+    if (created.failed) fail(`couldn't protect ${what}. Check your plan and permissions for required reviewers: ${created.message}`)
+  }
+  const policy = ghApi('POST', `${path}/deployment-branch-policies`, { type: 'branch', name: branch })
+  if (policy.failed) fail(`couldn't restrict ${what} to ${branch}: ${policy.message}`)
+}
+
 /** Every difference between the repository and its plan, one line each, with what fixes it; and what the plan can't reach. */
 const repoFindings = (repo, plan) => {
   const findings = []
@@ -1767,10 +1822,15 @@ const repoFindings = (repo, plan) => {
       const [has, want] = [rulesetShape(full), rulesetShape(wanted)]
       for (const key of Object.keys(want)) if (JSON.stringify(has[key]) !== JSON.stringify(want[key])) findings.push({ what: `ruleset "${wanted.name}" ${key}`, has: has[key], want: want[key], fix: 'ruleset', ruleset: wanted, id: found.id })
     }
+  if (plan.reviewers) {
+    if (rulesets.failed) fail('cannot check default branch protection for deployment environments')
+    findings.push(...deploymentFindings(repo, plan.reviewers, current.default_branch))
+  }
   return { findings, notes }
 }
 
 const applyFinding = (repo, plan, finding) => {
+  if (finding.fix === 'environment' || finding.fix === 'branch') return createDeploymentPolicy(plan.reviewers, finding)
   const answer =
     finding.fix === 'settings' ? ghApi('PATCH', `repos/${repo}`, plan.settings)
     : finding.fix === 'workflow' ? ghApi('PUT', `repos/${repo}/actions/permissions/workflow`, plan.workflow)
@@ -2886,17 +2946,20 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     const repo = valueOf('--repo') ?? spawnSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], { cwd: app, encoding: 'utf8' }).stdout?.trim()
     if (!repo) fail('no GitHub repository here: run it in a clone, or pass --repo owner/name')
     const plan = repoPlan({ merge, release: existsSync(join(app, '.github/workflows/release.yml')), checks })
+    const reviewers = valueOf('--deploy-reviewers') ?? (flags.has('--deploy-reviewers') ? '' : undefined)
+    if (reviewers !== undefined) plan.reviewers = deploymentReviewers(repo, reviewers)
     let { findings, notes } = repoFindings(repo, plan)
     if (mode === 'apply' && findings.length) {
-      const fixes = [...new Map(findings.map((finding) => [finding.fix === 'ruleset' ? finding.ruleset.name : finding.fix, finding])).values()]
+      const actionable = findings.filter((finding) => finding.fix !== 'review')
+      const fixes = [...new Map(actionable.map((finding) => [finding.path ?? finding.ruleset?.name ?? finding.fix, finding])).values()]
       for (const finding of fixes) applyFinding(repo, plan, finding)
       const named = { settings: 'settings', workflow: 'the Actions token', alerts: 'vulnerability alerts', fixes: 'security updates' }
-      console.log(`Set ${fixes.map((finding) => named[finding.fix] ?? `ruleset "${finding.ruleset.name}"`).join(', ')} on ${repo}`)
+      if (fixes.length) console.log(`Set ${fixes.map((finding) => named[finding.fix] ?? finding.what).join(', ')} on ${repo}`)
       ;({ findings, notes } = repoFindings(repo, plan))
     }
     for (const finding of findings) console.log(`differs  ${finding.what}: has ${JSON.stringify(finding.has)}, wants ${JSON.stringify(finding.want)}`)
     for (const note of notes) console.log(`note     ${note}`)
-    const again = ['kit repo apply', ...(merge === 'squash' ? [] : ['--merge', merge]), ...(valueOf('--checks') ? ['--checks', JSON.stringify(valueOf('--checks'))] : [])].join(' ')
+    const again = ['kit repo apply', ...(merge === 'squash' ? [] : ['--merge', merge]), ...(valueOf('--checks') ? ['--checks', JSON.stringify(valueOf('--checks'))] : []), ...(reviewers ? ['--deploy-reviewers', reviewers.replaceAll(' ', '')] : [])].join(' ')
     console.log(findings.length ? `${findings.length} to fix on ${repo}: \`${again}\`` : `${repo} is set up as the standard says (${merge} merges; required: ${checks.join(', ')})`)
     process.exitCode = findings.length ? 1 : 0
   },

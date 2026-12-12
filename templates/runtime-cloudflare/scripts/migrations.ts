@@ -5,7 +5,7 @@
  * changed after it was written stops the script (a change is a new step at the end of the feature's list). Run
  * `wrangler d1 migrations apply` before the first `wrangler dev`: a step `migrate()` already ran is replayed, and only
  * `create … if not exists` steps replay cleanly. `--check` writes nothing and exits 1 when a file is missing or left
- * from a feature taken out (what `pnpm check` and CI run).
+ * from a feature taken out (what `pnpm check` and CI run). With --apply-postgres the same sets migrate DATABASE_URL directly.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -33,6 +33,18 @@ const partSets = Object.entries({ ...PARTS, ...ENTRY_PARTS }).flatMap(([name, ke
 })
 // Each name once: a feature that wraps a part (src/features/people/) brings the part's steps under the part's name
 const sets = new Map<string, readonly string[]>([...partSets, ...FEATURES.map((feature): [string, readonly string[]] => [feature.name, feature.migrations])])
+if (process.argv.includes('--apply-postgres')) {
+  if (checking) throw new Error('Use either --check or --apply-postgres')
+  const url = process.env.DATABASE_URL
+  if (!url || !/^postgres(?:ql)?:\/\/.+/i.test(url)) throw new Error('Set DATABASE_URL for the database behind Hyperdrive')
+  const db = await kit.openDb(url)
+  try {
+    for (const [name, migrations] of sets) await kit.migrate(db, name, migrations)
+  } finally {
+    await kit.closeDb(db)
+  }
+  process.exit(0)
+}
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const HEADER = /^-- kit: (\S+) step (\d+) sha256 ([0-9a-f]{64})$/m
 
