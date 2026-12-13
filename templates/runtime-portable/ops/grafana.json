@@ -26,7 +26,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (runtime,operation,outcome) (rate(kit_operations_total[5m]))"
+          "expr": "sum by (job,runtime,operation,outcome) (rate(kit_operations_total[5m]))"
         }
       ],
       "fieldConfig": {
@@ -52,7 +52,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (runtime,operation) (rate(kit_duration_seconds_total[5m])) / sum by (runtime,operation) (rate(kit_operations_total[5m]))"
+          "expr": "sum by (job,runtime,operation) (rate(kit_duration_seconds_total[5m])) / (sum by (job,runtime,operation) (rate(kit_operations_total[5m])) > 0)"
         }
       ],
       "fieldConfig": {
@@ -78,7 +78,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (runtime) (kit_jobs_pending)"
+          "expr": "max by (job,runtime) (kit_jobs_pending)"
         }
       ],
       "fieldConfig": {
@@ -104,7 +104,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (runtime) (kit_jobs_lag_seconds)"
+          "expr": "max by (job,runtime) (kit_jobs_lag_seconds)"
         }
       ],
       "fieldConfig": {
@@ -130,7 +130,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (runtime) (kit_jobs_uncertain)"
+          "expr": "max by (job,runtime) (kit_jobs_uncertain)"
         }
       ],
       "fieldConfig": {
@@ -156,7 +156,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (runtime) (kit_jobs_retries)"
+          "expr": "max by (job,runtime) (kit_jobs_retries)"
         }
       ],
       "fieldConfig": {
