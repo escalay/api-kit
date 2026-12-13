@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.50.1](https://github.com/escalay/api-kit/compare/v1.50.0...v1.50.1) (2026-12-13)
+
+
+### Fixed
+
+* separate dashboard services and omit idle duration samples ([#180](https://github.com/escalay/api-kit/issues/180)) ([4c0176e](https://github.com/escalay/api-kit/commit/4c0176e32a9aa60791e98442c0b9ee68284c2cfa))
+
 ## [1.50.0](https://github.com/escalay/api-kit/compare/v1.49.0...v1.50.0) (2026-12-13)
 
 
