@@ -2385,7 +2385,7 @@ describe('the copy-in CLI', () => {
     try {
       const bin = (name: string) => join(import.meta.dirname, '..', 'node_modules/.bin', name)
       const refused = cli(parent, 'init', 'box', '--preset', 'app', '--runtime', 'node')
-      expect([refused.status, refused.stderr]).toEqual([1, 'kit: the app preset runs on Cloudflare Workers; leave --runtime out or use --runtime cloudflare\n'])
+      expect([refused.status, refused.stderr]).toEqual([1, 'kit: use --preset app --runtime both to run the browser app in Docker\n'])
       const made = cli(parent, 'init', 'desk', '--preset', 'app', '--title', 'Desk', '--no-install')
       expect(made.status, made.stderr).toBe(0)
       expect(made.stdout).toContain('for Cloudflare Workers, with a browser app in web/,')

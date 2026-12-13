@@ -12,7 +12,7 @@ Each part's rules travel with it in `src/kit/<part>/README.md`; the full standar
 ## A new API
 
 1. `npm create escalay@latest my-api` (add `-- --runtime node` or `cloudflare`; the default is both). For a tool people
-   also open in a browser: `--preset app` after `--` (Cloudflare only; `web/` served under `/app` by the same Worker).
+   also open in a browser: `--preset app` after `--` (Cloudflare by default, add `--runtime both` for a portable PostgreSQL app).
    For Docker use `--preset api --runtime node`. `selfhosted` is reserved. See [ADR 0002](https://github.com/escalay/api-kit/blob/main/docs/decisions/0002-node-and-workers.md).
    It installs the app with an exact kit pin, formats it and writes its migrations, so its gate passes as made. First, as it prints, give
    your coding agent the kit's skills: `npx skills add escalay/api-kit -y` (without `-y` the installer stops to ask).
@@ -68,6 +68,8 @@ part, what it needs and the order to add them: the kit's `docs/PARTS.md`):
 | Search by words, by picture, by likeness | `vectors` (the embeddings), then `vector-search`; in the browser `search-client`, `search-react`, `vector-search-ui` |
 | Saved collections of the app's items | `boards`; in the browser `boards-client`, `boards-react` |
 | Features the owner can switch off | `switches` (in every new app); in the browser `switches-client`, `switches-react`, `switches-ui` |
+| Private media and rendering | `object-store`, `processing` |
+| Durable work and operational monitoring | `jobs`, `observability` |
 | A daily anonymous usage report | `telemetry` |
 | A public front page and a browser app under `/app` | `web` (Node only; on Workers the `app` preset serves `web/`) |
 | One name and icon on every surface | `brand`, then `pnpm exec kit brand` |

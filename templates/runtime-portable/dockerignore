@@ -1,0 +1,14 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!src/**
+!web/**
+!scripts/**
+!guide/**
+!brand/**
+!container/**
+!index.html
+!*.config.ts
+!wrangler.jsonc
+!tsconfig*.json

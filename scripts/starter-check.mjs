@@ -116,6 +116,13 @@ if (!built.some((path) => path.startsWith('/app/assets/')) || stray.length) {
   console.error(`the built page must load its files from /app/assets/: ${JSON.stringify(stray.length ? stray : 'no files')}`)
   process.exit(1)
 }
+const portable = join(parent, 'starter-portable')
+run(process.execPath, [create, 'starter-portable', '--preset', 'app', '--runtime', 'both', '--yes'], parent)
+run('pnpm', ['gate'], portable)
+const manifest = JSON.parse(readFileSync(join(portable, 'package.json'), 'utf8'))
+for (const command of ['deploy:docker', 'deploy:cloudflare', 'worker:jobs', 'start']) assert.ok(manifest.scripts[command])
+wireAll(portable)
+run('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--assets', '.cloudflare/output/v1/workers/default/assets'], portable)
 const browserParts = wireAll(app)
 const registry = JSON.parse(readFileSync(new URL('../registry.json', import.meta.url), 'utf8'))
 const expected = registry.items.filter(({ meta }) => !meta?.root).map(({ name }) => name).sort()

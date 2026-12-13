@@ -6,6 +6,8 @@ an MCP tool.
 
 ## Commands
 
+- Use `pnpm run deploy:docker` or `pnpm run deploy:cloudflare` after [setup](PORTABLE.md). Keep the public origin and the database stable and drain before switching. <!-- runtime:portable -->
+
 `pnpm install`, `pnpm test`, `pnpm typecheck`, `pnpm lint` (oxlint), `pnpm format` (oxfmt). Run `pnpm guide` after editing `guide/`. After editing `brand/`, run `pnpm exec kit brand` (requires `pnpm add -D @resvg/resvg-js`). The OG card and monogram use this machine's sans-serif font.
 
 - `pnpm dev`: the API on Node at http://localhost:4400 (`/docs`, `/llms.txt`, `/mcp`) <!-- runtime:node -->

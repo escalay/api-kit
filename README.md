@@ -47,7 +47,7 @@ pre-push hook running `pnpm gate` (what CI runs), and Node and pnpm pinned; its 
 `npm create escalay@latest my-api -- --runtime node --title "My API"` passes flags on: `--runtime both|cloudflare|node`
 (default `both`), `--preset api`, `--bare` (no example feature), `--no-git`, `--no-install` (leaves `pnpm install`,
 `format` and `migrations` to you), `--yes` (it never asks; accepted for scripts); `-- --help` lists them.
-Choose `--preset api` for Node, Workers or both. `--preset app` adds a browser app on Workers only.
+Choose `--preset api` for Node, Workers or both. `--preset app` adds a browser app on Workers. Use `--runtime both` with it to include Docker.
 For Docker, use `--preset api --runtime node`. The name `selfhosted` is reserved.
 [ADR 0002](docs/decisions/0002-node-and-workers.md) explains the runtime choices.
 
@@ -73,7 +73,11 @@ pnpm dev                                         # Vite runs both sides: the app
 pnpm run deploy                                  # guide, migrations, vite build, wrangler deploy: one Worker
 ```
 
-One package, one Worker, on Cloudflare only. `src/` is the API exactly as the `api` preset makes it; `web/` is the
+For a browser app that can move between Docker and Workers, start with
+`npm create escalay@latest my-tool -- --preset app --runtime both`. The [portable deployment guide](docs/portable.md)
+covers the shared PostgreSQL database, R2 bucket, job runner and the two deploy commands.
+
+The default browser preset runs on Cloudflare. `src/` contains the API and `web/` is the
 browser app, built by Vite with Cloudflare's plugin and served as the Worker's static files under `/app`. The Worker
 answers every other path, so the API, the guide and MCP keep their addresses, and `/` sends people to `/app/`.
 
@@ -148,6 +152,10 @@ the parts depend on each other, and which parts a goal takes, in the order they 
 | `switches` | One catalog of the app's additive features (`defineFeatures`, stable kebab-case keys), each on or off for everyone, one person or one API key; providers in order (`databaseProvider`, `memoryProvider`, `fromSdk` for any flag service), `FEATURES_OFF` locks, `needs`, `requires` and offline license keys (`licenseOf`, ES256, `kit license`) for paid features; `gated` routes answer 403 `feature_disabled`, `isOn` for background work; `GET`/`PATCH /api/features` and its MCP tools | [switches](src/switches/README.md) |
 | `sharing` | Invites to a space and the owner's approval at it, on the oauth part's hooks: single-use invites joined with a typed code, members mirrored from grants and held to their space (`sharing.oauth`), the sign-in pages, the owner's routes and MCP tools for invites and members, and `sweep` and `forget`; no page for an invite's link or asking to join yet | [sharing](src/sharing/README.md) |
 | `testing` | Checks for an app's tests: lintOpenApi, guideRoutes, guideGaps, toolRoutes, toolsRun, cliGaps and cliSnapshot (the command line), softAuthenticator (passkeys in CI) and approveSignIn (an OAuth approval as a browser makes it) | [testing](src/testing/README.md) |
+| `object-store` | Bounded private object reads and writes through R2 bindings, S3 or memory | [object-store](src/object-store/README.md) |
+| `processing` | Authenticated image normalization and PDF rendering via a self-hosted Forgery service | [processing](src/processing/README.md) |
+| `jobs` | Native Cloudflare Queues and Cron or a Node pg-boss runner with a PostgreSQL drain ledger | [jobs](src/jobs/README.md) |
+| `observability` | A shared observer for bounded operation names, metrics, traces and logs over OTLP/HTTP | [observability](src/observability/README.md) |
 | `search-client` | Browser, no framework: a typed client for vector-search's routes, a controller for one search's state (debounced, cancelling), paste and drop of pictures | [browser](src/browser/README.md) |
 | `search-react` | Browser, React: useVectorSearch, usePictureInput, useSimilar over search-client; headless, each app draws its own UI | [browser](src/browser/README.md) |
 | `vector-search-ui` | Browser, React + shadcn: an optional search block (field with a picture chip, look/meaning switch, results grid) over search-react | [browser](src/browser/README.md) |
@@ -170,8 +178,8 @@ In a fresh starter, run `pnpm exec kit add --wire --all` and then `pnpm gate`. T
 as board items, search results, shared spaces and the A2A lookup target. On a bare starter, create a feature
 first and pass `--items`, `--spaces` and `--skills` explicitly. Each can name a different feature.
 
-The [wiring table](docs/PARTS.md#automatic-wiring) covers all 33 parts. The browser preset connects 32.
-Node connects 22, including its file server. A Workers API without the browser preset connects 21.
+The [wiring table](docs/PARTS.md#automatic-wiring) covers all 37 parts. The browser preset connects 36.
+Node connects 26, including its file server. A Workers API without the browser preset connects 25.
 For just one integration, use `pnpm exec kit add webhooks --wire` or, in a browser starter,
 `pnpm exec kit add vector-search-ui --wire --items notes`. Each includes the parts it needs.
 

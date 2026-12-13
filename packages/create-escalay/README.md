@@ -9,6 +9,9 @@ npm create escalay@latest -- --help  # the options
 npx skills add escalay/api-kit -y    # in the app: your coding agent's skills, api-kit-build (parts, a newer kit), api-kit-feature, api-kit-review, api-kit-cli, api-kit-skills
 ```
 
+Use `--preset app --runtime both` for one browser app on Docker or Workers. After [setup](https://github.com/escalay/api-kit/blob/main/docs/portable.md),
+switch with `pnpm run deploy:docker` or `pnpm run deploy:cloudflare`.
+
 The default `--preset api` supports Node and Cloudflare Workers. Add `--runtime node` for a Docker API.
 Use `--preset app` for a browser app served by a Worker. `selfhosted` is reserved.
 See [ADR 0002](https://github.com/escalay/api-kit/blob/main/docs/decisions/0002-node-and-workers.md) for runtime limits.

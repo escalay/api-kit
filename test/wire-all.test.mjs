@@ -50,15 +50,16 @@ it('accounts for every part in init or an explicit wiring recipe, with a usable 
 })
 
 it.each([
-  ['both', [], 22],
-  ['node', ['--runtime', 'node'], 22],
-  ['worker', ['--runtime', 'cloudflare'], 21],
-  ['app', ['--preset', 'app'], 32],
+  ['both', [], 26],
+  ['node', ['--runtime', 'node'], 26],
+  ['worker', ['--runtime', 'cloudflare'], 25],
+  ['app', ['--preset', 'app'], 36],
+  ['portable', ['--preset', 'app', '--runtime', 'both'], 36],
 ])('wires every compatible part on a fresh %s starter and changes nothing on a second pass', (kind, flags, count) => {
   const { read, wire, modules, snapshot } = starter(...flags)
   const original = modules()
   success(wire('--all'))
-  const expected = parts.filter(({ name, meta }) => meta?.web ? kind === 'app' : name !== 'web' || ['node', 'both'].includes(kind))
+  const expected = parts.filter(({ name, meta }) => meta?.web ? ['app', 'portable'].includes(kind) : name !== 'web' || ['node', 'both'].includes(kind))
   expect(modules()).toHaveLength(count)
   expect(modules()).toEqual(expected.map((part) => part.name))
   const first = snapshot()
@@ -70,8 +71,8 @@ it.each([
   expect(read('src/features/index.ts')).toContain('vectorSearch,')
   expect(read('src/app.ts')).toContain('get_note')
   expect(first['src/site/index.html'] !== undefined).toBe(['both', 'node'].includes(kind))
-  expect(first['web/panels/search.tsx'] !== undefined).toBe(kind === 'app')
-  if (kind !== 'node') expect(read('src/worker.ts').match(/scheduled:/g)).toHaveLength(1)
+  expect(first['web/panels/search.tsx'] !== undefined).toBe(['app', 'portable'].includes(kind))
+  if (kind !== 'node') expect(read('src/worker.ts').match(/^\s*scheduled[:,]/gm)).toHaveLength(1)
 }, 30_000)
 
 it('requires explicit feature names on bare starters and wires the selection in dependency order', () => {
