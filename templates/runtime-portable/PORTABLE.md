@@ -73,7 +73,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the collector base URL and optionally `OTEL
 header. Use an authenticated HTTPS receiver from Workers. `docker compose --profile monitoring up -d collector`
 starts the local example on 4318 and exposes Prometheus data on loopback port 9464. Scrape it from Prometheus,
 then import `ops/grafana.json` in Grafana. The example uses debug exporters for traces and logs. Connect them
-to the existing OTLP backend before relying on retention. Metrics include runtime, operation, outcome, duration
+to the existing OTLP backend before relying on retention. Metrics include service, runtime, operation, outcome, duration
 and job backlog. Product usage has its own opt-in settings.
 
 From a separate host, monitor `/_kit/health` and `/app/` with the existing uptime service. Check the browser
