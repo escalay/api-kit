@@ -53,6 +53,15 @@ describe.runIf(address)('PostgreSQL', () => {
     expect((await pool.query('select 42 as n')).rows).toEqual([{ n: 42 }])
   })
 
+  it('initializes an empty workspace inside an existing transaction and keeps it usable', async () => {
+    const db = await database()
+    await db.transaction(async (tx) => {
+      await migrate(tx, 'example', ['create table first_step (id text primary key)'])
+      await tx.run(sql`insert into first_step (id) values ('saved')`)
+    })
+    expect(await db.values(sql`select id from first_step`)).toEqual([['saved']])
+  })
+
   it('applies each step once across connections, rolls back a failing step and retries it', async () => {
     const pool = await makePool()
     const apps = await Promise.all(Array.from({ length: 4 }, () => openDb({ postgres: pool })))

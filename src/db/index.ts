@@ -157,7 +157,8 @@ const readRecorded = async (db: Db) => {
     rows = ((await d1.batch([d1.prepare(CREATE_RECORDS), d1.prepare(READ_RECORDS)])) as { results: unknown[] }[])[1]!.results
   } else if (isPostgres(db)) {
     try {
-      rows = await db.all(sql.raw(READ_RECORDS))
+      // A missing table must roll back inside a savepoint when the caller already owns a transaction.
+      rows = await db.transaction(async (tx) => tx.all(sql.raw(READ_RECORDS)))
     } catch (error) {
       if ((error as { cause?: { code?: string } }).cause?.code !== '42P01') throw error
       rows = await serializedWrite(db, 'kit_migrations', async (tx) => {
