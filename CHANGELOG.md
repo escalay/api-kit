@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.50.0](https://github.com/escalay/api-kit/compare/v1.49.0...v1.50.0) (2026-12-13)
+
+
+### New
+
+* switch full-stack apps between Docker and Workers ([#178](https://github.com/escalay/api-kit/issues/178)) ([0cfbd54](https://github.com/escalay/api-kit/commit/0cfbd541d64c273e52de3b7e3ca5d1e7a8db13d4))
+
 ## [1.49.0](https://github.com/escalay/api-kit/compare/v1.48.0...v1.49.0) (2026-12-13)
 
 

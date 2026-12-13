@@ -128,6 +128,32 @@ describe.runIf(url)('one active runtime', () => {
     await worker.send('delivered')
     expect((await backlog(db, 'cloudflare')).pending).toBe(1)
   })
+  it('counts attempts once and samples the backlog after acknowledgement, even if the collector is down', async () => {
+    const { db } = await fixture()
+    const messages: Envelope<string>[] = []
+    const record = vi.fn().mockRejectedValue(new Error('collector offline'))
+    const jobs = durableJobs<string>(
+      db,
+      'docker',
+      {
+        async send(item) {
+          messages.push(item)
+        },
+      },
+      { record },
+    )
+    await jobs.send('retry')
+    await expect(
+      jobs.consume(messages[0]!, async () => {
+        throw new Error('first')
+      }),
+    ).rejects.toThrow('first')
+    await jobs.consume(messages[0]!, async () => {})
+    await jobs.consume(messages[0]!, async () => {})
+    expect(record).toHaveBeenCalledTimes(2)
+    expect(record).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: 500, pending: 1 }))
+    expect(record).toHaveBeenNthCalledWith(2, expect.objectContaining({ status: 200, pending: 0, lag: 0 }))
+  })
   it('recovers queued work after a pg-boss producer restart', async () => {
     const { db } = await fixture()
     const onError = vi.fn()

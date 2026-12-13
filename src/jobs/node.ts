@@ -1,5 +1,5 @@
 import { PgBoss } from 'pg-boss'
-import { durableJobs, type Handler, type Envelope, type JobDatabase } from './index.js'
+import { durableJobs, type Handler, type Envelope, type JobDatabase, type JobObserver } from './index.js'
 
 /** Start a PostgreSQL producer or a separate worker with the same handler as the Queue consumer. @example const worker=await bossJobs(pool,url,{run,onError}) */
 export async function bossJobs<T>(
@@ -7,6 +7,7 @@ export async function bossJobs<T>(
   url: string,
   options: {
     run?: Handler<T>
+    observer?: JobObserver
     cron?: { expression: string; job: T } | Array<{ expression: string; job: T }>
     onError: (error: Error) => void
   },
@@ -23,12 +24,17 @@ export async function bossJobs<T>(
   await boss.start()
   try {
     await boss.createQueue(queue, { retryLimit: 6, retryDelay: 15, retryBackoff: true, expireInSeconds: 600 })
-    const jobs = durableJobs<T>(db, 'docker', {
-      async send(data, { delaySeconds }) {
-        const id = await boss.send(queue, data, { startAfter: delaySeconds })
-        if (!id) throw new Error('Job was not accepted')
+    const jobs = durableJobs<T>(
+      db,
+      'docker',
+      {
+        async send(data, { delaySeconds }) {
+          const id = await boss.send(queue, data, { startAfter: delaySeconds })
+          if (!id) throw new Error('Job was not accepted')
+        },
       },
-    })
+      options.observer,
+    )
     const run = options.run
     if (run) {
       await boss.work<Envelope<T>>(queue, { pollingIntervalSeconds: 1 }, async (items) => {
