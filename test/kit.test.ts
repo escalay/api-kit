@@ -2888,12 +2888,11 @@ describe('the skills', () => {
     expect(unnamed).toEqual([])
   })
 
-  it('says `--wire` first wherever a part --wire wires says how to wire it', async () => {
-    const items: { name: string; meta?: { wiring?: { code?: string; wire?: object } } }[] = JSON.parse(await readFile(join(kitDir, 'registry.json'), 'utf8')).items
+  it('shows the automatic command before manual wiring in every part with a recipe', async () => {
+    const items: { name: string; meta?: { web?: boolean; wiring?: { code?: string; wire?: object } } }[] = JSON.parse(await readFile(join(kitDir, 'registry.json'), 'utf8')).items
     const wired = items.filter(({ meta }) => meta?.wiring?.wire)
-    expect(wired.map(({ name }) => name).sort()).toEqual(['a2a', 'boards', 'keys', 'people', 'setup', 'sharing', 'telemetry'])
     for (const { name, meta } of wired) {
-      const readme = await readFile(join(kitDir, 'src', name, 'README.md'), 'utf8')
+      const readme = await readFile(join(kitDir, 'src', meta?.web ? 'browser' : name, 'README.md'), 'utf8')
       const heading = meta!.wiring!.code ? `## ${meta!.wiring!.code}\n` : '### In an app made by `kit init`\n'
       const section = readme.slice(readme.indexOf(heading))
       expect(section.slice(0, section.indexOf('```')), name).toMatch(new RegExp(`kit add [^\`]*\\b${name}\\b[^\`]*--wire`))

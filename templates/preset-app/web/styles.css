@@ -1,1 +1,12 @@
 @import 'tailwindcss';
+
+@theme {
+  --color-card: var(--color-white);
+  --color-background: var(--color-white);
+  --color-foreground: var(--color-neutral-950);
+  --color-muted: var(--color-neutral-100);
+  --color-muted-foreground: var(--color-neutral-600);
+  --color-destructive: var(--color-red-700);
+  --color-primary: var(--color-blue-700);
+  --color-ring: var(--color-blue-600);
+}

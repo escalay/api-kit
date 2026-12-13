@@ -57,25 +57,34 @@ filter and the cursor in the reply. The browser client collects the pages for `l
 
 ### In an app made by `kit init`
 
-`npx @escalay/kit add boards --wire --items recipes` writes this feature over the rows of `recipes` (made with
-`kit feature recipes --fields "name:string"`); in an app made before its markers it prints it instead. By hand, a
-feature of its own over the rows of another feature:
+`pnpm exec kit add boards --wire --items recipes` connects boards to a generated collection. The recipe follows
+its feature switch, checks each item through the caller's own GET route and pages 50 items at a time.
+If you already wired boards, keep your ownership rules and check the same permissions in `itemOf`.
+Here is the equivalent feature for a collection made with `kit feature recipes --fields "name:string"`.
 
 ```ts
 // src/features/boards/index.ts, listed in src/features/index.ts
-import { BOARDS_MIGRATIONS, boardTools, linksOf, registerBoards } from '../../kit/index.js'
+import { BOARDS_MIGRATIONS, boardTools, parseBoardRef, registerBoards } from '../../kit/index.js'
 import type { Feature } from '../index.js'
-import { recipesRepo } from '../recipes/repo.js'
-import { RecipeSchema } from '../recipes/routes.js'
+import { feature as recipes } from '../recipes/index.js'
+import { PATH, RecipeSchema } from '../recipes/routes.js'
 
 export const feature: Feature = {
-  name: 'boards', // the name its steps migrate under
+  name: 'boards',
+  switch: recipes.switch,
   tag: { name: 'Boards', description: 'Your boards of recipes, each with a note.' },
   migrations: BOARDS_MIGRATIONS,
   register: (app, { db }) =>
-    registerBoards(app, { db, item: RecipeSchema, refExample: 'recipe:soup', itemOf: async (ref, origin) => {
-      const row = await recipesRepo(db).get(ref.slice('recipe:'.length))
-      return row ? { ...row, _links: linksOf(origin, { self: `/api/recipes/${row.id}` }) } : null
+    registerBoards(app, { db, item: RecipeSchema, pageSize: 50, refExample: 'recipe:soup', itemOf: async (ref, origin, c) => {
+      const item = parseBoardRef(ref)
+      if (!item || item.type !== 'recipe' || item.id === '.' || item.id === '..') return null
+      const headers = new Headers()
+      for (const name of ['authorization', 'cookie', 'cf-access-jwt-assertion']) {
+        const value = c.req.header(name)
+        if (value) headers.set(name, value)
+      }
+      const response = await app.request(origin + PATH + '/' + encodeURIComponent(item.id), { headers, signal: c.req.raw.signal }, c.env)
+      return response.ok ? response.json() : null
     } }),
   tools: boardTools({ noun: 'recipes', label: (recipe) => recipe.name, refExample: 'recipe:soup' }),
   samples: async (request) => {
@@ -107,7 +116,7 @@ Writes need `write`. A PUT with no body, whatever its `content-type`, is `{}`: t
 | `ownerOf` | `(caller: Caller) => string \| null`, or a promise of it | shared collection | resolves a stable owner ID for every request |
 | `pageSize` | integer from 1 to 200 | all | default number of boards or items per page when the request omits `limit` |
 | `item` | zod schema | required | the OpenAPI schema of an item's card |
-| `itemOf` | `(ref, origin) => card \| null`, or a promise of it | required | a ref → the app's card, or null when it left the catalog (a save of it is a 404); awaited, so it may look the ref up in the database |
+| `itemOf` | `(ref, origin, context) => card \| null`, or a promise of it | required | a ref → the app's card, or null when it left the catalog (a save of it is a 404); awaited, so it may look the ref up in the database |
 | `refExample` | string | required | the app's own ref (`recipe:soup`), shown in the routes' parameters |
 | `refPattern` | RegExp | `BOARD_REF` (`<type>:<id>`) | what a ref looks like; another is a 400 |
 | `suggestions` | `(refs, limit, origin) => cards` | none | cards like those on a board, best first, without what is on it; set, the suggestions route exists |

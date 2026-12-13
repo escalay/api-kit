@@ -34,6 +34,19 @@ const providerFor = (client: ReturnType<typeof createFeaturesClient<Key>>) => ({
 afterEach(cleanup)
 
 describe('the features client', () => {
+  it('only enables controls after the server confirms the owner can make changes', async () => {
+    const { owner, member } = await server()
+    const legacy = () => Promise.resolve(Response.json({ writable: 'database', _embedded: { features: [] } }))
+    let send = owner
+    const client = createFeaturesClient({ fetch: (...args) => send(...args), refreshOnFocus: false })
+    expect(client.getState().canSwitch).toBe(false)
+    for (const [as, allowed] of [[owner, true], [member, false], [owner, true], [legacy, false]] as const) {
+      send = as
+      await client.refresh()
+      expect(client.getState().canSwitch).toBe(allowed)
+    }
+  })
+
   it('loads the list, says why a feature is off, and notices a 403 met elsewhere', async () => {
     const { owner, calls } = await server()
     const features = createFeaturesClient<Key>({ fetch: owner, refreshOnFocus: false })
@@ -80,7 +93,7 @@ describe('the features client', () => {
     await features.refresh()
     down = true
     await features.refresh()
-    expect(features.getState()).toMatchObject({ status: 'ready', error: { code: 'network' } })
+    expect(features.getState()).toMatchObject({ status: 'ready', canSwitch: false, error: { code: 'network' } })
     expect(features.isOn('sending')).toBe(true)
   })
 })

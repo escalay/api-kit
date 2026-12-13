@@ -6,6 +6,54 @@ Every part is a folder an app copies into `src/kit/` with `npx @escalay/kit add 
 it. An app imports `./kit/index.js`, which re-exports every part that is not an entry of its own, and each entry part
 from its own file. Browser layers go into the frontend (`--web-dir`). Each part’s README says how to use it.
 
+## Automatic wiring
+
+Inside a generated app, run the commands below with `pnpm exec` before `kit`. To connect all compatible parts,
+run `pnpm exec kit add --wire --all`, then `pnpm gate`. The shorthand uses the example notes. Replace them with
+`--items` for boards and search, `--spaces` for sharing and `--skills` for A2A. Bare apps need explicit targets.
+Use a top-level feature for items and spaces. The CLI installs dependencies and appends local Worker migrations
+unless you pass `--no-install`. Existing UI primitives and custom integrations stay under app control.
+
+Search compares words from the newest 100 visible records locally. Configure semantic or picture search separately.
+Webhook delivery needs an approved HTTPS receiver. Sharing needs its sign-in settings. Telemetry starts off.
+Only the Node server reads `src/site/`. The browser preset serves its UI through Workers static assets.
+
+| Part | Where | Command | Also wires |
+|---|---|---|---|
+| `core` | Both presets | Included by `init` | — |
+| `db` | Both presets | Included by `init` | — |
+| `oauth` | Both presets | Included by `init` | — |
+| `pagination` | Both presets | Included by `init` | — |
+| `streams` | Both presets | `kit add streams --wire` | — |
+| `events` | Both presets | `kit add events --wire` | `streams` |
+| `webhooks` | Both presets | `kit add webhooks --wire` | `events` |
+| `guide` | Both presets | Included by `init` | — |
+| `mcp` | Both presets | Included by `init` | — |
+| `a2a` | Both presets | `kit add a2a --wire --skills notes` | — |
+| `vectors` | Both presets | `kit add vectors --wire` | — |
+| `vector-search` | Both presets | `kit add vector-search --wire --items notes` | `vectors` |
+| `web` | Node | `kit add web --wire` | — |
+| `brand` | Both presets | Included by `init` | — |
+| `boards` | Both presets | `kit add boards --wire --items notes` | — |
+| `keys` | Both presets | `kit add keys --wire` | — |
+| `people` | Both presets | `kit add people --wire` | — |
+| `setup` | Both presets | `kit add setup --wire` | `people` |
+| `telemetry` | Both presets | `kit add telemetry --wire` | — |
+| `switches` | Both presets | Included by `init` | — |
+| `sharing` | Both presets | `kit add sharing --wire --spaces notes` | — |
+| `testing` | Both presets | Included by `init` | — |
+| `search-client` | Browser preset | `kit add search-client --wire --items notes` | `vector-search` |
+| `search-react` | Browser preset | `kit add search-react --wire --items notes` | `search-client` |
+| `vector-search-ui` | Browser preset | `kit add vector-search-ui --wire --items notes` | `search-react` |
+| `switches-client` | Browser preset | Included by `init` | — |
+| `switches-react` | Browser preset | Included by `init` | — |
+| `switches-ui` | Browser preset | `kit add switches-ui --wire` | — |
+| `sharing-client` | Browser preset | `kit add sharing-client --wire --spaces notes` | `sharing` |
+| `sharing-react` | Browser preset | `kit add sharing-react --wire --spaces notes` | `sharing-client` |
+| `sharing-ui` | Browser preset | `kit add sharing-ui --wire --spaces notes` | `sharing-react` |
+| `boards-client` | Browser preset | `kit add boards-client --wire --items notes` | `boards` |
+| `boards-react` | Browser preset | `kit add boards-react --wire --items notes` | `boards-client` |
+
 ## Which part for which goal
 
 The parts in the order they go in: each after the parts it needs. `kit add` brings the needed ones by itself.

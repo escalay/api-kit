@@ -26,6 +26,28 @@ reaches D1 through `scripts/migrations.ts` (`kit add` prints the line an older o
 
 ## Wire it
 
+### In an app made by `kit init`
+
+`pnpm exec kit add events --wire` adds the streams feature, the `list_events` MCP tool,
+`GET /api/v1/events` and an hourly cleanup. The same caller filter applies to JSON pages and live streams.
+Emit an event when your feature changes something.
+
+```ts
+import { eventsOf } from './features/events/index.js'
+import { activityOwner } from './features/streams/index.js'
+
+await eventsOf(app).emit('build.ended', {
+  owner: activityOwner(caller),
+  subject: build.id,
+  data: { status: 'done' },
+})
+```
+
+Omit `owner` only for events every authenticated reader and subscriber may see.
+The feed keeps seven days or 100,000 rows, whichever comes first.
+
+### Register a custom feed
+
 ```ts
 import { createEvents, followEvents, resumeAfter, type AppEvent, type EventQuery } from './kit/events/index.js'
 import { applyWait, waitSeconds } from './kit/streams/index.js'   // ?wait= and Prefer: wait: `kit add streams`

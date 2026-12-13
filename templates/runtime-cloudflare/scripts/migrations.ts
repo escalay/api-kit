@@ -56,6 +56,8 @@ const headers = files.flatMap((file) => {
 })
 // A feature taken out of the app leaves its files behind: they go, so a new database never gets its tables
 const orphans = headers.filter(({ feature }) => !sets.has(feature))
+if (process.argv.includes('--append-only') && orphans.length)
+  throw new Error('Review migrations from removed features before adding new steps: ' + orphans.map(({ file }) => file).join(', '))
 const written = new Map(headers.filter(({ feature }) => sets.has(feature)).map(({ file, feature, step, hash }) => [`${feature} ${step}`, { file, hash }]))
 const kept = files.filter((file) => !orphans.some((orphan) => orphan.file === file))
 // After the highest number: a file removed by hand never makes two files share one

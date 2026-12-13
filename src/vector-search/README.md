@@ -9,7 +9,7 @@ Search by words, by picture and by likeness, as three documented routes and thei
 
 ## Don't use it when
 
-- The vectors are not built yet: build the ledgers first (`embedMissing`); until then the routes answer 503.
+- A model-backed catalog needs its ledgers first (`embedMissing`). Until then those routes answer 503.
 - Keyword or filter search answers the question.
 
 ## Add it
@@ -22,6 +22,19 @@ Needs `vectors` and `mcp` (and through them `core`). Imported from `./kit/vector
 `search-client`, `search-react` and `vector-search-ui` (browser README).
 
 ## Wire it
+
+### In an app made by `kit init`
+
+`pnpm exec kit add vector-search --wire --items notes` registers `GET /api/search?q=coffee`,
+`GET /api/notes/{id}/similar`, `search_notes` and `similar_notes`. Replace `notes` with a top-level
+feature. Search reads the newest 100 cards from the feature's own list route under the caller's sign-in.
+Changes appear on the next query. An item outside this page has no local vector and its similar route returns 404.
+
+The starter compares shared words in the cards' fields using the [local adapter](../vectors/README.md#wire-it).
+It supports `by=meaning` only. It needs no model key, sends no requests outside the app and offers no picture tool.
+For a complete semantic index, replace the adapter with the model-backed configuration below.
+
+### With a prebuilt catalog
 
 ```ts
 import { registerVectorSearch, vectorSearchTools } from './kit/vector-search/index.js'
@@ -51,7 +64,9 @@ Routes: `GET {path}?q=&by=look|meaning|both` (words, one embedding), `POST {path
 | `path` | string | required | GET searches by words, POST by picture |
 | `similarPath` | string | none | the likeness route, with one path parameter, the item's id (`/api/recipes/{slug}/similar`); left out, no likeness route |
 | `name`, `noun`, `tag` | string | required | singular for OpenAPI names (`Recipe`), plural for descriptions (`recipes`), the routes' tag |
+| `description` | string | model search description | describes the scope and cost of text and similarity calls in OpenAPI and MCP |
 | `item` | zod schema | required | one result's `item` |
+| `catalogFor` | async function | none | with `pictures: false`, replaces the three options below. Given the Hono context, return `{ spaces, itemOf, query }` for this request or the source route's error response. `query` is the text query vector. |
 | `spaces` | `() => { look?, meaning? }` | required | the vectors searched now; a space not built yet is left out |
 | `embedder` | `() => Embedder \| undefined` | required | undefined without a key: words and pictures answer 503, likeness still works |
 | `itemOf` | `(key, origin) => card \| undefined` | required | the card for a vector's key; undefined skips a row that left the catalog |
@@ -69,11 +84,12 @@ Routes: `GET {path}?q=&by=look|meaning|both` (words, one embedding), `POST {path
 | `offers` | `('look' \| 'meaning')[]` | both | the spaces this catalog has at all: a text-only catalog offers `['meaning']`, so `by=look` isn't advertised |
 | `fetchImpl` | `fetch` | `fetch` | fetches a picture by URL from `imageHosts`; for tests |
 
-`vectorSearchTools(config)` takes `path`, `similarPath`, `noun`, `imageHosts`, `pictures` and `offers` as above, and:
+`vectorSearchTools(config)` takes `path`, `similarPath`, `noun`, `description`, `imageHosts`, `pictures` and `offers` as above, and:
 
 | Option | Type | Default | What it does |
 |---|---|---|---|
 | `label` | `(item) => string` | required | one line naming a result's item |
+| `singular` | string | inferred from `noun` | singular CLI noun such as `shelf` for shelves |
 | `filters` | zod shape | none | the same filters as the routes, as tool arguments |
 | `names` | `{ search?, image?, similar? }` | `search_<noun>`, `search_<noun>_by_image`, `similar_<noun>` | the tools' names |
 
@@ -83,7 +99,7 @@ Routes: `GET {path}?q=&by=look|meaning|both` (words, one embedding), `POST {path
 |---|---|
 | `registerVectorSearch(app, config)` | the three routes, documented, rate-limited where they cost; call it after `createAgentApi` |
 | `vectorSearchTools(config)` | the MCP tools for the same routes, with their commands (`<thing> search`, `search-by-image`, `similar`) |
-| `VectorSearchConfig`, `SearchSpace` | the types |
+| `VectorSearchConfig`, `RequestVectorSearchConfig`, `SearchSpace` | shared catalog, request-specific catalog and search space types |
 
 ## Flows
 
@@ -151,6 +167,7 @@ sequenceDiagram
 - `test/vector-search.test.ts` over `test/logos-fixture.ts`: words, pictures, likeness, the bar, filters, failures, the
   tools.
 - `test/vector-limits.test.ts` covers shared quotas, upload limits, base64 padding and stalled responses.
+- `test/wire-search.test.mjs` checks the local adapter, search over live rows and the feature switch.
 
 ## Upgrading
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
@@ -10,6 +11,7 @@ import { defineConfig } from 'vite'
 export default defineConfig(({ command, isPreview }) => ({
   base: command === 'serve' && !isPreview ? '/app/' : '/',
   publicDir: false,
+  resolve: { alias: { '@': fileURLToPath(new URL('./web', import.meta.url)) } },
   environments: { client: { build: { assetsDir: 'app/assets' } } },
   plugins: [
     tanstackRouter({

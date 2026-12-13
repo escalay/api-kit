@@ -46,6 +46,27 @@ the blocks need the app's shadcn components. No server part is needed in the fro
 
 ## Wire it
 
+In a new `--preset app`, `switches-client` and `switches-react` already connect the page to the server.
+Run any of these commands with `pnpm exec` before `kit`. Replace `notes` with a top-level feature from `kit feature`.
+
+| What the app needs | Command |
+|---|---|
+| Search by words | `kit add search-client search-react vector-search-ui --wire --items notes` |
+| Feature controls | `kit add switches-ui --wire` |
+| Invitations and members | `kit add sharing-client sharing-react sharing-ui --wire --spaces notes` |
+| Save items to boards | `kit add boards-client boards-react --wire --items notes` |
+
+Name just the highest layer you want. The CLI wires the matching server routes and browser dependencies.
+Clients and hooks in `web/lib/` work with your own screens. UI blocks add panels under `web/panels/` and mount
+them on the home page. The starter provides the `@/` alias for `web/`. Wiring adds missing button, input,
+switch and `cn` files and keeps existing components.
+
+Run `pnpm migrations`, then `pnpm gate`. Open `/app/` with the app's sign-in. Sharing also needs the server
+settings listed by the CLI. Choose a recent space you can see or enter its ID to manage invitations. Search uses the local
+text index. The boards hooks take an item ID and build its reference for you.
+
+For a separate frontend or a custom layout, omit `--wire` and pass your own client to each hook.
+
 ```ts
 const boards = createBoardsClient<RecipeCard>()
 const saved = (await boards.list()).find((b) => b.name === 'Saved') ?? (await boards.create('Saved'))
@@ -111,6 +132,7 @@ const search = createSearchClient<RecipeCard>({ path: '/api/search', similarPath
 | `FeatureDisabledNotice` `name`, `action` | string, node | required, none | the feature, and the app's own action (an upgrade button) |
 | `VectorSearch` `client`, `renderResult`, `getKey` | | required | the search client, the app's card for a result, a result's key |
 | `VectorSearch` `placeholder`, `limit` | string, number | `'Describe it, or paste a picture'`, the route's | the field's text, the results' size |
+| `VectorSearch` `textOnly` | boolean | false | search by meaning, hide picture and comparison controls, ignore picture pastes and drops |
 
 ## Exports
 
@@ -163,6 +185,8 @@ sequenceDiagram
 ## Rules
 
 - The clients use the page's own sign-in (same-origin cookies); a failure is a typed error with the API's `detail`.
+- `useFeatures().canSwitch` stays false until a successful refresh confirms the caller can make changes.
+  The generated panel becomes read-only on a failed refresh or with an older server.
 - Typechecked with bundler resolution (`tsconfig.web.json`).
 - `useFeature` says `on: false` until the list arrived (`ready`), so a switchable screen never flashes in and out.
 - `createBoardsClient` collects every page for `list` and `get`, following only the cursor on the original route.

@@ -20,14 +20,18 @@ describe('__title__ on Workers', () => {
   })
 
   it('answers every feature list route with a key, and refuses without one', async () => {
-    const doc = (await (await exports.default.fetch('https://api.test/openapi.json', { headers })).json()) as { paths: Record<string, { get?: unknown }> }
+    const doc = (await (await exports.default.fetch('https://api.test/openapi.json', { headers })).json()) as { paths: Record<string, { get?: { parameters?: { in: string; required?: boolean; name: string; example?: unknown; schema?: { example?: unknown } }[] } }> }
     // The people and setup parts' routes answer by who signs in, not by key: their own tests cover them
     const bySignIn = /^\/api\/(session|setup)(\/|$)/
     const lists = Object.keys(doc.paths).filter((path) => path.startsWith('/api/') && path !== '/api/health' && !bySignIn.test(path) && !path.includes('{') && doc.paths[path]!.get)
     expect(lists.length).toBeGreaterThan(0)
     for (const path of lists) {
-      expect((await exports.default.fetch(`https://api.test${path}`, { headers })).status, path).toBe(200)
-      expect((await exports.default.fetch(`https://api.test${path}`)).status, path).toBe(401)
+      const url = new URL(path, 'https://api.test')
+      for (const input of doc.paths[path]!.get!.parameters ?? []) {
+        if (input.in === 'query' && input.required) url.searchParams.set(input.name, String(input.example ?? input.schema?.example ?? 'sample'))
+      }
+      expect((await exports.default.fetch(url.href, { headers })).status, path).toBe(200)
+      expect((await exports.default.fetch(url.href)).status, path).toBe(401)
     }
   })
 

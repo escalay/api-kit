@@ -81,7 +81,7 @@ export const boardHandlers = (config: BoardsConfig, shared: BoardsRepo) => {
     const last = limit && rows.length > limit ? rows[limit - 1] : undefined
     const origin = originOf(c)
     const board = boardOf(origin, row)
-    const items = await Promise.all(rows.slice(0, limit).map(async (item) => ({ ...item, item: (await config.itemOf(item.ref, origin)) ?? null })))
+    const items = await Promise.all(rows.slice(0, limit).map(async (item) => ({ ...item, item: (await config.itemOf(item.ref, origin, c)) ?? null })))
     const next = last ? pathWith(scope.path, { ...query, limit, cursor: encodeCursor({ time: last.addedAt, key: last.ref, limit }, scope) }) : null
     return c.json({ ...board, _links: { ...board._links, ...linksOf(origin, { self: pathWith(scope.path, query), next }) }, _embedded: { items } }, 200)
   }
@@ -108,7 +108,7 @@ export const boardHandlers = (config: BoardsConfig, shared: BoardsRepo) => {
     const { id: boardId, ref: itemRef } = c.req.valid('param')
     const { note } = ((await c.req.json().catch(() => ({}))) ?? {}) as { note?: string | null }
     await rowOf(repo, boardId)
-    if ((await config.itemOf(itemRef, originOf(c))) == null) throw new ProblemError('not_found', { detail: `No item ${itemRef} in the catalog. Add items by the ref their search results and links give.` })
+    if ((await config.itemOf(itemRef, originOf(c), c)) == null) throw new ProblemError('not_found', { detail: `No item ${itemRef} in the catalog. Add items by the ref their search results and links give.` })
     const change = noteChangeOf(note)
     const saved = await repo.save(boardId, itemRef, typeof change === 'object' ? change.text : null)
     if (change === 'clear') await repo.clearNote(boardId, itemRef)

@@ -18,6 +18,10 @@ an MCP tool.
 - Before a PostgreSQL deployment, run `pnpm run migrations --apply-postgres` with `DATABASE_URL` pointing to the database behind Hyperdrive. Set `CLOUDFLARE_ACCOUNT_ID` and `HYPERDRIVE_ID`, then run `pnpm run deploy:env`. Keep caching off on the Hyperdrive binding. `pnpm run deploy` uses the same script. Local Worker development and tests use D1. <!-- runtime:workers --> <!-- runtime:postgres -->
 - `npx skills add escalay/api-kit -y` (`-y`, or the installer stops to ask): the kit's skills for your coding agent: `api-kit-build` (parts, who may see what, a newer kit), `api-kit-feature` (a feature, its switch), `api-kit-review` (is it ready for agents), `api-kit-cli` (the command line, every `kit` command), `api-kit-skills` (this product's own skills). It skips `api-kit-part` (for the kit's own repository) and `npm-release` (for a repository that publishes to npm: `npx skills add escalay/api-kit --skill npm-release -y` adds it)
 
+Run `pnpm exec kit list` for each part's wiring command. `pnpm exec kit add <part> --wire` adds its prerequisites.
+To test every compatible part, use `pnpm exec kit add --wire --all`, then `pnpm gate`. Override the notes sample with
+`--items` for search and boards, `--spaces` for sharing and `--skills` for A2A. Approve webhook destinations in the app.
+
 A new feature: `pnpm exec kit feature <plural-name> --fields "name:string minutes:int tags:string[] notes:text?"`
 (its own fields in every file, `status:enum(to-read|done)` for fixed values; `kit feature --help` lists the types, `--singular`, `--no-remove` and `--under <parent>` for one inside another), then fill in what is its own. Removing one (the
 `notes` sample): `pnpm exec kit feature --remove notes` (its folder, its lines in `src/features/index.ts` and

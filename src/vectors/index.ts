@@ -64,7 +64,9 @@ export const hashOf = (content: string | Uint8Array) => createHash('sha256').upd
  * await imageDataUrl(pngBuffer)
  */
 export const imageDataUrl = async (input: Uint8Array | string) => {
-  const { default: sharp } = await import('sharp')
+  // Keep the optional native dependency out of text-only Worker bundles.
+  const packageName: string = 'sharp'
+  const { default: sharp } = await import(/* @vite-ignore */ packageName)
   const jpeg = await sharp(input).resize(IMAGE_PX, IMAGE_PX, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 85 }).toBuffer()
   return `data:image/jpeg;base64,${jpeg.toString('base64')}`
 }
@@ -508,7 +510,7 @@ export const nearest = (space: VectorSpace, query: Float32Array, pick: Pick): Ma
  */
 export const standouts = (space: VectorSpace, query: Float32Array, { minZ, minScore = -Infinity, ...pick }: Pick & { minZ?: number; minScore?: number }): (Match & { z: number })[] => {
   const scores = similarities(space, query)
-  if (scores.length < 2) return best(space, scores, () => true, pick).map((row) => ({ key: space.keys[row]!, score: rounded(scores[row]!), z: 0 }))
+  if (scores.length < 2) return best(space, scores, (row) => scores[row]! >= minScore, pick).map((row) => ({ key: space.keys[row]!, score: rounded(scores[row]!), z: 0 }))
   let mean = 0
   for (const score of scores) mean += score / scores.length
   let variance = 0

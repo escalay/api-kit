@@ -138,6 +138,18 @@ export const partsMarkdown = (registry, cliSource) => {
     const preset = wanted ? '' : `; \`--preset app\` adds ${listIn(cliSource, 'WEB_APP_MODULES').map(code).join(' and ')} to \`web/kit/\``
     return `| ${cell(goal)} | ${order.map(code).join(' → ')} | ${how}${note ? `: ${cell(note)}` : ''}${preset} |`
   }
+  const wireFlag = (item) => {
+    const wire = item.meta?.wiring?.wire
+    if (wire?.over) return wire.over.flag
+    return wire?.requires?.map((name) => wireFlag(parts.find((one) => one.name === name))).find(Boolean)
+  }
+  const wiringRow = (item) => {
+    const wire = item.meta?.wiring?.wire
+    const flag = wireFlag(item)
+    const where = item.meta?.web ? 'Browser preset' : wire?.runtime === 'node' ? 'Node' : 'Both presets'
+    const command = wire ? code(`kit add ${item.name} --wire${flag ? ' ' + flag + ' notes' : ''}`) : 'Included by ' + code('init')
+    return `| ${code(item.name)} | ${where} | ${command} | ${wire?.requires?.map(code).join(', ') || '—'} |`
+  }
   const edges = parts.flatMap((item) => requiresOf(item).map((needed) => `  ${nodeOf(item.name)} --> ${nodeOf(needed)}`))
   return [
     '# The parts',
@@ -147,6 +159,22 @@ export const partsMarkdown = (registry, cliSource) => {
     'Every part is a folder an app copies into `src/kit/` with `npx @escalay/kit add <part>`; the parts it needs come with',
     'it. An app imports `./kit/index.js`, which re-exports every part that is not an entry of its own, and each entry part',
     'from its own file. Browser layers go into the frontend (`--web-dir`). Each part’s README says how to use it.',
+    '',
+    '## Automatic wiring',
+    '',
+    'Inside a generated app, run the commands below with `pnpm exec` before `kit`. To connect all compatible parts,',
+    'run `pnpm exec kit add --wire --all`, then `pnpm gate`. The shorthand uses the example notes. Replace them with',
+    '`--items` for boards and search, `--spaces` for sharing and `--skills` for A2A. Bare apps need explicit targets.',
+    'Use a top-level feature for items and spaces. The CLI installs dependencies and appends local Worker migrations',
+    'unless you pass `--no-install`. Existing UI primitives and custom integrations stay under app control.',
+    '',
+    'Search compares words from the newest 100 visible records locally. Configure semantic or picture search separately.',
+    'Webhook delivery needs an approved HTTPS receiver. Sharing needs its sign-in settings. Telemetry starts off.',
+    'Only the Node server reads `src/site/`. The browser preset serves its UI through Workers static assets.',
+    '',
+    '| Part | Where | Command | Also wires |',
+    '|---|---|---|---|',
+    ...parts.map(wiringRow),
     '',
     '## Which part for which goal',
     '',

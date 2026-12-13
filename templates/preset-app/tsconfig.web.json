@@ -11,7 +11,8 @@
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": { "@/*": ["./web/*"] }
   },
   "include": ["web/**/*.ts", "web/**/*.tsx", "vite.config.ts"]
 }

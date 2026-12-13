@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url' // preset:app
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
 import react from '@vitejs/plugin-react' // preset:app
 import { defineConfig } from 'vitest/config'
@@ -23,7 +24,7 @@ export default defineConfig(async () => ({
         ],
         test: { name: 'workers', include: ['test/workers/**/*.test.ts'], setupFiles: ['./test/workers/apply-migrations.ts'] },
       },
-      { plugins: [react()], test: { name: 'web', include: ['web/**/*.test.tsx'], environment: 'happy-dom' } }, // preset:app
+      { plugins: [react()], resolve: { alias: { '@': fileURLToPath(new URL('./web', import.meta.url)) } }, test: { name: 'web', include: ['web/**/*.test.tsx'], environment: 'happy-dom' } }, // preset:app
     ],
   },
 }))

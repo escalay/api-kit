@@ -26,6 +26,29 @@ Needs `core`, which comes with it. An entry part: import `./kit/streams/index.js
 
 ## Wire it
 
+### In an app made by `kit init`
+
+`pnpm exec kit add streams --wire` registers `GET /api/v1/runs/{id}/output`.
+Start the log when your handler starts a job. Return `output` to its caller.
+
+```ts
+import { startRun } from './features/streams/index.js'
+
+const { log, output } = startRun(app, caller)
+try {
+  log.append(new TextEncoder().encode('Reading the catalog\n'))
+  await buildCatalog(log)
+} finally {
+  log.end()
+}
+```
+
+Only that caller can read the log. The generated feature holds up to 100 logs of 64 KiB each
+and drops the oldest finished run first. A reader must reach the same app instance.
+Use a Durable Object or a persistent log store for output shared across Workers or after restarts.
+
+### Register a custom output route
+
 ```ts
 import { applyWait, createLog, followLog, readQuery, readSlice, resumeOffset, serveText, SliceSchema, waitQuery, waitSeconds, type Log } from './kit/streams/index.js'
 import { nodeLogFile } from './kit/streams/node-file.js'   // Node only

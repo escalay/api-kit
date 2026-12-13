@@ -22,6 +22,11 @@ The local Worker uses D1. For PostgreSQL, run `pnpm run migrations --apply-postg
 The starter accepts request bodies up to 12 MiB. It caps replay storage and MCP reads at 1 MiB per body.
 Larger successful writes return a receipt on retry. Adjust these limits in `src/app.ts`.
 
+Run `pnpm exec kit list` for wiring commands. To try every compatible part, run `pnpm exec kit add --wire --all`
+and `pnpm gate`. The command uses the example notes. If you removed them, name your own features with
+`--items`, `--spaces` and `--skills`. [Wiring by part](https://github.com/escalay/api-kit/blob/main/docs/PARTS.md#automatic-wiring)
+covers runtime limits, local search and webhook setup.
+
 Use `pnpm exec kit doctor --json` to compare the copied files with the exact CLI version in `devDependencies`.
 Dependabot opens a separate pull request for the kit. Review the `kit-update` patch in CI, then check out that
 branch and run `pnpm install --frozen-lockfile`, `pnpm run kit:update` and `pnpm gate`. Commit the reviewed files

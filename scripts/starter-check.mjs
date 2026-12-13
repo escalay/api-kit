@@ -5,7 +5,7 @@
  * the Worker leaves to files, its brand's at the root), a dry-run deploy, and that a formatted app still takes a new feature and passes. The
  * `api` starter's brand is rendered with `kit brand` (its PNGs then served on Node and in workerd); the `app` starter
  * keeps the SVG-only brand a new app starts with, as the canaries and the release smoke test do. An `api` app also takes
- * people, setup, boards, sharing, keys, telemetry and A2A with `add --wire`, formatted, and passes its gate.
+ * every server recipe. Together with the browser preset, the installed tarball exercises every registry part.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -85,21 +85,26 @@ run('pnpm', ['--dir', 'sdk', 'exec', 'tsc', '-p', 'cli/tsconfig.json'], api)
 // The kit's copy and the app's command names, both clean
 run('pnpm', ['run', 'kit:doctor'], api)
 run(process.execPath, ['sdk/dist/cli/bin.js', 'note', 'list', '--help'], api)
-// people, setup, boards, sharing, keys, telemetry and A2A wired with `add --wire` into an installed (so formatted) app, beside a feature made
-// --under another (--wire installs people's dependency itself): its whole gate, then --wire again changes nothing
+// Require the installed package to handle all compatible parts without repairs after wiring.
+const wireAll = (app, ...targets) => {
+  const args = ['add', '--wire', '--all', ...targets]
+  kit(app, ...args)
+  run('pnpm', ['gate'], app)
+  const lock = join(app, 'src/kit/kit.json')
+  const before = readFileSync(lock, 'utf8')
+  const again = spawnSync('pnpm', ['exec', 'kit', ...args], { cwd: app, encoding: 'utf8' })
+  assert.equal(again.status, 0, again.stdout + again.stderr)
+  assert.ok(again.stdout.includes('Wired already'), again.stdout)
+  assert.equal(readFileSync(lock, 'utf8'), before, 'Rewiring changed the installed copy')
+  return JSON.parse(before).modules
+}
 const wired = join(parent, 'starter-wired')
 run(process.execPath, [create, 'starter-wired', '--preset', 'api', '--yes'], parent)
 kit(wired, 'feature', 'recipes', '--fields', 'name:string status:enum(new|done)')
 kit(wired, 'feature', 'shelves', '--singular', 'shelf', '--fields', 'name:string')
 kit(wired, 'feature', 'tips', '--under', 'recipes', '--fields', 'text:string')
-const wire = ['add', 'people', 'setup', 'boards', 'sharing', 'keys', 'telemetry', 'a2a', '--wire', '--items', 'recipes', '--spaces', 'shelves', '--skills', 'recipes']
-kit(wired, ...wire)
-for (const args of [['format'], ['migrations'], ['gate']]) run('pnpm', args, wired)
-const again = spawnSync('pnpm', ['exec', 'kit', ...wire], { cwd: wired, encoding: 'utf8' })
-if (again.status !== 0 || !again.stdout.includes('Wired already')) {
-  console.error(`add --wire a second time should change nothing, but it said:\n${again.stdout}${again.stderr}`)
-  process.exit(1)
-}
+run('pnpm', ['format'], wired)
+const serverParts = wireAll(wired, '--items', 'recipes', '--spaces', 'shelves', '--skills', 'recipes')
 kit(wired, 'button', '--check')
 console.log('starter-wired: wired by add --wire, gate green, and a second --wire changed nothing')
 const app = check('starter-app', 'app', [['exec', 'oxfmt', '--check', 'web', 'vite.config.ts', 'tsconfig.web.json', 'index.html'], ['exec', 'wrangler', 'deploy', '--dry-run', '--assets', '.cloudflare/output/v1/workers/default/assets']])
@@ -111,6 +116,12 @@ if (!built.some((path) => path.startsWith('/app/assets/')) || stray.length) {
   console.error(`the built page must load its files from /app/assets/: ${JSON.stringify(stray.length ? stray : 'no files')}`)
   process.exit(1)
 }
+const browserParts = wireAll(app)
+const registry = JSON.parse(readFileSync(new URL('../registry.json', import.meta.url), 'utf8'))
+const expected = registry.items.filter(({ meta }) => !meta?.root).map(({ name }) => name).sort()
+assert.deepEqual([...new Set([...serverParts, ...browserParts])].sort(), expected)
+console.log(`Verified ${expected.length} parts across both starters`)
+run('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--assets', '.cloudflare/output/v1/workers/default/assets'], app)
 // Generated code is written in the kit's long-line style: the first format rewrites it, and the app must still take a feature
 run('pnpm', ['format'], app)
 kit(app, 'feature', 'things', '--switch')

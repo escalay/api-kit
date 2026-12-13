@@ -340,13 +340,15 @@ export const switches = <C extends Catalog>({ catalog, providers, off = [], path
     }
 
     const list: RouteHandler<SwitchRoutes['list']> = async (c) => {
-      const { featureOf, licenseView } = await listFor(c, await isOwner(c))
+      const owner = await isOwner(c)
+      const { featureOf, licenseView } = await listFor(c, owner)
       return c.json(
         {
           count: keys.length,
           license: licenseView,
           providers: providers.map((provider) => provider.name),
           writable: writer?.name ?? null,
+          canSwitch: owner && Boolean(writer),
           locked: [...locked],
           unknownOff,
           _embedded: { features: keys.map(featureOf) },

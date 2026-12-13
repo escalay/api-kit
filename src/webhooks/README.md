@@ -27,6 +27,29 @@ Queue binding (`JOBS`) with a consumer.
 
 ## Wire it
 
+### In an app made by `kit init`
+
+`pnpm exec kit add webhooks --wire` wires events and streams, migrates the outbox and schedules retries.
+It adds `GET` and `POST /api/v1/webhooks` and `DELETE /api/v1/webhooks/{id}`.
+The server rejects subscriptions until you approve an exact destination. In `createApp`, after registering
+the features and before returning the app, call `allowReceiver` for each trusted receiver.
+
+```ts
+import { allowReceiver } from './features/webhooks/index.js'
+
+await allowReceiver(app, 'https://hooks.example.com/builds', fetch)
+```
+
+Choose the HTTPS URL in trusted server code. Do not put credentials in the URL or let callers set the allowlist.
+To subscribe, post `{ "url": "https://hooks.example.com/builds", "types": ["build.ended"] }` to the collection.
+Save the signing secret from that response. Each caller can see and remove only their own subscriptions.
+
+The generated service awaits the first delivery. Its outbox keeps delayed attempts until a sweep.
+A timer on Node and a cron trigger on Workers sweep every minute. Use the queue setup below
+for a busy service or to run deliveries outside the emitting request.
+
+### Register a custom delivery queue
+
 ```ts
 import { createEvents } from './kit/events/index.js'
 import { createWebhooks, timerJobs, type DeliveryJob, type Webhooks, type WebhookRow } from './kit/webhooks/index.js'

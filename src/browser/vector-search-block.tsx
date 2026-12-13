@@ -23,10 +23,12 @@ const BY: { value: SearchBy; label: string }[] = [
   { value: 'meaning', label: 'Meaning' },
 ]
 
-export function VectorSearch<Item>({ client, renderResult, getKey, placeholder = 'Describe it, or paste a picture', limit, className }: { client: SearchClient<Item>; renderResult: (result: SearchResult<Item>) => ReactNode; getKey: (item: Item) => string; placeholder?: string; limit?: number; className?: string }) {
-  const search = useVectorSearch(client, { limit })
+/** Set `textOnly` when the catalog offers only words. @example <VectorSearch textOnly client={search} getKey={id} renderResult={card} /> */
+export function VectorSearch<Item>({ client, renderResult, getKey, textOnly = false, placeholder = textOnly ? 'Search by words' : 'Describe it, or paste a picture', limit, className }: { client: SearchClient<Item>; renderResult: (result: SearchResult<Item>) => ReactNode; getKey: (item: Item) => string; textOnly?: boolean; placeholder?: string; limit?: number; className?: string }) {
+  const search = useVectorSearch(client, { limit, by: textOnly ? 'meaning' : undefined })
   const [text, setText] = useState('')
   const picture = usePictureInput({
+    paste: textOnly ? false : 'window',
     onPicture: (file) => {
       setText('')
       search.setPicture(file)
@@ -35,11 +37,12 @@ export function VectorSearch<Item>({ client, renderResult, getKey, placeholder =
   const status =
     search.status === 'loading' ? 'Searching…'
     : search.status === 'error' ? search.error?.detail
-    : search.status === 'done' ? (search.results.length ? `${search.results.length} ${search.results.length === 1 ? 'match' : 'matches'}, best first` : 'Nothing stands out. Try other words, or compare by both.')
+    : search.status === 'done' ? (search.results.length ? `${search.results.length} ${search.results.length === 1 ? 'match' : 'matches'}, best first` : textOnly ? 'No matches. Try other words.' : 'Nothing stands out. Try other words, or compare by both.')
+    : textOnly ? 'Type at least two characters to search.'
     : 'Type what you are looking for, or paste (⌘V), drop or choose a picture.'
 
   return (
-    <div {...picture.dropProps} data-dragging={picture.dragging || undefined} className={cn('flex flex-col gap-4 rounded-lg', picture.dragging && 'ring-2 ring-ring ring-offset-2', className)}>
+    <div {...(textOnly ? {} : picture.dropProps)} data-dragging={picture.dragging || undefined} className={cn('flex flex-col gap-4 rounded-lg', picture.dragging && 'ring-2 ring-ring ring-offset-2', className)}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex min-w-0 flex-1 items-center">
           {search.input.kind === 'picture' ? (
@@ -62,17 +65,21 @@ export function VectorSearch<Item>({ client, renderResult, getKey, placeholder =
             }}
           />
         </div>
-        <Button type="button" variant="outline" onClick={picture.openPicker}>
-          Picture
-        </Button>
-        <input {...picture.inputProps} />
-        <div role="group" aria-label="Compare by" className="flex gap-1">
-          {BY.map(({ value, label }) => (
-            <Button key={value} type="button" size="sm" variant={search.by === value ? 'secondary' : 'ghost'} aria-pressed={search.by === value} onClick={() => search.setBy(value)}>
-              {label}
+        {!textOnly && (
+          <>
+            <Button type="button" variant="outline" onClick={picture.openPicker}>
+              Picture
             </Button>
-          ))}
-        </div>
+            <input {...picture.inputProps} />
+            <div role="group" aria-label="Compare by" className="flex gap-1">
+              {BY.map(({ value, label }) => (
+                <Button key={value} type="button" size="sm" variant={search.by === value ? 'secondary' : 'ghost'} aria-pressed={search.by === value} onClick={() => search.setBy(value)}>
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
       <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-muted-foreground">
         {status}
