@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.0](https://github.com/escalay/api-kit/compare/v1.48.0...v1.49.0) (2026-12-13)
+
+
+### New
+
+* wire every compatible kit part in a fresh starter ([8bcfa64](https://github.com/escalay/api-kit/commit/8bcfa64b075a9a11a7b7f295eafcd4f3bf769add))
+
 ## [1.48.0](https://github.com/escalay/api-kit/compare/v1.47.0...v1.48.0) (2026-12-12)
 
 
