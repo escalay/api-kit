@@ -8,7 +8,7 @@
  *   index.ts     the feature: register, tools, sample tool arguments for the tests
  */
 import type { OpenAPIHono } from '@hono/zod-openapi'
-import type { Env, Parts } from '../app.js'
+import type { RuntimeEnv as Env, Parts } from '../app.js'
 import type { Db } from '../kit/index.js'
 import type { McpTool } from '../kit/mcp/index.js'
 import type { FeatureKey } from './catalog.js'

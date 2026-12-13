@@ -41,8 +41,8 @@
  *                                             migrations, so its gate passes as made (--no-install leaves them to you).
  *                                             --database postgres needs DATABASE_URL on Node and HYPERDRIVE_ID at
  *                                             Worker deploy. Local Worker development and tests still use D1.
- *                                             api (default) supports both runtimes. app includes a browser and requires
- *                                             Cloudflare. For a self-hosted API use --preset api --runtime node.
+ *                                             app includes a browser and defaults to Cloudflare. --preset app --runtime both
+ *                                             adds Docker, a shared PostgreSQL database and provider switching.
  *                                             See docs/decisions/0002-node-and-workers.md. --yes is accepted
  *   kit feature <plural-name> [--app .] [--switch] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
  *                                             a new feature folder (schema, repo, routes, handlers, tools), listed;
@@ -717,6 +717,7 @@ const scriptsFor = (runtime, preset, postgres) => {
   // The app preset: Vite runs and builds both sides (the Worker through Cloudflare's plugin), and wrangler deploys the build
   if (preset === 'app')
     return {
+      ...(runtime === 'both' ? { start: node.start, 'dev:node': node.dev, 'worker:jobs': 'tsx src/runner.ts', 'deploy:cloudflare': 'tsx scripts/switch-runtime.ts cloudflare', 'deploy:docker': 'tsx scripts/switch-runtime.ts docker' } : {}),
       dev: 'vite',
       build: 'vite build',
       preview: 'vite preview',
@@ -789,7 +790,7 @@ const scaffoldTemplate = (file) => join(KIT, 'templates/app', file.replace(/^\./
 const recordScaffold = (root) => {
   const path = join(root, 'src/kit/kit.json')
   const files = Object.fromEntries(SCAFFOLD.filter((file) => existsSync(join(root, file))).map((file) => [file, sha(readFileSync(join(root, file), 'utf8'))]))
-  const scaffold = { files, repository: false, guideTemplate: sha(readFileSync(scaffoldTemplate('AGENTS.md'), 'utf8')) }
+  const scaffold = { files, repository: false, ...(existsSync(join(root, 'scripts/switch-runtime.ts')) ? { portable: true } : {}), guideTemplate: sha(readFileSync(scaffoldTemplate('AGENTS.md'), 'utf8')) }
   saveLock(path, { ...JSON.parse(readFileSync(path, 'utf8')), scaffold })
 }
 
@@ -805,7 +806,7 @@ const scaffoldOf = (root, lock) => {
     const path = join(base, file)
     if (!recorded && !existsSync(path)) return []
     if (linked(base, path) || !lstatSync(path, { throwIfNoEntry: false })?.isFile()) return [{ file, path, state: existsSync(path) ? 'linked' : 'missing' }]
-    const template = textOf(scaffoldTemplate(file))
+    const template = textOf(file === 'Dockerfile' && lock.scaffold?.portable ? join(KIT, 'templates/runtime-portable/Dockerfile') : scaffoldTemplate(file))
     const local = sha(readFileSync(path, 'utf8'))
     const target = template === null ? null : sha(template)
     const status = (state) => [{ file, path, state, local, target, template }]
@@ -2398,6 +2399,7 @@ const wireSelection = (root, webDir, lock) => {
   const browser = existsSync(join(root, 'web/routes/index.tsx')) && existsSync(join(root, 'tsconfig.web.json'))
   const node = existsSync(join(root, 'src/server.ts'))
   const unavailable = (name) => {
+    if (name === 'web' && browser) return 'uses the Node file server. Browser apps already serve Vite assets'
     if (REGISTRY[name].web && !browser) return 'requires --preset app'
     if (REGISTRY[name].wiring?.wire?.runtime === 'node' && !node) return 'requires a Node server. Workers serve pages through static assets'
   }
@@ -2532,7 +2534,10 @@ const planWiring = (root, parts) => {
     }
     // Then what each feature under it adds (a space's read tool per child)
     const children = childrenOf(root, over).flatMap((child) => fillDeep(wire.children ?? [], { ...vars, ...child }))
-    for (const edit of [...fillDeep(wire.edits ?? [], vars), ...children]) {
+    for (const recipe of [...fillDeep(wire.edits ?? [], vars), ...children]) {
+      const portable = wire.scheduled && read('src/background.ts')?.includes('// kit:maintenance')
+      if (portable && recipe.file === 'src/server.ts') continue
+      const edit = portable && recipe.file === 'src/worker.ts' && recipe.import ? { ...recipe, file: 'src/background.ts' } : recipe
       const text = read(edit.file)
       // A runtime the app doesn't have: no worker.ts on Node alone, no server.ts on Workers alone
       if (text === null) continue
@@ -2635,12 +2640,18 @@ const planWiring = (root, parts) => {
     const available = Object.keys(REGISTRY).filter((name) => REGISTRY[name].wiring?.wire?.scheduled)
     const previous = available.filter((name) => current.includes(squash(REGISTRY[name].wiring.wire.scheduled)))
     const legacy = 'scheduled: (_event, env, ctx) => ctx.waitUntil(appOf(env).then(async (app) => { const sharing = sharingOf(app); if (sharing) await sharing.sweep() })),'
-    if ((!span && /^\s*scheduled\b/m.test(worker)) || (current && current !== squash(legacy) && current !== squash(scheduledHandler(previous).join('\n')))) {
+    if ((!span && !read('src/background.ts')?.includes('// kit:maintenance') && /^\s*scheduled\b/m.test(worker)) || (current && current !== squash(legacy) && current !== squash(scheduledHandler(previous).join('\n')))) {
       conflicts.push('src/worker.ts: custom scheduled handler, add the maintenance calls by hand')
     } else {
       const tasks = available.filter((name) => jobs.includes(name) || previous.includes(name))
       const next = scheduledHandler(tasks)
-      if (!span) insertAt('src/worker.ts', 'kit:handlers', next)
+      if (read('src/background.ts')?.includes('// kit:maintenance')) {
+        for (const name of tasks) {
+          const { wire, cron } = REGISTRY[name].wiring
+          insertAt('src/background.ts', 'kit:crons', [`  '${cron.schedule}',`])
+          insertAt('src/background.ts', 'kit:maintenance', [`    if (task.cron === '${cron.schedule}') { ${wire.scheduled} }`])
+        }
+      } else if (!span) insertAt('src/worker.ts', 'kit:handlers', next)
       else if (current !== squash(next.join('\n'))) write('src/worker.ts', [...lines.slice(0, span.from), ...next, ...lines.slice(span.to)].join('\n'))
       const config = read('wrangler.jsonc')
       const schedules = [...new Set(tasks.map((name) => REGISTRY[name].wiring.cron.schedule))]
@@ -2860,7 +2871,9 @@ const commands = {
     const [target] = names
     if (!target) fail('name the folder: init <dir>')
     const preset = valueOf('--preset') ?? (flags.has('--preset') ? '' : 'api')
-    const database = valueOf('--database') ?? (flags.has('--database') ? '' : 'sqlite')
+    const portable = preset === 'app' && valueOf('--runtime') === 'both'
+    const database = valueOf('--database') ?? (flags.has('--database') ? '' : portable ? 'postgres' : 'sqlite')
+    if (portable && database === 'sqlite') fail('the portable app needs --database postgres for both targets')
     if (!['sqlite', 'postgres'].includes(database)) fail('--database is sqlite or postgres')
     const postgres = database === 'postgres'
     if (preset === 'selfhosted') fail('selfhosted is reserved. For Docker use --preset api --runtime node')
@@ -2871,7 +2884,7 @@ const commands = {
     const title = valueOf('--title') ?? name.split(/[-_]/).map(capital).join(' ')
     const runtime = valueOf('--runtime') ?? (preset === 'app' ? 'cloudflare' : 'both')
     if (!RUNTIMES.includes(runtime)) fail(`--runtime is one of ${RUNTIMES.join(', ')}`)
-    if (preset === 'app' && runtime !== 'cloudflare') fail('the app preset runs on Cloudflare Workers; leave --runtime out or use --runtime cloudflare')
+    if (preset === 'app' && runtime === 'node') fail('use --preset app --runtime both to run the browser app in Docker')
     // __title_quoted__ sits inside a double-quoted YAML value (a skill's description), so its \ and " are escaped
     const vars = { __name__: name, __title__: title, __title_quoted__: title.replaceAll('\\', '\\\\').replaceAll('"', '\\"'), __kit__: VERSION, __date__: COMPATIBILITY_DATE }
     copyTemplate(join(KIT, 'templates/app'), root, vars, (file) => (['gitignore', 'oxlintrc.json', 'oxfmtrc.json', 'github', 'githooks', 'node-version', 'gitleaks.toml', 'env.example'].includes(file) ? `.${file}` : file === 'agents-skills' ? '.agents/skills' : file))
@@ -2880,9 +2893,10 @@ const commands = {
       mkdirSync(join(root, 'migrations'), { recursive: true })
     }
     if (preset === 'app') copyTemplate(join(KIT, 'templates/preset-app'), root, vars)
+    if (portable) copyTemplate(join(KIT, 'templates/runtime-portable'), root, vars, (file) => file === 'dockerignore' ? '.dockerignore' : file)
     if (runtime === 'cloudflare') for (const path of ['src/server.ts', 'Dockerfile', 'container', 'test/env.test.ts', '.env.example']) rmSync(join(root, path), { recursive: true, force: true })
     // Lines marked for one runtime or preset stay only in apps that have it
-    const keeps = { 'runtime:node': runtime !== 'cloudflare', 'runtime:workers': runtime !== 'node', 'runtime:cloudflare': runtime === 'cloudflare', 'runtime:node-only': runtime === 'node', 'runtime:postgres': postgres, 'runtime:sqlite': !postgres, 'preset:api': preset === 'api', 'preset:app': preset === 'app' }
+    const keeps = { 'runtime:standard': !portable, 'runtime:portable': portable, 'runtime:node': runtime !== 'cloudflare', 'runtime:workers': runtime !== 'node', 'runtime:cloudflare': runtime === 'cloudflare', 'runtime:node-only': runtime === 'node', 'runtime:postgres': postgres, 'runtime:sqlite': !postgres, 'preset:api': preset === 'api', 'preset:app': preset === 'app' }
     for (const file of ['AGENTS.md', 'README.md', 'src/app.ts', 'src/server.ts', 'src/worker.ts', 'container/entrypoint.sh', 'scripts/deploy-env.ts', 'wrangler.jsonc', 'vitest.config.ts', '.github/workflows/ci.yml'].map((path) => join(root, path)).filter(existsSync))
       writeFileSync(file, keepMarked(readFileSync(file, 'utf8'), keeps).replaceAll('__worker_dev__', runtime === 'both' ? 'dev:worker' : 'dev'))
     // npm may drop the executable bit when it packs the kit
@@ -2901,7 +2915,7 @@ const commands = {
     // The starter brand, a monogram of the title, before `add brand` would name it after the folder
     scaffoldBrand(root, { name, title, part: join(root, 'src/kit/brand') })
     // The app preset's browser asks the switches too: their client and hooks go to web/kit, under the same kit.json
-    const appModules = preset === 'app' ? [...APP_MODULES, ...WEB_APP_MODULES] : APP_MODULES
+    const appModules = preset === 'app' ? [...APP_MODULES, ...WEB_APP_MODULES, ...(portable ? ['object-store', 'jobs', 'processing', 'observability'] : [])] : APP_MODULES
     const added = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'add', ...appModules, '--dir', 'src/kit', ...(preset === 'app' ? ['--web-dir', '../../web/kit'] : [])], { cwd: root, encoding: 'utf8' })
     if (added.status !== 0) fail(`copying the kit failed: ${added.stderr}`)
     const modules = withRequired(appModules)

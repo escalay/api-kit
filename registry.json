@@ -1280,6 +1280,157 @@
       }
     },
     {
+      "name": "object-store",
+      "type": "registry:item",
+      "title": "Private object storage",
+      "description": "Bounded private object reads and writes through R2 bindings, S3 or memory",
+      "dependencies": [
+        "aws4fetch@1.0.20"
+      ],
+      "files": [
+        {
+          "path": "src/object-store/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/object-store/index.ts"
+        },
+        {
+          "path": "src/object-store/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/object-store/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          26
+        ],
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "files": [
+              "src/bindings/object-store.ts"
+            ],
+            "after": "Supply the provider settings in src/bindings/object-store.ts."
+          }
+        }
+      }
+    },
+    {
+      "name": "processing",
+      "type": "registry:item",
+      "title": "Media processing",
+      "description": "Authenticated image normalization and PDF rendering via a self-hosted Forgery service",
+      "files": [
+        {
+          "path": "src/processing/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/processing/index.ts"
+        },
+        {
+          "path": "src/processing/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/processing/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          26
+        ],
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "files": [
+              "src/bindings/processing.ts"
+            ],
+            "after": "Supply the provider settings in src/bindings/processing.ts."
+          }
+        }
+      }
+    },
+    {
+      "name": "jobs",
+      "type": "registry:item",
+      "title": "Durable jobs",
+      "description": "Native Cloudflare Queues and Cron or a Node pg-boss runner with a PostgreSQL drain ledger",
+      "dependencies": [
+        "pg-boss@12.41.0"
+      ],
+      "registryDependencies": [
+        "escalay/api-kit/core"
+      ],
+      "files": [
+        {
+          "path": "src/jobs/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/jobs/index.ts"
+        },
+        {
+          "path": "src/jobs/node.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/jobs/node.ts"
+        },
+        {
+          "path": "src/jobs/switch.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/jobs/switch.ts"
+        },
+        {
+          "path": "src/jobs/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/jobs/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          26
+        ],
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "files": [
+              "src/bindings/jobs.ts"
+            ],
+            "after": "Supply the provider settings in src/bindings/jobs.ts."
+          }
+        }
+      }
+    },
+    {
+      "name": "observability",
+      "type": "registry:item",
+      "title": "Operational monitoring",
+      "description": "A shared observer for bounded operation names, metrics, traces and logs over OTLP/HTTP",
+      "files": [
+        {
+          "path": "src/observability/index.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/observability/index.ts"
+        },
+        {
+          "path": "src/observability/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/observability/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [
+          26
+        ],
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "files": [
+              "src/bindings/observability.ts"
+            ],
+            "after": "Supply the provider settings in src/bindings/observability.ts."
+          }
+        }
+      }
+    },
+    {
       "name": "search-client",
       "type": "registry:item",
       "title": "Search client",

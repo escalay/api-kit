@@ -18,6 +18,8 @@ import { guideSkills, inProcess, mcpServerFactory, mountMcp } from './kit/mcp/in
 // kit:imports (a part's imports, `kit add <part> --wire`; each marker below is where it writes)
 
 export type Env = { API_KEYS?: string; OAUTH_SIGNING_KEY?: string; ACCESS_TEAM?: string; ACCESS_AUD?: string; PUBLIC_HOST?: string; FEATURES_OFF?: string }
+export type RuntimeEnv = Env & { services?: import('./background.js').Services } // runtime:portable
+export type RuntimeEnv = Env // runtime:standard
 
 /** The kit parts a feature calls, made here and handed to each (sharing's `forget` when a space goes): `{ sharing?: Sharing }` once added. */
 export type Parts = Record<string, never>
@@ -28,7 +30,8 @@ export const VERSION = '0.1.0'
 export const TOOLS = FEATURES.flatMap((feature) => (feature.switch ? featureTools(feature.tools, CATALOG, feature.switch) : feature.tools))
 
 /** `address`: where an anonymous caller's address comes from, which only the runtime knows (server.ts, worker.ts). */
-export const createApp = async ({ db, env, address }: { db: Db; env: Env; address?: AddressTrust }) => {
+export const createApp = async ({ db, env, address }: { db: Db; env: RuntimeEnv; address?: AddressTrust }) => { // runtime:portable
+export const createApp = async ({ db, env, address }: { db: Db; env: Env; address?: AddressTrust }) => { // runtime:standard
   const access = env.ACCESS_TEAM && env.ACCESS_AUD ? { team: env.ACCESS_TEAM, audience: env.ACCESS_AUD } : undefined
   // Who may approve a sign-in on the kit's pages: the person Access proved. With the people part (`kit add people`),
   // ask its session too, or a deploy signed in by passkey alone can never approve (its README's owner asks Access too):

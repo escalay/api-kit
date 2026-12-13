@@ -140,7 +140,7 @@ default; `--app` is the app's folder, `.` by default.
 | `kit license keys\|mint\|verify` | a product's signing pair and the license keys `licenseOf` accepts for paid features |
 
 Presets (`kit init --preset`): `--preset api` (the default: an API on Node and Workers, or `--runtime`),
-`--preset app` (that API with a browser app in `web/`; Cloudflare only, so `--runtime node` is refused), and
+`--preset app` (that API with a browser app in `web/`; Cloudflare by default, `--runtime both` adds Docker and PostgreSQL), and
 `--preset selfhosted` is reserved. Use `--preset api --runtime node` for Docker. [ADR 0002](https://github.com/escalay/api-kit/blob/main/docs/decisions/0002-node-and-workers.md) explains the limits.
 
 ## Done when

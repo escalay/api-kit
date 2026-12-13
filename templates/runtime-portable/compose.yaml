@@ -1,0 +1,67 @@
+x-runtime: &runtime
+  image: ${APP_IMAGE:-__name__:local}
+  build: .
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: ${COMPOSE_DATABASE_URL:-${DATABASE_URL:?DATABASE_URL is required}}
+    REVISION: ${REVISION:-local}
+    API_KEYS:
+    PUBLIC_HOST:
+    OAUTH_SIGNING_KEY:
+    ACCESS_TEAM:
+    ACCESS_AUD:
+    FEATURES_OFF:
+    SETUP_CODE:
+    SHARING_SECRET:
+    PUBLIC_ORIGIN:
+    S3_BUCKET:
+    S3_ENDPOINT:
+    S3_REGION:
+    S3_ACCESS_KEY_ID:
+    S3_SECRET_ACCESS_KEY:
+    OBJECT_PREFIX:
+    FORGERY_URL:
+    FORGERY_TOKEN:
+    OTEL_EXPORTER_OTLP_ENDPOINT:
+    OTEL_AUTHORIZATION:
+
+services:
+  app:
+    <<: *runtime
+    ports: ["127.0.0.1:${APP_PORT:-4400}:4400"]
+  runner:
+    <<: *runtime
+    entrypoint: ["node", "--import", "tsx", "src/runner.ts"]
+    healthcheck:
+      disable: true
+  forgery:
+    profiles: [media]
+    image: ghcr.io/escalay/forgery:v0.1.0
+    mem_limit: 1g
+    read_only: true
+    restart: unless-stopped
+    environment:
+      S3_ENDPOINT:
+      S3_REGION:
+      S3_BUCKET:
+      S3_ACCESS_KEY_ID:
+      S3_SECRET_ACCESS_KEY:
+      OBJECT_PREFIX:
+      FORGERY_TOKEN:
+  collector:
+    profiles: [monitoring]
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/collector.yaml"]
+    volumes: ["./ops/collector.yaml:/etc/collector.yaml:ro"]
+    ports: ["127.0.0.1:4318:4318", "127.0.0.1:9464:9464"]
+    mem_limit: 256m
+  postgres:
+    profiles: [database]
+    image: postgres:17-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:${DB_PORT:-5440}:5432"]
+    environment:
+      POSTGRES_PASSWORD:
+    volumes: [database:/var/lib/postgresql/data]
+volumes:
+  database:

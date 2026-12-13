@@ -52,6 +52,8 @@ Production uses the name in `wrangler.jsonc`. Keep runtime secrets such as `API_
 Choose the database settings that match the starter. For PostgreSQL, `pnpm run migrations --apply-postgres`
 applies the kit and feature migrations before Wrangler runs. The runner gives only that step the connection string.
 Older apps need the matching `scripts/migrations.ts` before using this workflow.
+For `--preset app --runtime both`, follow [portable deployments](portable.md) to verify and change the active origin.
+
 For D1, `pnpm run deploy:env` applies pending migrations before deploying the Worker.
 Map any extra bindings your app added in that step's environment.
 

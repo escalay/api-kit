@@ -18,6 +18,19 @@ const snapshot = (root) => Object.fromEntries(readdirSync(root, { recursive: tru
 const lock = (root) => JSON.parse(read(root, 'src/kit/kit.json'))
 const record = (root, changes) => write(root, 'src/kit/kit.json', JSON.stringify({ ...lock(root), ...changes }))
 
+it('keeps the portable Dockerfile on a scaffold refresh and protects customization', () => {
+  const parent = app()
+  expect(cli(parent, 'init', 'studio', '--preset', 'app', '--runtime', 'both', '--no-git', '--no-install').status).toBe(0)
+  const root = join(parent, 'studio')
+  const dockerfile = read(root, 'Dockerfile')
+  expect(dockerfile).toContain('.cloudflare/output/v1/workers/default/assets')
+  expect(cli(root, 'update', '--scaffold').status).toBe(0)
+  expect(read(root, 'Dockerfile')).toBe(dockerfile)
+  write(root, 'Dockerfile', dockerfile + '# local\n')
+  expect(cli(root, 'update', '--scaffold').status).toBe(0)
+  expect(read(root, 'Dockerfile')).toBe(dockerfile + '# local\n')
+})
+
 // Two changes in the kit, with a local edit either on the same line or well away from it.
 const diverged = (conflict = false) => {
   const root = app()

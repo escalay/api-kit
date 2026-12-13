@@ -20,6 +20,8 @@ On Workers, `pnpm migrations` writes `migrations/` first, and again after a feat
 The local Worker uses D1. For PostgreSQL, run `pnpm run migrations --apply-postgres` with `DATABASE_URL` for the database behind Hyperdrive. Disable caching on that binding. Set `HYPERDRIVE_ID` and `CLOUDFLARE_ACCOUNT_ID`, then run `pnpm run deploy:env`. <!-- runtime:workers --> <!-- runtime:postgres -->
 
 The starter accepts request bodies up to 12 MiB. It caps replay storage and MCP reads at 1 MiB per body.
+For Docker and Cloudflare, follow [the switching guide](PORTABLE.md). <!-- runtime:portable -->
+
 Larger successful writes return a receipt on retry. Adjust these limits in `src/app.ts`.
 
 Run `pnpm exec kit list` for wiring commands. To try every compatible part, run `pnpm exec kit add --wire --all`

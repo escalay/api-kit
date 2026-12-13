@@ -52,7 +52,18 @@ config.d1_databases = (config.d1_databases ?? []).filter(({ binding }: { binding
 for (const [index, database] of (config.d1_databases ?? []).entries())
   database.database_id = env(`D1_${database.binding}_ID`) ?? (index === 0 ? env('D1_DATABASE_ID') : undefined) ?? fail(`D1_${database.binding}_ID is not set`)
 config.vars = Object.fromEntries(Object.entries(config.vars ?? {}).map(([name, value]) => [name, env(name) ?? (value === '' ? need(name) : value)]))
-const host = env('PUBLIC_HOST')
+const host = env('PUBLIC_HOST') // runtime:standard
+const host = undefined // runtime:portable
+config.name = env('WORKER_NAME') ?? config.name // runtime:portable
+config.workers_dev = true // runtime:portable
+config.preview_urls = false // runtime:portable
+config.vars.PUBLIC_HOST = new URL(need('PUBLIC_ORIGIN')).host // runtime:portable
+config.vars.REVISION = need('REVISION') // runtime:portable
+config.vars.OBJECT_PREFIX = env('OBJECT_PREFIX') ?? '' // runtime:portable
+if (env('S3_BUCKET')) config.r2_buckets = [{ binding: 'MEDIA', bucket_name: need('S3_BUCKET') }] // runtime:portable
+const queueName = env('QUEUE_NAME') ?? config.name // runtime:portable
+config.queues = { producers: [{ binding:'JOBS', queue:queueName }], consumers:[{queue:queueName,max_batch_size:5,max_retries:6}] } // runtime:portable
+config.triggers = {crons: [...new Set([...(config.triggers?.crons??[]),'13 4 * * *'])]} // runtime:portable
 if (host) {
   config.vars.PUBLIC_HOST = host
   config.routes = [{ pattern: host, custom_domain: true }]
@@ -74,4 +85,4 @@ if (queues.size) {
   const known = execFileSync('pnpm', ['exec', 'wrangler', 'queues', 'list', '-c', OUT], { encoding: 'utf8', env: process.env })
   for (const queue of queues) if (!known.includes(queue)) run('pnpm', ['exec', 'wrangler', 'queues', 'create', queue, '-c', OUT])
 }
-run('pnpm', ['exec', 'wrangler', 'deploy', '-c', OUT, ...(vite ? ['--assets', '.cloudflare/output/v1/workers/default/assets'] : [])])
+run('pnpm', ['exec', 'wrangler', 'deploy', '-c', OUT, ...(env('WORKER_SECRETS_FILE') ? ['--secrets-file', need('WORKER_SECRETS_FILE')] : []), ...(vite ? ['--assets', '.cloudflare/output/v1/workers/default/assets'] : [])])

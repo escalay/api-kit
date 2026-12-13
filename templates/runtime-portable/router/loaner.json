@@ -1,0 +1,4 @@
+{
+  "start": "node server.mjs",
+  "port": 8080
+}
