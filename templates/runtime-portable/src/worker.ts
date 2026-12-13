@@ -26,7 +26,7 @@ const built = keptForIsolate<'app', Awaited<ReturnType<typeof createApp>>>()
 const poolOf = (env: Bindings) => new Pool({ connectionString: env.HYPERDRIVE!.connectionString, max: 2 })
 const jobsOf = (pool: Pool, env: Bindings) => {
   if (!env.JOBS) throw new Error('Missing queue')
-  return durableJobs<Task>(pool, 'cloudflare', env.JOBS)
+  return durableJobs<Task>(pool, 'cloudflare', env.JOBS, observerOf('__name__', 'cloudflare', env))
 }
 const appOf = async (env: Bindings, ctx?: ExecutionContext, pool?: Pool) => {
   if (!env.HYPERDRIVE)
@@ -81,7 +81,7 @@ export default {
       await consumeBatch(
         batch,
         jobsOf(pool, env),
-        runTask(pool, 'cloudflare', () => appOf(env, ctx, pool), observerOf('__name__', 'cloudflare', env)),
+        runTask(pool, () => appOf(env, ctx, pool)),
       )
     } finally {
       ctx.waitUntil(pool.end())

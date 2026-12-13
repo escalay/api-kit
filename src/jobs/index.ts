@@ -55,11 +55,26 @@ export async function pruneJobs(db: JobDatabase) {
   await db.query("delete from kit_delivery where completed_at < now()-interval '31 days'")
 }
 
+/** One measurement per handler attempt, after updating the receipt. @example const observer: JobObserver = otlp(config) */
+export type JobObserver = {
+  record(event: {
+    operation: 'job'
+    start: number
+    end: number
+    status: number
+    pending: number
+    lag: number
+    retries: number
+    uncertain: number
+  }): Promise<void>
+}
+
 /** Share job admission and acknowledgement across the two providers. @example const jobs=durableJobs(pool,'cloudflare',env.JOBS) */
 export function durableJobs<T>(
   db: JobDatabase,
   target: Target,
   transport: { send(envelope: Envelope<T>, options: { delaySeconds: number }): Promise<unknown> },
+  observer?: JobObserver,
 ) {
   async function submit(job: T, delaySeconds: number, id: string, scheduled: boolean) {
     if (!Number.isInteger(delaySeconds) || delaySeconds < 0 || delaySeconds > MAX_DELAY_SECONDS)
@@ -106,6 +121,8 @@ export function durableJobs<T>(
       if (completed.rows.length) return
       throw new Error('Job pending or unknown')
     }
+    const start = Date.now()
+    let status = 500
     try {
       await handle(job, id)
       const done = await db.query(
@@ -113,9 +130,19 @@ export function durableJobs<T>(
         [id, lease],
       )
       if (!done.rows.length) throw new Error('Lost job lease')
+      status = 200
     } catch (error) {
       await db.query('update kit_delivery set lease=null,lease_until=null where id=$1 and lease=$2', [id, lease])
       throw error
+    } finally {
+      if (observer) {
+        const end = Date.now()
+        await backlog(db, target)
+          .then(({ pending, retried, lag, uncertain }) =>
+            observer.record({ operation: 'job', start, end, status, pending, retries: retried, lag, uncertain }),
+          )
+          .catch(() => undefined)
+      }
     }
   }
   return { ...jobs, tick, consume }
