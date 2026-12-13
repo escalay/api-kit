@@ -127,7 +127,7 @@ export function otlp(options: {
         if (value !== undefined)
           metrics.push({
             name: 'kit.jobs.' + name,
-            unit: name === 'lag' ? 's' : '1',
+            unit: name === 'lag' ? 's' : '{job}',
             gauge: { dataPoints: [{ attributes: labels, timeUnixNano, asDouble: value }] },
           })
       }

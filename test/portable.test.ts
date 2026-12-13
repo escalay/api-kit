@@ -78,6 +78,14 @@ it('exports correlated traces, logs and metrics without payloads and tolerates a
   expect(span.traceId).toHaveLength(32)
   expect(bodies.logs.resourceLogs[0].scopeLogs[0].logRecords[0].traceId).toBe(span.traceId)
   expect(bodies.metrics.resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints[0].asDouble).toBe(1)
+  await sink.record({ operation: 'job', start: 5, end: 9, status: 200, pending: 3, lag: 14, retries: 2, uncertain: 1 })
+  const gauges = bodies.metrics.resourceMetrics[0].scopeMetrics[0].metrics.slice(2)
+  expect(gauges.map(({ name, unit }: { name: string; unit: string }) => [name, unit])).toEqual([
+    ['kit.jobs.pending', '{job}'],
+    ['kit.jobs.lag', 's'],
+    ['kit.jobs.retries', '{job}'],
+    ['kit.jobs.uncertain', '{job}'],
+  ])
   const record = vi.fn().mockRejectedValue(new Error('offline'))
   expect(await observe({ record }, 'pdf', async () => 42)).toBe(42)
   expect(record).toHaveBeenCalledOnce()
