@@ -38,4 +38,4 @@ jobs:
       - name: Run store contracts on Node and Hyperdrive inside workerd
         env:
           PG_TEST_URL: postgres://postgres@127.0.0.1:55497/postgres
-        run: pnpm test test/postgres.test.ts test/postgres-generator.test.ts test/workers/postgres.test.ts test/postgres-generator.test.ts
+        run: pnpm test test/postgres.test.ts test/postgres-generator.test.ts test/workers/postgres.test.ts test/durable-jobs.test.ts

@@ -983,4 +983,16 @@ nothing and sees nothing twice.
   backoff from an outbox in the database, swept at start and on a schedule, so a restart loses nothing; deliveries
   are at least once. A webhook whose
   deliveries keep failing is switched off, with an event saying so, until its owner turns it back on.
-- **Agents read the feed.** A webhook is for a service with a URL; an agent waits on the feed. A guide names both.
+- **Agents read the feed.** A webhook is for a service with a URL. An agent waits on the feed. A guide names both.
+
+## 26. Portable deployments
+
+- **One active runtime.** The app serves one public origin. A move keeps the browser build, identity keys, PostgreSQL
+  database and private objects. Probe the revision at the destination before routing and at the public origin afterward.
+- **Drain before changing providers.** Admit jobs through the active provider only. Pause admission and schedules while
+  moving. Count delayed, unconfirmed, retrying and in-flight work until acknowledged. A timeout resumes the old provider.
+  Restore the previous route after a failed public probe. Keep the fence closed if recovery cannot be verified.
+- **Private media.** Read objects under validated keys with an explicit size limit. Send the processor authenticated
+  requests with keys and declarative layouts. Authorize each read in the app.
+- **Operational data.** Report fixed operation names, timing, outcome and queue health separately from product usage.
+  Keep credentials, request bodies, raw URLs and object identifiers out of the exported dimensions.

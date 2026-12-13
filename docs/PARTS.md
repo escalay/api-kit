@@ -42,6 +42,10 @@ Only the Node server reads `src/site/`. The browser preset serves its UI through
 | `switches` | Both presets | Included by `init` | — |
 | `sharing` | Both presets | `kit add sharing --wire --spaces notes` | — |
 | `testing` | Both presets | Included by `init` | — |
+| `object-store` | Both presets | `kit add object-store --wire` | — |
+| `processing` | Both presets | `kit add processing --wire` | — |
+| `jobs` | Both presets | `kit add jobs --wire` | — |
+| `observability` | Both presets | `kit add observability --wire` | — |
 | `search-client` | Browser preset | `kit add search-client --wire --items notes` | `vector-search` |
 | `search-react` | Browser preset | `kit add search-react --wire --items notes` | `search-client` |
 | `vector-search-ui` | Browser preset | `kit add vector-search-ui --wire --items notes` | `search-react` |
@@ -72,6 +76,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | Search by words, picture and likeness | `core` → `mcp` → `vectors` → `vector-search` → `search-client` → `search-react` → `vector-search-ui` | `npx @escalay/kit add vectors vector-search search-client search-react vector-search-ui`: the browser layers go into the frontend (`--web-dir`) |
 | Boards: the owner’s collections of the app’s items | `core` → `db` → `pagination` → `mcp` → `boards` → `boards-client` → `boards-react` | `npx @escalay/kit add boards boards-client boards-react` |
 | Feature switches, and license keys for paid features | `core` → `db` → `mcp` → `switches` → `switches-client` → `switches-react` → `switches-ui` | `npx @escalay/kit add switches switches-client switches-react switches-ui` |
+| One browser app for Docker and Workers | `core` → `object-store` → `processing` → `jobs` → `observability` | `npx @escalay/kit add jobs object-store processing observability`: init --preset app --runtime both |
 | A daily anonymous usage report | `core` → `db` → `mcp` → `telemetry` | `npx @escalay/kit add telemetry` |
 | One brand on every surface | `core` → `brand` | `npx @escalay/kit add brand`: then `npx @escalay/kit brand` renders it |
 | Other agents delegate through A2A | `core` → `mcp` → `a2a` | `npx @escalay/kit add a2a` |
@@ -104,6 +109,10 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | `switches` | One catalog of the app's additive features (`defineFeatures`, stable kebab-case keys), each on or off for everyone, one person or one API key; providers in order (`databaseProvider`, `memoryProvider`, `fromSdk` for any flag service), `FEATURES_OFF` locks, `needs`, `requires` and offline license keys (`licenseOf`, ES256, `kit license`) for paid features; `gated` routes answer 403 `feature_disabled`, `isOn` for background work; `GET`/`PATCH /api/features` and its MCP tools | `db`, `mcp` | `./kit/index.js` | §21 | `switches-client`, `switches-react`, `switches-ui` | [README](../src/switches/README.md) |
 | `sharing` | Invites to a space and the owner's approval at it, on the oauth part's hooks: single-use invites joined with a typed code, members mirrored from grants and held to their space (`sharing.oauth`), the sign-in pages, the owner's routes and MCP tools for invites and members, and `sweep` and `forget`; no page for an invite's link or asking to join yet | `db`, `mcp`, `oauth`, `pagination` | `./kit/sharing/index.js` | §7, §23 | `sharing-client`, `sharing-react`, `sharing-ui` | [README](../src/sharing/README.md) |
 | `testing` | Checks for an app's tests: lintOpenApi, guideRoutes, guideGaps, toolRoutes, toolsRun, cliGaps and cliSnapshot (the command line), softAuthenticator (passkeys in CI) and approveSignIn (an OAuth approval as a browser makes it) | `guide` | `./kit/testing/index.js` | §13 | — | [README](../src/testing/README.md) |
+| `object-store` | Bounded private object reads and writes through R2 bindings, S3 or memory | `aws4fetch` | `./kit/object-store/index.js` | §26 | — | [README](../src/object-store/README.md) |
+| `processing` | Authenticated image normalization and PDF rendering via a self-hosted Forgery service | nothing | `./kit/processing/index.js` | §26 | — | [README](../src/processing/README.md) |
+| `jobs` | Native Cloudflare Queues and Cron or a Node pg-boss runner with a PostgreSQL drain ledger | `core`, `pg-boss` | `./kit/jobs/index.js` | §26 | — | [README](../src/jobs/README.md) |
+| `observability` | A shared observer for bounded operation names, metrics, traces and logs over OTLP/HTTP | nothing | `./kit/observability/index.js` | §26 | — | [README](../src/observability/README.md) |
 
 ## Browser layers
 
@@ -158,6 +167,10 @@ flowchart LR
   switches[switches]
   sharing[sharing]
   testing[testing]
+  object_store[object-store]
+  processing[processing]
+  jobs[jobs]
+  observability[observability]
   search_client[search-client]
   search_react[search-react]
   vector_search_ui[vector-search-ui]
@@ -203,6 +216,7 @@ flowchart LR
   sharing --> oauth
   sharing --> pagination
   testing --> guide
+  jobs --> core
   search_react --> search_client
   vector_search_ui --> search_react
   switches_react --> switches_client

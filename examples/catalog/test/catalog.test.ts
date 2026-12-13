@@ -19,6 +19,25 @@ import {
 import { scenarios } from './scenarios.js'
 
 const check = scenarios('server')
+check(['jobs', 'processing', 'object-store', 'observability'], 'renders a private object and acknowledges a queue batch', async () => {
+  const { memoryObjects } = await import('../src/kit/object-store/index.js')
+  const { consumeBatch } = await import('../src/kit/jobs/index.js')
+  const { forgery } = await import('../src/kit/processing/index.js')
+  const { observe } = await import('../src/kit/observability/index.js')
+  const objects = memoryObjects()
+  const key = 'incoming/sample'
+  const photo = await sharp({ create: {width:5,height:5,channels:3,background:'#abcd12'} }).png().toBuffer()
+  await objects.put(key,photo,'image/png')
+  let ack = false, observed = false
+  const sha256 = 'a'.repeat(64)
+  const processor = forgery({url:'https://test.invalid',token:'test'.repeat(8),fetch:async () => Response.json({key:'processed/'+sha256+'.jpg',sha256,bytes:42,palette:[]})})
+  await consumeBatch<string>({messages:[{body:{id:'test',job:key},ack(){ack=true},retry(){throw new Error('render failed')}}]},
+    {consume: (entry,run) => run(entry.job,entry.id)}, async (id) => {
+      expect(await objects.get(id,1024)).toHaveLength(photo.length)
+      await observe({record: async () => {observed=true}},'image',() => processor.image({key:id}))
+    })
+  expect(ack && observed).toBe(true)
+})
 const publicOrigin = 'http://localhost'
 const bearer = randomUUID()
 const headers = { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' }

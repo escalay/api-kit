@@ -33,6 +33,7 @@ export const GOALS = [
   { goal: 'Search by words, picture and likeness', parts: ['vectors', 'vector-search', 'search-client', 'search-react', 'vector-search-ui'], note: 'the browser layers go into the frontend (`--web-dir`)' },
   { goal: 'Boards: the owner’s collections of the app’s items', parts: ['boards', 'boards-client', 'boards-react'] },
   { goal: 'Feature switches, and license keys for paid features', parts: ['switches', 'switches-client', 'switches-react', 'switches-ui'] },
+  { goal: 'One browser app for Docker and Workers', parts: ['jobs', 'object-store', 'processing', 'observability'], note: 'init --preset app --runtime both' },
   { goal: 'A daily anonymous usage report', parts: ['telemetry'] },
   { goal: 'One brand on every surface', parts: ['brand'], note: 'then `npx @escalay/kit brand` renders it' },
   { goal: 'Other agents delegate through A2A', parts: ['a2a'] },

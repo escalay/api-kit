@@ -1098,6 +1098,22 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 - A hand-made approval POST to `/oauth/authorize` is refused without the ticket cookie and a same-origin header: use
   `approveSignIn` (oauth, 1.29.0: approvals).
 
+## object-store
+
+New installations follow [the part guide](../src/object-store/README.md).
+
+## processing
+
+New installations follow [the part guide](../src/processing/README.md).
+
+## jobs
+
+New installations follow [the part guide](../src/jobs/README.md).
+
+## observability
+
+New installations follow [the part guide](../src/observability/README.md).
+
 ## browser
 
 ### 1.34.0
