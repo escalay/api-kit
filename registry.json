@@ -1902,6 +1902,11 @@
           "target": "~/.release-please-manifest.json"
         },
         {
+          "path": "scripts/npm-release.mjs",
+          "type": "registry:file",
+          "target": "~/scripts/npm-release.mjs"
+        },
+        {
           "path": "scripts/release-check.mjs",
           "type": "registry:file",
           "target": "~/scripts/release-check.mjs"

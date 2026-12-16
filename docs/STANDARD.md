@@ -791,6 +791,9 @@ What `init` sets up, and what an app keeps:
   stand in for the reviewed source changes. The [support policy](releasing.md#supported-kit-versions) covers older copies.
 - **Toolchain pinned**: `.node-version` (the kit's Node) for CI and people alike, `packageManager` (the kit's pnpm) so
   corepack installs the pnpm that wrote the lockfile.
+- An npm release records accepted archives on a draft. Only the trusted publisher submits packages.
+  The verifier can resume after registry delays. It checks the public bytes and runs the install test before
+  publishing the GitHub release. Any required npm approval stays with a maintainer.
 - The kit proves it: `scripts/starter-check.mjs` runs `gate` on each new starter, and `scripts/release-smoke.sh` checks
   an app made from the published package.
 

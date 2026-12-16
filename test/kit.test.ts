@@ -2505,6 +2505,7 @@ describe('the npm-release item', () => {
       '~/release-please-config.json': 'templates/npm-release/release-please-config.json',
       '~/.release-please-manifest.json': 'templates/npm-release/release-please-manifest.json',
       '~/scripts/release-check.mjs': 'scripts/release-check.mjs',
+      '~/scripts/npm-release.mjs': 'scripts/npm-release.mjs',
       '~/docs/releasing.md': 'docs/releasing.md',
     })
     expect(item.dependencies ?? []).toEqual([])
@@ -2513,7 +2514,7 @@ describe('the npm-release item', () => {
 
   it('ships nothing that names this repo’s packages or its history', async () => {
     const names = await Promise.all(['package.json', 'packages/create-escalay/package.json'].map(async (path) => JSON.parse(await read(path)).name))
-    for (const path of ['.github/workflows/release.yml', 'scripts/release-check.mjs', 'templates/npm-release/release-please-config.json']) {
+    for (const path of ['.github/workflows/release.yml', 'scripts/release-check.mjs', 'scripts/npm-release.mjs', 'templates/npm-release/release-please-config.json']) {
       const text = await read(path)
       for (const name of [...names, 'api-kit', 'escalay']) expect(text.includes(name), `${path} names ${name}`).toBe(false)
     }
