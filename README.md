@@ -278,9 +278,9 @@ and lookup failures. A maintainer reviews the new requirements and starts the im
 
 ## Releases
 
-Merging a pull request is the only manual step. Its title, a Conventional Commit, becomes a line of the release
-notes; merging the release pull request publishes `@escalay/kit` and `create-escalay` to npm from GitHub Actions,
-with provenance and no npm token. How it works, and how to set it up in another repo:
+Merging the release pull request submits `@escalay/kit` and `create-escalay` to npm with provenance.
+If npm is slow to serve a version, GitHub checks the draft hourly for up to 48 hours. The release goes live
+after both downloads match and a fresh install passes. See
 [docs/releasing.md](docs/releasing.md). `pnpm release:check` says whether a release is ready, and
 `npx shadcn add escalay/api-kit/npm-release` copies the setup into another repo.
 

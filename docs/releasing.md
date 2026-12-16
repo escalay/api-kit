@@ -1,8 +1,7 @@
 # Releasing
 
 How an npm package gets from a merged pull request to the registry with no manual step. The same setup works in
-any pnpm repo: `npx shadcn add escalay/api-kit/npm-release` copies it (the workflow, the release-please files, the
-check and this page).
+any pnpm repo: `npx shadcn add escalay/api-kit/npm-release` copies it (the workflow, its two scripts, the release-please files and this page).
 
 ## Supported kit versions
 
@@ -42,10 +41,29 @@ Only the kit repository needs this step. The generic npm workflow also works in 
    current, one pull request titled `chore(main): release X.Y.Z`: the version bumps and `CHANGELOG.md`.
    `feat` raises the minor version, `fix` and `perf` the patch, a `!` after the type the major.
 4. **Merge it when you want to release.** In api-kit, first check the upgrade notes above and wait for the release branch to pass CI.
-5. **Publish.** The same workflow tags `vX.Y.Z`, drafts the GitHub release, then typechecks and tests the tagged
-   commit, packs every public package, publishes each to npm, waits until npm serves them, runs
-   `scripts/release-smoke.sh X.Y.Z` when the repo has one, attaches the tarballs and publishes the GitHub release.
-6. **Check.** `pnpm release:check` on `main` says, one line each, whether anything is off.
+5. **Submit the packages.** The workflow tags `vX.Y.Z`, tests the tagged commit and packs each public package.
+   After npm accepts an upload, the workflow saves that archive on the GitHub draft. Once all submissions
+   are accounted for, it adds `npm-release.json` with the commit, package names, versions and SHA-256 digests.
+6. **Verify the release.** The verifier downloads each version from npm and checks its bytes three times in a row.
+   It also checks that `latest` has reached that version or a newer one. It runs the tagged commit's
+   `scripts/release-smoke.sh X.Y.Z` if present, then makes the GitHub release public.
+   A delayed older release keeps the newer release as the default.
+
+## If npm takes time
+
+A successful submission can take hours to appear in the public registry. A 404 alone cannot tell you whether
+npm accepted an upload. Check the Actions summary and the draft.
+
+- The first check waits up to ten minutes. If a package is still missing, the summary says **Pending**.
+  The run can finish green while the GitHub release remains a draft.
+- At minute 23 each hour, the verifier checks drafts with a workflow-created receipt. It skips unrelated drafts.
+  GitHub can delay scheduled jobs. The verifier has no npm publishing permission and never approves staged packages.
+- If the delay reaches 48 hours, the bytes differ or the smoke test fails, the Actions run fails and the
+  receipt is marked **Verification stopped**. The draft stays private. Enable GitHub Actions failure notifications
+  for the repository to receive these alerts.
+- A maintainer can ask for an immediate check without another upload. Run
+  `gh workflow run release.yml --ref main -f verify_only=true` to scan pending drafts. Add `-f tag=vX.Y.Z`
+  to retry a specific stopped check after fixing its cause.
 
 ## What the pipeline guarantees
 
@@ -55,11 +73,10 @@ Only the kit repository needs this step. The generic npm workflow also works in 
 - **Tested twice.** The gate runs on the pull request and again on the exact commit that is published.
 - **One version everywhere.** Every public package in the workspace is released together at the manifest's
   version; `workspace:` ranges are written as real versions in the tarballs.
-- **A stranger can install it.** The job fails unless the registry serves each `name@version` (three answers in a
-  row, since npm's CDN answers from many caches and one may lag), and, with a smoke script, unless a fresh install
-  passes; the kit's own smoke script waits out a "No matching version" from a cache that is still behind.
-- **The GitHub release shows only what shipped.** It stays a draft until npm has the packages, and carries the
-  exact tarballs.
+- **A fresh install works.** The optional install test runs after every tarball matches. This repository creates
+  and tests a new app using the public generator.
+- **The GitHub release shows what shipped.** It carries the verified archives and checksum record. A failed
+  upload leaves a partial draft for the next run to resume.
 
 ## One-time setup for a package repo
 
@@ -108,15 +125,18 @@ without the ticket, the file or the how.
 
 ## When a release fails
 
-- **Run the failed jobs again** (Actions → the run → "Re-run failed jobs", not "all jobs": a full re-run finds
-  no new release and skips publishing). The publish step skips every `name@version` npm already has.
+- **Submission failed.** Check the cause, then use `gh run rerun <run-id> --failed`. A full rerun can skip
+  publishing because the tag already exists. The uploader reuses matching archives on the draft. A registry
+  timeout or failed lookup does not authorize another upload.
 - **The tag exists but the publish job never ran** (the release-please job failed after tagging). Re-running finds
   the tag and skips publishing, so publish that tag by hand: `gh workflow run release.yml -f tag=vX.Y.Z`. It checks
   out the tag, tests it and publishes it like a normal run.
 - **A version can never be published twice**, even after unpublishing. If a published version is bad, fix it and
   release the next one; `npm deprecate <package>@<version> "<why>"` warns people off the bad one.
-- **"npm still does not serve …" after 20 minutes.** npm can hold a new version back before serving it. The
-  package was published; when `npm view <package>@<version>` answers, run the failed jobs again.
+- **npm reports a previously staged version.** The workflow treats that specific conflict as pending and
+  verifies the public bytes before release. If npm actually lists the version under Staged Packages,
+  a maintainer must [review it with two-factor authentication](https://docs.npmjs.com/staged-publishing/).
+  The conflict alone does not establish that an approval is required. Other conflicts fail the run.
 - **`npm publish` answers 404 or "OIDC".** The trusted publisher does not match: `npm trust list <package>` must
   show this repo, `release.yml` and the `npm` environment.
 - **The smoke check fails.** The packages are public and broken for new installs. Fix forward with a `fix:` pull

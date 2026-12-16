@@ -29,7 +29,7 @@ Needs: pnpm with `packageManager` set, `.node-version` at Node 24 or newer (npm 
 scripts, `repository.url` in every published `package.json`.
 
 1. `npx shadcn add escalay/api-kit/npm-release` copies `.github/workflows/release.yml`,
-   `release-please-config.json`, `.release-please-manifest.json`, `scripts/release-check.mjs`, `docs/releasing.md`.
+   `release-please-config.json`, `.release-please-manifest.json`, `scripts/release-check.mjs`, `scripts/npm-release.mjs`, `docs/releasing.md`.
    Add `"release:check": "node scripts/release-check.mjs"` to the scripts.
 2. The package must already be on npm. If it is not, a person publishes the first version by hand:
    `pnpm publish --access public`. Never do this for them.
@@ -52,7 +52,8 @@ Do not rename `release.yml` (the trusted publisher names it) and do not put pack
    `^(feat|fix|perf|docs|refactor|chore|test|build|ci|revert)(\([a-z0-9./-]+\))?!?: [^ ].*$` and read well as a
    release note: `fix: answer 404 for a board that was deleted`, not `fix: bug in handlers.ts`.
 2. Merge the pull request titled `chore(main): release X.Y.Z` when its notes are what you want to ship.
-3. Watch it: `gh run watch $(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')`
+3. Follow the push with `gh run list --workflow release.yml --event push --limit 3` and `gh run watch <run-id>`.
+   A pending draft checks again hourly for 48 hours. A green submission alone does not confirm availability.
 4. Done when `npm view <package>@X.Y.Z version` prints the version and `gh release view vX.Y.Z` is not a draft.
 
 `feat` raises the minor version, `fix` and `perf` the patch, `!` the major. `refactor`, `chore`, `test`, `build`
@@ -71,8 +72,9 @@ gh run rerun <run-id> --failed       # never a full rerun: it finds no new relea
 | typecheck or tests fail | fix on `main` with a `fix:` pull request; the next release pull request carries it |
 | `npm … is older than 11.5.1` | raise `.node-version` |
 | `npm publish` 404, 403 or an OIDC error | `npm trust list <package>`: it must show this repo, `release.yml`, environment `npm` |
-| `cannot publish over` a version | it is already on npm; rerun the failed jobs, the step skips it |
-| `npm still does not serve` | npm is holding the version back; when `npm view <package>@<version>` answers, rerun the failed jobs |
+| previously staged version | Wait for verification. A maintainer approves with 2FA only if npm shows a pending review. |
+| delayed registry | The draft's `npm-release.json` starts hourly checks. After 48 hours inspect the registry and the recorded hashes. |
+| verification stopped | Fix the cause and run `gh workflow run release.yml --ref main -f verify_only=true -f tag=vX.Y.Z`. Never approve a checksum mismatch. |
 | the smoke script fails | the version is public and broken: fix forward and release the next one, then `npm deprecate <package>@<version> "<why>"` |
 | no release pull request | only `feat`, `fix`, `perf` or `!` raise a version; else check the Actions setting in step 5 |
 
