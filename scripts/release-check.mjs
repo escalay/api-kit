@@ -108,7 +108,7 @@ const publishedLine = ({ name, version }) => {
   const { status, stdout } = run('npm', ['view', `${name}@${version}`, 'version', '--json'])
   if (status === 0 && jsonOf(stdout) === version) return ok(`${name}@${version} is on npm: already published, the next release pull request bumps it`)
   if (status === 0 && !stdout.trim()) return ok(`${name}@${version} is not on npm yet: merging the release pull request publishes it`)
-  if (jsonOf(stdout)?.error?.code === 'E404') return bad(`${name} is not on npm at all`, 'publish its first version by hand (`pnpm publish --access public`): a trusted publisher can only be added to a package that exists')
+  if (jsonOf(stdout)?.error?.code === 'E404') return unknown(`${name}@${version} is not visible yet. Check the draft release and npm before attempting another upload.`)
   return unknown(`could not check whether ${name}@${version} is on npm`)
 }
 
