@@ -9,7 +9,7 @@ import type { Caller } from '../core/auth.js'
  * Who a switch is resolved for. `targetingKey` names one caller (`person:ana@example.com`, `key:laptop`); empty means
  * everyone (work no caller started, such as incoming mail or a scheduled job).
  */
-export type FlagContext = { targetingKey?: string; kind?: 'person' | 'key'; email?: string; key?: string; agent?: string }
+export type FlagContext = { targetingKey?: string; kind?: 'person' | 'key' | 'user'; email?: string; key?: string; user?: string; workspace?: string; agent?: string }
 
 /** Why a provider answered as it did, in OpenFeature's words. */
 export type FlagReason = 'STATIC' | 'TARGETING_MATCH' | 'DEFAULT' | 'DISABLED' | 'ERROR' | 'CACHED' | 'SPLIT' | 'UNKNOWN'
@@ -42,9 +42,9 @@ export type FlagProvider = {
 }
 
 /** A scope a switch can be stored for: everyone, one person, or one API key. */
-const SCOPE = /^(everyone|person:[^\s@]+@[^\s@]+|key:[\w.-]+)$/
+const SCOPE = /^(everyone|person:[^\s@]+@[^\s@]+|key:[\w.-]+|user:[\w-]+)$/
 
-/** isScope says whether a string is a scope a switch can be stored for: `everyone`, `person:<email>` or `key:<name>`. @example isScope('key:laptop') // true */
+/** isScope says whether a string is a scope a switch can be stored for: `everyone`, `person:<email>`, `key:<name>` or `user:<id>`. @example isScope('key:laptop') // true */
 export const isScope = (scope: string) => SCOPE.test(scope)
 
 /**
@@ -58,6 +58,7 @@ export const contextOf = (caller: Caller | undefined): FlagContext => {
   if (!caller) return {}
   if (caller.kind === 'key') return { targetingKey: `key:${caller.name}`, kind: 'key', key: caller.name }
   if (caller.kind === 'person') return { targetingKey: `person:${caller.email}`, kind: 'person', email: caller.email }
+  if (caller.kind === 'user') return { targetingKey: `user:${caller.id}`, kind: 'user', user: caller.id, ...(caller.workspace ? { workspace: caller.workspace } : {}) }
   return { targetingKey: `person:${caller.owner}`, kind: 'person', email: caller.owner, agent: caller.name }
 }
 
@@ -66,6 +67,7 @@ export const contextOfScope = (scope: string): FlagContext => {
   if (scope === 'everyone') return {}
   const [kind, ...rest] = scope.split(':')
   const name = rest.join(':')
+  if (kind === 'user') return { targetingKey: scope, kind: 'user', user: name }
   return kind === 'key' ? { targetingKey: scope, kind: 'key', key: name } : { targetingKey: scope, kind: 'person', email: name }
 }
 

@@ -44,7 +44,7 @@ export const keyRoutes = ({ path, mePath, tag, keyPrefix = 'ak' }: { path: strin
     .openapi('KeyList', { description: 'The keys made through the API, the oldest first.', example: { count: 1, fixedKeys: ['owner'], _links: { self: { href: `${EXAMPLE_ORIGIN}${path}` } }, _embedded: { keys: [keyExample] } } })
   const MeSchema = z
     .object({
-      kind: z.enum(['key', 'person', 'agent']).openapi({ description: '`key` for an API key, `person` for someone signed in, `agent` for an OAuth token.' }),
+      kind: z.enum(['key', 'person', 'agent', 'user']).openapi({ description: '`key` for an API key, `person` for the owner or team signed in, `agent` for an OAuth token they approved, `user` for a user of the app.' }),
       name: z.string().openapi({ description: 'The key’s name, the person’s email or the agent’s name.', example: 'billing-app' }),
       keyId: z.string().nullable().openapi({ description: 'For a key made through the API: its id, to revoke it.' }),
       canManageKeys: z.boolean().openapi({ description: 'Whether this caller may make and revoke keys.' }),

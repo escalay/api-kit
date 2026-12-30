@@ -16,7 +16,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Context, Hono, MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
-import { problemResponse } from './problem.js'
+import { ProblemError, problemResponse } from './problem.js'
 
 /**
  * What a key or an OAuth token can do: `read` for safe methods, `write` for the rest, `admin` for what the app marks
@@ -60,7 +60,62 @@ export type Role = 'owner' | 'member'
  * `scopes`: every scope for a key from `API_KEYS`, what it was made with for a stored key (`read` and `write` when the
  * store names none).
  */
-export type Caller = { kind: 'key'; name: string; keyId?: string; scopes?: string[] } | { kind: 'person'; email: string; role?: Role } | { kind: 'agent'; name: string; client?: string; grant?: string; scopes: string[]; owner: string; resource?: string }
+export type Caller = { kind: 'key'; name: string; keyId?: string; scopes?: string[] } | UserCaller | { kind: 'person'; email: string; role?: Role } | { kind: 'agent'; name: string; client?: string; grant?: string; scopes: string[]; owner: string; resource?: string }
+
+/** What a user is in the workspace a request is for. */
+export type WorkspaceRole = 'owner' | 'admin' | 'member'
+
+/**
+ * A signed-in user of the app (its public, not the team that runs it), as the app's `users` option answers it: a stable
+ * `id` rows belong to, the verified `email`, and the workspace this request is for.
+ */
+export type UserIdentity = { id: string; email: string; workspace?: string; workspaceRole?: WorkspaceRole }
+
+/** How a user's request came in: a browser session, a session sent as a Bearer (a phone), their own key, or an app they connected. */
+export type UserVia = 'web' | 'phone' | 'key' | 'connected_app'
+
+/** A user on `c.get('caller')`. Never `admin`, whatever its scopes say; reaches only the paths `users.paths` lists. */
+export type UserCaller = UserIdentity & { kind: 'user'; via: UserVia; scopes: string[]; keyId?: string; client?: string; grant?: string; app?: string }
+
+/** The approver of a grant a user made: `user:<id>`, never an email, so it can't be read as the owner's. */
+const USER_APPROVER = 'user:'
+
+/** userApprover is the `approver` (the token's `sub`) of a sign-in a user approves. @example oauth.complete(c, ticket, { approver: userApprover(user.id) }) */
+export const userApprover = (id: string) => `${USER_APPROVER}${id}`
+
+/** approvedByUser is the user's id in an approver, or null when the owner approved. @example approvedByUser('user:usr_1') // 'usr_1' */
+export const approvedByUser = (approver: string) => (approver.startsWith(USER_APPROVER) ? approver.slice(USER_APPROVER.length) : null)
+
+/** userScopes is what a user may hand on: never `admin`. @example userScopes(['read', 'admin']) // ['read'] */
+export const userScopes = (scopes: readonly string[]) => scopes.filter((scope) => scope !== 'admin')
+
+/**
+ * requireUser is the signed-in user of a request, or a 403 for everyone else (a deployment key, the team, an agent the
+ * owner approved): they have no rows of their own.
+ *
+ * @example
+ * const user = requireUser(c.get('caller'))
+ * const rows = await repo.list(user.id)
+ */
+export const requireUser = (caller: Caller | undefined): UserCaller => {
+  if (caller?.kind === 'user') return caller
+  throw new ProblemError('forbidden', { detail: 'This route is for a signed-in user of the app. A deployment key, the team and their agents have no account here.' })
+}
+
+/**
+ * callerKey names a caller for what is kept per caller (rate limits, tasks): a stored key by its id, an OAuth agent by
+ * its client and grant (never the name it gave itself), a user by id however they came in, else by name or email.
+ *
+ * @example
+ * callerKey({ kind: 'user', id: 'usr_1', … }) // 'user:usr_1'
+ */
+export const callerKey = (caller: Caller | undefined): string | null => {
+  if (!caller) return null
+  if (caller.kind === 'user') return `user:${caller.id}`
+  if (caller.kind === 'key') return caller.keyId ? `stored-key:${caller.keyId}` : `key:${caller.name}`
+  if (caller.kind === 'agent') return caller.client ? `agent:${caller.client}/${caller.grant ?? '-'}` : `agent:${caller.name}`
+  return `person:${caller.email}`
+}
 
 /**
  * hasScope says whether a caller may do what the scope covers. A key or an agent has its scopes (a key without any
@@ -73,6 +128,7 @@ export type Caller = { kind: 'key'; name: string; keyId?: string; scopes?: strin
 export const hasScope = (caller: Caller | undefined, scope: Scope): boolean => {
   if (!caller) return false
   if (caller.kind === 'person') return caller.role === 'owner' || scope !== 'admin'
+  if (caller.kind === 'user' && scope === 'admin') return false
   const scopes: readonly string[] = caller.scopes ?? DEFAULT_SCOPES
   return scopes.includes(scope)
 }
@@ -160,7 +216,7 @@ export type AuthOptions = {
   realm: string
   keys: Map<string, string>
   /** Keys the service stores itself (made and revoked through its API): a key's hash → its name (and scopes), or undefined. Asked after `keys`. */
-  storedKeys?: (hash: string) => Promise<string | { name: string; keyId?: string; scopes: string[] } | undefined>
+  storedKeys?: (hash: string) => Promise<string | { name: string; keyId?: string; scopes: string[]; user?: UserIdentity } | undefined>
   access?: AccessOptions
   open?: string[]
   /**
@@ -182,13 +238,34 @@ export type AuthOptions = {
   relay?: string[]
   /** A signed-in browser session (`people` part: a passkey, then a cookie): the request → its person, or null. Asked when no Bearer is sent, before Access. */
   session?: (c: Context) => Promise<{ email: string; role?: Role } | null>
+  /** The app's own users, beside the owner, the team and keys. Without it, a token a user approved opens nothing. */
+  users?: UsersOptions
+}
+
+/**
+ * Signed-in users of the app. They reach `paths` only and never hold `admin`; every other route answers them 403.
+ *
+ * @example
+ * users: {
+ *   of: (c) => sessionUser(c),                                 // the session cookie, or the same session as a Bearer
+ *   ofGrant: ({ user, grant }) => connectedUser(user, grant),  // an app they connected through OAuth
+ *   paths: ['/api/account', '/api/notes', '/api/notes/*', '/mcp'],
+ * }
+ */
+export type UsersOptions = {
+  /** The request's session → its user, or null. Asked on `paths` before the team's session; elsewhere last, to say 403 rather than 401. */
+  of: (c: Context) => Promise<UserIdentity | null>
+  /** A token a user approved → that user as they are now, or null once they, the grant or its workspace are gone (401). */
+  ofGrant?: (grant: { user: string; client?: string; grant?: string; scopes: string[] }, c: Context) => Promise<UserIdentity | null>
+  /** What users may call, as patterns (`matches`): the app's routes for users, and the MCP address if they connect apps. */
+  paths: string[]
 }
 
 const isJwt = (value: string) => /^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)
 /** A quoted-string parameter of a challenge (RFC 9110 §11.2): printable ASCII only, no quotes or backslashes. */
 const quoted = (value: string) => `"${value.replace(/[^\x20-\x7e]|["\\]/g, '')}"`
 
-export const authenticate = ({ realm, keys, storedKeys, access, open = [], tokens, resourceMetadata, relay = [], session }: AuthOptions): MiddlewareHandler => {
+export const authenticate = ({ realm, keys, storedKeys, access, open = [], tokens, resourceMetadata, relay = [], session, users }: AuthOptions): MiddlewareHandler => {
   const verifyAccess = access?.verify ?? (access?.audience ? accessVerifier(access) : null)
   return async (c, next) => {
     if (c.req.method === 'OPTIONS' || open.some((pattern) => matches(c.req.path, pattern))) return next()
@@ -202,6 +279,17 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
       const challenge = [`Bearer realm="${realm}"`, 'error="insufficient_scope"', `scope="${needed}"`, ...(metadata ? [`resource_metadata="${metadata}"`] : [])].join(', ')
       return problemResponse(c, 'forbidden', { detail: `This ${what} lacks the ${needed} scope: ${what === 'token' ? 'authorize again asking for it' : 'ask the owner for a key that has it'}.`, headers: { 'www-authenticate': challenge } })
     }
+    const forUsers = Boolean(users?.paths.some((pattern) => matches(c.req.path, pattern)))
+    /** Lets a user on: only on their paths, within their scopes, and with a cookie only from this site. */
+    const admitUser = (user: UserIdentity, how: Pick<UserCaller, 'via' | 'keyId' | 'client' | 'grant' | 'app'>, granted: readonly string[] = DEFAULT_SCOPES) => {
+      if (!forUsers) return problemResponse(c, 'forbidden', { detail: 'This route is not open to users of the app.' })
+      const caller: UserCaller = { kind: 'user', ...user, ...how, scopes: userScopes(granted) }
+      const needed = neededOf()
+      if (!hasScope(caller, needed)) return lacking(needed, how.via === 'key' ? 'key' : 'token')
+      if (how.via === 'web' && !SAFE.has(c.req.method) && !sameSite(c)) return problemResponse(c, 'forbidden', { detail: 'A write signed in with the session cookie must come from this site.' })
+      c.set('caller' as never, caller satisfies Caller as never)
+      return next()
+    }
     const fixed = hash ? keys.get(hash) : undefined
     if (fixed) {
       c.set('caller' as never, { kind: 'key', name: fixed, scopes: [...SCOPES] } satisfies Caller as never)
@@ -209,6 +297,7 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
     }
     // An OAuth token is never a stored key: it skips the lookup
     const stored = hash && !isJwt(key!) ? await storedKeys?.(hash) : undefined
+    if (typeof stored === 'object' && stored.user) return admitUser(stored.user, { via: 'key', keyId: stored.keyId }, stored.scopes)
     if (stored) {
       const caller = typeof stored === 'string' ? { kind: 'key' as const, name: stored } : { kind: 'key' as const, name: stored.name, keyId: stored.keyId, scopes: stored.scopes }
       const needed = neededOf()
@@ -225,12 +314,21 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
     // A valid token for another resource: invalid_token with the reason, pointing at this request's metadata
     if (agent && 'refused' in agent)
       return problemResponse(c, 'unauthorized', { detail: agent.refused, headers: { 'www-authenticate': challengeOf(['error="invalid_token"', `error_description=${quoted(agent.refused)}`]) } })
+    const approver = agent && approvedByUser(agent.owner)
+    if (agent && approver !== null) {
+      // Fails closed: a user's token is never read as the owner's agent, even in an app that has no users
+      const user = await users?.ofGrant?.({ user: approver, client: agent.client, grant: agent.grant, scopes: agent.scopes }, c)
+      if (user && user.id === approver) return admitUser(user, { via: 'connected_app', client: agent.client, grant: agent.grant, app: agent.name }, agent.scopes)
+      return problemResponse(c, 'unauthorized', { detail: 'This connection has ended: its user left, or removed it. Connect again.', headers: { 'www-authenticate': challengeOf(['error="invalid_token"']) } })
+    }
     if (agent) {
       const needed = neededOf()
       if (!agent.scopes.includes(needed)) return lacking(needed, 'token')
       c.set('caller' as never, agent satisfies Caller as never)
       return next()
     }
+    const userHere = forUsers && !isJwt(key ?? '') ? await users!.of(c) : null
+    if (userHere) return admitUser(userHere, { via: key ? 'phone' : 'web' })
     const person = !key && session ? await session(c) : null
     if (person) {
       // The session is a cookie: like Access's, a write made with it must come from this site
@@ -256,6 +354,9 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
         return next()
       }
     }
+    // Signed in, on a route that is not theirs: 403 says so, where a 401 would send them to sign in again
+    const userElsewhere = users && !forUsers && !isJwt(key ?? '') ? await users.of(c) : null
+    if (userElsewhere) return admitUser(userElsewhere, { via: key ? 'phone' : 'web' })
     const challenge = challengeOf(key ? ['error="invalid_token"'] : [])
     const howToGetOne = tokens ? ' Or get a token yourself: OAuth from the resource metadata in WWW-Authenticate, or /auth.md.' : ''
     return problemResponse(c, 'unauthorized', {

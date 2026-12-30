@@ -48,11 +48,11 @@ export const switchTools = ({ path = '/api/features', example = '<key>', toolset
     name: 'switch_feature',
     title: 'Switch a feature',
     description:
-      'Switches a feature on or off for everyone, one person (person:<email>) or one API key (key:<name>); state default removes that switch, so the next less specific one decides. Owner only, and only on the user’s word: a feature found off is reported to the user, never switched on to finish a task. Features that need it stop too: try with preview first, which changes nothing and lists what would change.',
+      'Switches a feature on or off for everyone, one person (person:<email>), one API key (key:<name>) or one user of the app (user:<id>); state default removes that switch, so the next less specific one decides. Owner only, and only on the user’s word: a feature found off is reported to the user, never switched on to finish a task. Features that need it stop too: try with preview first, which changes nothing and lists what would change.',
     input: z.object({
       key: z.string().describe('The feature’s key, from list_features.'),
       state: z.enum(['on', 'off', 'default']).describe('on, off, or default to remove this scope’s switch.'),
-      scope: z.string().optional().describe('everyone (the default), person:<email> or key:<name>.'),
+      scope: z.string().optional().describe('everyone (the default), person:<email>, key:<name> or user:<id>.'),
       preview: z.boolean().optional().describe('true: change nothing, say what would change.'),
     }),
     annotations: { openWorldHint: false },

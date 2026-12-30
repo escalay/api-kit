@@ -169,6 +169,18 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
   challenges and sessions are swept from the writes that add them, at most once a minute. The options routes store a
   challenge for anyone who asks: an app whose sign-in is open to anyone passes `registerPeople({ limits })` (30 a
   minute per caller, an anonymous one by address).
+- **Users of the app (optional, `auth.users`):** the public an app serves, apart from the owner and the team. A user is a
+  caller of their own kind, `{ kind: 'user', id, email, workspace, workspaceRole, via }`, the same through a session
+  cookie, that session as a Bearer (a phone), their own key (`storedKeys` answers a `user`) and an app they connected
+  through OAuth. It **fails closed**: a user reaches only the patterns in `users.paths` and gets 403 everywhere else, never
+  holds `admin` whatever a key, a request or an old token says, and is no owner, person or agent to any check that asks for
+  one. A route for users reads them with `requireUser(caller)`, which refuses keys, the team and the owner's agents, and
+  filters its rows by their `id` or `workspace`; another's row is a 404. A cookie write is same-site, as above; a Bearer
+  needs no such check, since no other site can make a browser send it.
+- **Users connect their own apps** on the same OAuth pages (the oauth part's `user`, asked when `owner` is null), by code,
+  device or claim. The approver is `userApprover(id)` (`user:<id>`), `admin` is dropped from what they grant, and a request
+  for `admin` alone is refused. `users.ofGrant` answers the user as they are now on every request: null (they left, or
+  removed the app) is a 401, as is any such token in an app without `users`.
 - **Who changed access is on the record:** `registerPeople` takes `onTeamChange` (each person or domain added, its
   role changed, or removed: `who`, the role `from` and `to`, `by`, and for a person added `notify`, false when the
   caller asked that they not be told), `onPasskeyChange` (each passkey added or removed: whose, its id and name, `by`,
@@ -809,7 +821,7 @@ never switchable.
   `FEATURES_OFF` and a flag service use; it never changes, and a rename keeps the old name in `renamedFrom`.
 - **One line says where switches come from**: `providers`, asked in order, the first answer winning and the catalog's
   default deciding the rest (`databaseProvider(db)` in the app's own database; `fromSdk` puts any flag service
-  in front of it). A switch is for everyone, one person (`person:<email>`) or one API key (`key:<name>`); the
+  in front of it). A switch is for everyone, one person (`person:<email>`), one API key (`key:<name>`) or one user (`user:<id>`); the
   caller's own wins. An OAuth agent counts as the person who approved it; work no caller started (incoming mail,
   queue jobs, scheduled runs) is resolved for everyone.
 - A switch update must preserve the previous setting on failure. Query only the requested keys and scopes during

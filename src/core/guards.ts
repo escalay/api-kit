@@ -22,7 +22,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { Context, MiddlewareHandler } from 'hono'
-import { matches, OAUTH_OPEN_PATHS } from './auth.js'
+import { callerKey, matches, OAUTH_OPEN_PATHS, type Caller } from './auth.js'
 import { problemBody, problemResponse } from './problem.js'
 
 /**
@@ -231,12 +231,13 @@ export const addressOf = (c: Context, trust?: AddressTrust): string => {
   return value ? prefixOf(value) : 'local'
 }
 
-/** Who the guards count: an OAuth agent by its client and grant (never the name it gave itself), else name or email, else the address. */
-const callerOf = (c: Context, trust?: AddressTrust) => {
-  const caller = c.get('caller' as never) as { kind: string; name?: string; keyId?: string; email?: string; client?: string; grant?: string } | undefined
-  if (caller?.kind === 'key' && caller.keyId) return `stored-key:${caller.keyId}`
-  if (caller?.kind === 'agent' && caller.client) return `agent:${caller.client}/${caller.grant ?? '-'}`
-  return caller ? `${caller.kind}:${caller.name ?? caller.email}` : `ip:${addressOf(c, trust)}`
+/** Who the guards count: the caller (`callerKey`), else the address. */
+const callerOf = (c: Context, trust?: AddressTrust) => callerKey(c.get('caller' as never) as Caller | undefined) ?? `ip:${addressOf(c, trust)}`
+
+/** The workspace a user's request is for: the same Idempotency-Key in two workspaces is two writes. */
+const workspaceOf = (c: Context) => {
+  const caller = c.get('caller' as never) as Caller | undefined
+  return caller?.kind === 'user' && caller.workspace ? `/${caller.workspace}` : ''
 }
 
 const SHOWN_ONCE = 'kit:shown-once'
@@ -343,7 +344,7 @@ export const idempotency = ({ ttlMs = 24 * 60 * 60 * 1000, lockMs = 60_000, maxR
     if (!key || (c.req.method !== 'POST' && c.req.method !== 'PATCH')) return answerUnkept(c, next)
     if ([...NEVER_KEPT_PATHS, ...skip].some((pattern) => matches(c.req.path, pattern))) return answerUnkept(c, next)
     if (key.length > 255) return problemResponse(c, 'bad_request', { detail: 'Idempotency-Key is at most 255 characters.', errors: [{ in: 'header', path: 'Idempotency-Key', message: 'too long' }] })
-    const id = `${callerOf(c)} ${c.req.method} ${c.req.path} ${key}`
+    const id = `${callerOf(c)}${workspaceOf(c)} ${c.req.method} ${c.req.path} ${key}`
     const bodyHash = createHash('sha256').update(new Uint8Array(await c.req.raw.clone().arrayBuffer())).digest('hex')
     const now = Date.now()
     const claimed = await store.claim(id, lockMs, now)
