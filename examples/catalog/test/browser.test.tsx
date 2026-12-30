@@ -7,17 +7,23 @@ import { openDb, hashApiKey, parseApiKeys } from '../src/kit/index.js'
 import { scenarios } from './scenarios.js'
 
 const check = scenarios('browser')
+const mails: { subject: string }[] = []
 beforeEach(async () => {
   const publicOrigin = 'http://localhost:4400'
   const { app } = await createApp({
     db: await openDb(':memory:'),
     publicOrigin,
     keys: parseApiKeys('owner:' + hashApiKey('test')),
+    sendMail: async (mail) => void mails.push(mail),
   })
+  let visitor = ''
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const headers = new Headers(init?.headers)
-    headers.set('authorization', 'Bearer test')
-    return app.request(new URL(url, publicOrigin).href, { ...init, headers })
+    // happy-dom hides cookies: an account's session travels as a phone's does
+    headers.set('authorization', 'Bearer ' + (visitor && url.startsWith('/api/account') ? visitor : 'test'))
+    const answer = await app.request(new URL(url, publicOrigin).href, { ...init, headers })
+    visitor = answer.headers.get('set-auth-token') ?? visitor
+    return answer
   })
 })
 afterEach(() => {
@@ -67,5 +73,22 @@ check(
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Print search: off' })).toBeTruthy())
     fireEvent.click(screen.getByText('Collection'))
     await screen.findByText('Search is off. Turn it on in Studio.')
+  },
+)
+
+check(
+  ['accounts-client', 'accounts-react', 'accounts-ui'],
+  'signs a visitor in with a mailed code and makes them a key',
+  async () => {
+    render(<App />)
+    fireEvent.click(screen.getByText('Account'))
+    fireEvent.change(await screen.findByPlaceholderText('you@example.com'), { target: { value: 'sam@example.com' } })
+    fireEvent.click(screen.getByText('Continue'))
+    const code = await screen.findByLabelText('Type the 6 digits we sent to sam@example.com.')
+    fireEvent.change(code, { target: { value: mails.at(-1)!.subject.slice(0, 6) } })
+    fireEvent.click(screen.getByText('Sign in'))
+    fireEvent.change(await screen.findByLabelText('What the key is for'), { target: { value: 'Backup' } })
+    fireEvent.click(screen.getByText('Make a key'))
+    await screen.findByText('Copy it now. It is shown only this once.')
   },
 )

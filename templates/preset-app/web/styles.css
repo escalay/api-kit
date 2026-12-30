@@ -10,3 +10,9 @@
   --color-primary: var(--color-blue-700);
   --color-ring: var(--color-blue-600);
 }
+
+@layer base {
+  * {
+    border-color: var(--color-neutral-200);
+  }
+}

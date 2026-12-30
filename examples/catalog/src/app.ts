@@ -43,6 +43,8 @@ import {
   type Db,
 } from './kit/index.js'
 import { mountA2A } from './kit/a2a/index.js'
+import { ACCOUNTS_OPEN_PATHS, accountTools, createAccounts, userTools, type SendMail } from './kit/accounts/index.js'
+import { AUDIT_TAG, auditTools, createAudit, registerAudit } from './kit/audit/index.js'
 import { guideSkills, inProcess, mcpServerFactory, mcpTool, mountMcp } from './kit/mcp/index.js'
 import { createSharing, registerSharing, SHARING_OPEN_PATHS, SHARING_TAG } from './kit/sharing/index.js'
 import { registerActivity } from './activity.js'
@@ -78,10 +80,10 @@ const shared = mcpTool({
   annotations: { readOnlyHint: true, openWorldHint: false },
 })
 
-type Options = { db: Db; publicOrigin: string; keys?: Map<string, string>; setupCode?: string; demo?: boolean }
+type Options = { db: Db; publicOrigin: string; keys?: Map<string, string>; setupCode?: string; demo?: boolean; sendMail?: SendMail }
 
 /** Wires the same print catalog for the browser, REST, MCP and A2A. @example await createApp({db, publicOrigin:'http://localhost:4400'}) */
-export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode, demo = false }: Options) => {
+export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode, demo = false, sendMail }: Options) => {
   const local = new URL(publicOrigin)
   if (demo && !['localhost', '127.0.0.1'].includes(local.hostname))
     throw new Error('The preview needs a loopback origin.')
@@ -113,6 +115,9 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
     fixedKeys,
     spaceOfPath: (path) => /^\/api\/boards\/([a-z0-9-]+)(?:\/items\/[^/]+)?$/.exec(path)?.[1] ?? null,
   })
+  const audit = await createAudit(db)
+  // Visitors with an account of their own; without `sendMail` the sign-in code is printed where the app runs
+  const accounts = await createAccounts({ db, audit, name: brand.title, origin: publicOrigin, secret: randomBytes(32).toString('hex'), sendMail, home: '/app/' })
   const oauth = createOAuth({
     name: brand.title,
     signingKey: await generateOAuthKey(),
@@ -121,6 +126,7 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
     publicOrigin,
     limits: { store: guards },
     ...sharing.oauth,
+    users: accounts.oauth,
   })
   const app = createAgentApi({
     ...info,
@@ -138,6 +144,8 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
       SHARING_TAG,
       SWITCHES_TAG,
       TELEMETRY_TAG,
+      AUDIT_TAG,
+      ...accounts.tags,
     ],
     auth: {
       realm: brand.name,
@@ -145,6 +153,7 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
       storedKeys: storedKeysOf(db),
       session,
       relay: ['/mcp', '/a2a', sharing.relay],
+      users: accounts.users(['/api/v1/prints', '/api/v1/prints/*', '/api/v1/search', '/mcp']),
       open: [
         ...frontDoorOpen(web),
         '/app',
@@ -152,6 +161,7 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
         ...PEOPLE_OPEN_PATHS,
         ...SETUP_OPEN_PATHS,
         ...SHARING_OPEN_PATHS,
+        ...ACCOUNTS_OPEN_PATHS,
         ...(demo ? ['/local/session'] : []),
       ],
     },
@@ -171,6 +181,9 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
       setCookie(c, previewCookie, nonce, { path: '/', httpOnly: true, sameSite: 'Strict' })
       return c.body(null, 204)
     })
+  app.use('*', audit.writes(app))
+  accounts.register(app, { oauth })
+  registerAudit(app, { audit })
   await registerPeople(app, { db, rpName: brand.title, fixedKeys })
   await registerSetup(app, { db, code: setupCode, guards, fixedKeys, steps: [] })
   await registerKeys(app, { db, fixedKeys })
@@ -208,7 +221,7 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
       skills,
       prompts,
       instructions: brand.description,
-      tools,
+      tools: [...tools, ...userTools(), ...auditTools(), ...accountTools()],
       callApi,
       tasks: { store },
     }),
@@ -230,6 +243,7 @@ export const createApp = async ({ db, publicOrigin, keys = new Map(), setupCode,
   if (!serveFrontDoor(app, web)) throw new Error('No browser build. Run pnpm build first.')
   const sweep = async () => {
     await sharing.sweep()
+    await accounts.work()
     await activity.sweep()
     await activity.prune()
     await usage.sendDaily(db)

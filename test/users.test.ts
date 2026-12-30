@@ -21,16 +21,16 @@ const setup = async ({ users = true, owners }: { users?: boolean; owners?: strin
   const oauth = createOAuth({
     name: 'Notes', signingKey: await generateOAuthKey(), store: memoryOAuthStore(), publicOrigin: ORIGIN, owners,
     owner: async (c) => c.req.header('x-test-owner') ?? null,
-    user: sessionUser,
+    users: { of: sessionUser },
   })
   const app = createAgentApi({
     title: 'Notes', version: '1.0.0', description: 'Notes.', tags: [], oauth,
     auth: {
       realm: 'notes', keys: parseApiKeys(`ops:${ops.hash}`),
-      storedKeys: async (hash) => (hash === personal.hash ? { name: 'ci', keyId: 'key_1', scopes: ['read', 'admin'], user: ana } : undefined),
       session: async (c) => (c.req.header('x-test-member') ? { email: 'team@example.com', role: 'member' as const } : null),
       ...(users ? { users: {
         of: sessionUser,
+        ofKey: async (hash: string) => (hash === personal.hash ? { keyId: 'key_1', scopes: ['read', 'admin'], user: ana } : undefined),
         ofGrant: async ({ user }: { user: string }) => (left.has(user) ? null : [ana, ben].find((one) => one.id === user) ?? null),
         paths: ['/api/notes', '/api/notes/*', '/mcp'],
       } } : {}),
@@ -176,5 +176,52 @@ describe('what is kept per caller', () => {
     expect(approvedByUser(userApprover('usr_ana'))).toBe('usr_ana')
     expect(approvedByUser('owner@example.com')).toBeNull()
     expect(userScopes(['read', 'admin'])).toEqual(['read'])
+  })
+})
+
+describe('what a user chooses as they approve', () => {
+  const app = async () => {
+    const heard: unknown[] = []
+    const oauth = createOAuth({
+      name: 'Notes', signingKey: await generateOAuthKey(), store: memoryOAuthStore(), publicOrigin: ORIGIN, owner: async (c) => c.req.header('x-test-owner') ?? null,
+      onGrant: async (grant) => (heard.push(['the app', grant.data, grant.scopes]), true),
+      users: {
+        of: sessionUser,
+        signIn: (c) => c.redirect(`/sign-in?return_to=${encodeURIComponent(new URL(c.req.url).pathname)}`),
+        fields: async (_c, user) => `<input name="choice.workspace" value="${user.id}">`,
+        onGrant: async (grant) => (heard.push(['users', grant.data, grant.scopes]), true),
+      },
+    })
+    const app = createAgentApi({ title: 'Notes', version: '1.0.0', description: 'Notes.', tags: [], oauth, auth: { realm: 'notes', keys: parseApiKeys('') } })
+    mountMcp(app, { allowedHostnames: ['app.test'], factory: mcpServerFactory({ info: { name: 'notes', version: '1.0.0' }, instructions: '', callApi: inProcess(app), tools: [] }) })
+    return { app, heard }
+  }
+  /** Approves as a browser does, with the form's own fields. */
+  const approve = (at: Awaited<ReturnType<typeof app>>['app'], headers: Record<string, string>, fields: Record<string, string>) => connectAgent(at, { address: `${ORIGIN}/mcp`, approve: async (query) => {
+    const page = await at.request(`/oauth/authorize?${new URLSearchParams(query as unknown as Record<string, string>)}`, { headers })
+    const html = await page.text()
+    const ticket = /name="ticket" value="([^"]+)"/.exec(html)?.[1]
+    if (!ticket) return new Response(html, page)
+    const cookie = [headers.cookie, ...page.headers.getSetCookie().map((line) => line.split(';')[0])].filter(Boolean).join('; ')
+    return at.request('/oauth/authorize', { method: 'POST', headers: { ...headers, cookie, 'sec-fetch-site': 'same-origin', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ticket, decision: 'allow', ...fields }).toString() })
+  } })
+
+  it('reaches the users’ own onGrant, and may give the app less than it asked for', async () => {
+    const at = await app()
+    const { tokens } = await approve(at.app, { cookie: 'sid=ses.ana' }, { 'choice.workspace': 'wsp_studio', access: 'read' })
+    expect(tokens!.scope).toBe('read')
+    expect(at.heard).toEqual([['users', { workspace: 'wsp_studio' }, ['read']]])
+  })
+
+  it('is asked of users only: the owner’s form can’t slip data in', async () => {
+    const at = await app()
+    await approve(at.app, { 'x-test-owner': 'owner@example.com' }, { 'choice.workspace': 'wsp_studio', access: 'read' })
+    expect(at.heard).toEqual([['the app', undefined, ['read', 'write']]])
+  })
+
+  it('sends someone signed out to the app’s sign-in page, and back', async () => {
+    const { app: at } = await app()
+    const page = await at.request('/oauth/device', { redirect: 'manual' })
+    expect([page.status, page.headers.get('location')]).toEqual([302, '/sign-in?return_to=%2Foauth%2Fdevice'])
   })
 })

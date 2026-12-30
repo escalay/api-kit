@@ -171,13 +171,13 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
   minute per caller, an anonymous one by address).
 - **Users of the app (optional, `auth.users`):** the public an app serves, apart from the owner and the team. A user is a
   caller of their own kind, `{ kind: 'user', id, email, workspace, workspaceRole, via }`, the same through a session
-  cookie, that session as a Bearer (a phone), their own key (`storedKeys` answers a `user`) and an app they connected
+  cookie, that session as a Bearer (a phone), their own key (`users.ofKey`) and an app they connected
   through OAuth. It **fails closed**: a user reaches only the patterns in `users.paths` and gets 403 everywhere else, never
   holds `admin` whatever a key, a request or an old token says, and is no owner, person or agent to any check that asks for
   one. A route for users reads them with `requireUser(caller)`, which refuses keys, the team and the owner's agents, and
   filters its rows by their `id` or `workspace`; another's row is a 404. A cookie write is same-site, as above; a Bearer
   needs no such check, since no other site can make a browser send it.
-- **Users connect their own apps** on the same OAuth pages (the oauth part's `user`, asked when `owner` is null), by code,
+- **Users connect their own apps** on the same OAuth pages (the oauth part's `users`, asked when `owner` is null), by code,
   device or claim. The approver is `userApprover(id)` (`user:<id>`), `admin` is dropped from what they grant, and a request
   for `admin` alone is refused. `users.ofGrant` answers the user as they are now on every request: null (they left, or
   removed the app) is a 401, as is any such token in an app without `users`.
@@ -1011,3 +1011,32 @@ nothing and sees nothing twice.
   requests with keys and declarative layouts. Authorize each read in the app.
 - **Operational data.** Report fixed operation names, timing, outcome and queue health separately from product usage.
   Keep credentials, request bodies, raw URLs and object identifiers out of the exported dimensions.
+
+## 27. Users and workspaces
+
+For an app strangers sign up to (the `accounts` part). `people` is the owner's own team.
+
+- **A caller of its own.** A user is `kind: 'user'`, never an owner, a member or a key, and never has `admin`. They reach
+  only the paths the app lists in `auth.users`; any other route answers `403`, and a route for users answers everyone else
+  `403` with `reason: 'user_only'`.
+- **One user, however they come.** Browser cookie, phone token, their own API key, an AI app or command line they
+  connected: the same id, in one workspace, with the same rows. A connected app is held to the workspace and access
+  chosen when it was approved.
+- **Every row belongs to a workspace.** Its table has `workspace_id`; every query names it, by-id reads and writes
+  included, from the caller and never from the request. Another workspace's row is a `404`, as one that never existed.
+- **Sign-in.** A mailed code, Apple or Google; no passwords. Codes are stored hashed, work once, and are limited per
+  address in a store every instance shares. Asking for a code answers the same for every address. A browser gets an
+  `HttpOnly` cookie and never the token in an answer.
+- **Their data is theirs.** Each table with something of a user's is in `personalData` from its first day: a copy of it
+  all, and deleting the account, read the same list. Consents start as no, with their version and time.
+- **Whoever runs the app** sees accounts, never what users made. Suspending and deleting by keys and agents is limited
+  per hour, and the rest waits for the owner in person.
+
+## 28. The audit log
+
+- **Every successful change is recorded** from its route's `operationId`, with who, from where and in which workspace. Reads
+  and refusals are not.
+- **Ids and field names, never values.** The log must not be a second copy of the data. Someone who is deleted becomes
+  `deleted` in it.
+- **A change that must not happen unrecorded** (deleting a user) is recorded before it is made.
+- Kept a year unless the app says otherwise, read by admins at `GET /api/audit`, and in a shared workspace by its admins.

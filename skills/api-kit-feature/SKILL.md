@@ -22,6 +22,8 @@ A feature is one folder, `src/features/<name>/`, with one shape. The kit's `boar
    `src/app.ts` registers it through `gated`: every route it adds answers `403 feature_disabled` while the owner has
    it off, and its tools say which switch they belong to. Background work asks `isOn` (`src/kit/switches/README.md`).
    Never a switch for what the app cannot run without (sign-in, its main data).
+   Rows that belong to the app's users take `--per-workspace` (after `kit add accounts --wire`): the `api-kit-accounts`
+   skill says what must hold.
 2. Fill in the files, in this order:
 
 | File | Holds | Rule |

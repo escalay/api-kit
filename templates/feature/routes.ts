@@ -28,13 +28,13 @@ export const routes = {
     method: 'get', path: '/api/__parent__/{__parent_param__}/__name__', operationId: 'list__Pascal__', tags: [TAG], summary: '__Pascal__', description: 'Every __label__ of a __parent_label__, the newest first, a page at a time: follow `_links.next` until it is absent.', // feature:under
     request: { query: z.object({ limit: limitQuery({ fallback: 50, max: 100 }), cursor: cursorQuery }) }, // feature:flat
     request: { params: z.object({ __parent_param__ }), query: z.object({ limit: limitQuery({ fallback: 50, max: 100 }), cursor: cursorQuery }) }, // feature:under
-    responses: { 200: ok('A page of __labels__.', __Singular__PageSchema, pageExample), ...problemResponses(400, 401) }, // feature:flat
-    responses: { 200: ok('A page of __labels__.', __Singular__PageSchema, pageExample), ...problemResponses(400, 401, 404) }, // feature:under
+    responses: { 200: ok('A page of __labels__.', __Singular__PageSchema, pageExample), ...problemResponses(400, 401__forbidden__) }, // feature:flat
+    responses: { 200: ok('A page of __labels__.', __Singular__PageSchema, pageExample), ...problemResponses(400, 401__forbidden__, 404) }, // feature:under
   }),
   get: createRoute({
     method: 'get', path: `${PATH}/{id}`, operationId: 'get__Singular__', tags: [TAG], summary: 'One __label__', description: 'A __label__ with all its fields.',
     request: { params: z.object({ id }) },
-    responses: { 200: ok('The __label__.', __Singular__Schema), ...problemResponses(401, 404) },
+    responses: { 200: ok('The __label__.', __Singular__Schema), ...problemResponses(401__forbidden__, 404) },
   }),
   create: createRoute({
     method: 'post', path: PATH, operationId: 'create__Singular__', tags: [TAG], summary: 'Make a __label__', description: 'A new __label__. Answers 201 with its address in `Location`.', // feature:flat

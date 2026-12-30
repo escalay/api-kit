@@ -24,7 +24,7 @@ const appWith = (...parts) => {
 }
 
 it('mounts each requested block and connects clients and hooks to the generated API', () => {
-  const { app, read, wire } = appWith('sharing-ui', 'switches-ui', 'vector-search-ui', 'boards-react', '--items', 'notes', '--spaces', 'notes')
+  const { app, read, wire } = appWith('sharing-ui', 'switches-ui', 'vector-search-ui', 'boards-react', 'accounts-ui', '--items', 'notes', '--spaces', 'notes')
   run(app, process.execPath, join(root, 'cli.mjs'), 'feature', 'digest', '--switch')
   wire()
   const records = JSON.parse(read('src/kit/kit.json'))

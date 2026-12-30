@@ -10,6 +10,9 @@ import { FeaturesProvider, Feature } from './kit/browser/switches-react'
 import { FeatureSwitches } from './kit/browser/switches-block'
 import { createSharingClient } from './kit/browser/sharing-client'
 import { SharePanel } from './kit/browser/sharing-block'
+import { createAccountsClient } from './kit/browser/accounts-client'
+import { AccountsProvider, SignedIn, SignedOut } from './kit/browser/accounts-react'
+import { AccountPanel, SignInForm } from './kit/browser/accounts-block'
 import { Button } from './components/ui/button'
 import { Input } from './components/ui/input'
 import { Artwork } from './Artwork'
@@ -20,6 +23,7 @@ const search = createSearchClient<Item>({ path: '/api/v1/search', similarPath: '
 const boards = createBoardsClient<Item>()
 const sharing = createSharingClient()
 const features = createFeaturesClient()
+const accounts = createAccountsClient()
 
 type Page = { _embedded: { prints: Item[] }; _links: { next?: { href: string } } }
 const catalog = '/api/v1/prints'
@@ -125,7 +129,7 @@ function Collection() {
           Forma
         </a>
         <nav aria-label="Catalog">
-          {['Collection', 'Board', 'Sharing', 'Studio'].map((item) => (
+          {['Collection', 'Board', 'Sharing', 'Studio', 'Account'].map((item) => (
             <button
               key={item}
               aria-current={tab === item ? 'page' : undefined}
@@ -152,9 +156,11 @@ function Collection() {
                 ? 'Saved prints'
                 : tab === 'Sharing'
                   ? 'Share a board'
-                  : 'Studio settings'}
+                  : tab === 'Studio'
+                    ? 'Studio settings'
+                    : 'Your account'}
           </h1>
-          {tab !== 'Studio' &&
+          {!['Studio', 'Account'].includes(tab) &&
             (adding ? (
               <form
                 onSubmit={(event) => {
@@ -236,6 +242,16 @@ function Collection() {
           </section>
         )}
         {tab === 'Sharing' && <SharePanel client={sharing} space={board?.id ?? null} className="sharing" />}
+        {tab === 'Account' && (
+          <AccountsProvider client={accounts}>
+            <SignedOut>
+              <SignInForm appName="Forma" />
+            </SignedOut>
+            <SignedIn>
+              <AccountPanel />
+            </SignedIn>
+          </AccountsProvider>
+        )}
         {tab === 'Studio' && (
           <div className="settings">
             <FeatureSwitches canSwitch />

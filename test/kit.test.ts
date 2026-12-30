@@ -1156,7 +1156,7 @@ describe('the copy-in CLI', () => {
       }
       // Node and workerd: the generated tests, the guide module current, D1 brought up by migrations/, MCP on Workers
       // Plain output: CI asks for colour, which would sit between the words matched below
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
       expect(tests.stdout).toMatch(/Tests\s+23 passed/)
       // AGENTS.md's Try it, as written: a key from `kit key`, the REST call and the MCP call it gives
@@ -1197,7 +1197,7 @@ describe('the copy-in CLI', () => {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
-      const cliTests = spawnSync(bin('vitest'), ['run', '--root', '.', 'sdk/test/cli.test.ts'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const cliTests = spawnSync(bin('vitest'), ['run', '--root', '.', 'sdk/test/cli.test.ts'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(cliTests.status, cliTests.stdout + cliTests.stderr).toBe(0)
       expect(cliTests.stdout).toMatch(/Tests\s+3 passed/)
       // An app whose sdk/ came before the command line takes it with `kit cli`; `--update` takes a newer engine only
@@ -1378,7 +1378,7 @@ describe('the copy-in CLI', () => {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
       for (const name of ['claims the deployment, makes a passkey, signs in again, and approves an agent', 'lets the owner signed in by passkey switch a feature off', 'answers every feature list route with a key, and refuses without one', 'runs every MCP tool against its route']) expect(tests.stdout).toContain(name)
       // The boards' tools are on MCP, so toolsRun ran them with the README's samples
@@ -1478,7 +1478,7 @@ describe('the copy-in CLI', () => {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
       for (const name of ['lets a friend’s agent read the shelf it was invited to, and no other, until the shelf goes', 'runs every MCP tool against its route']) expect(tests.stdout).toContain(name)
       // What the README wired, doctor finds: a sweep, and the Workers address header
@@ -1512,7 +1512,7 @@ describe('the copy-in CLI', () => {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
       return tests.stdout
     }
@@ -1631,7 +1631,7 @@ describe('the copy-in CLI', () => {
           const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: one, encoding: 'utf8' })
           expect(typecheck.status, `${runtime} ${project}: ${typecheck.stdout}`).toBe(0)
         }
-        const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: one, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+        const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: one, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
         expect(tests.status, `${runtime}: ${tests.stdout}${tests.stderr}`).toBe(0)
       }
     } finally {
@@ -2042,7 +2042,7 @@ describe('the copy-in CLI', () => {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--project', 'node', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--project', 'node', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
       expect(tests.stdout).toContain('makes, lists and changes a shelf')
       // Its MCP lines name the fields an agent filters on (an enum, a short one), so list_shelves shows which is done
@@ -2075,7 +2075,7 @@ describe('the copy-in CLI', () => {
       expect(envLines(cli(app, 'doctor').stdout)).toEqual([])
       // A Worker has no container, so no such test
       expect(existsSync(join(parent, 'edge-env/test/env.test.ts'))).toBe(false)
-      const run = () => spawnSync(bin('vitest'), ['run', '--root', '.', 'test/env.test.ts'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const run = () => spawnSync(bin('vitest'), ['run', '--root', '.', 'test/env.test.ts'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(run().status, run().stdout).toBe(0)
       // doctor and the app's test read by one rule: Env's members with comments taken out, and process.env in every
       // file under src/, so a word before a colon in a comment is no setting, and a key a feature reads is read
@@ -2221,7 +2221,7 @@ describe('the copy-in CLI', () => {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--project', 'node'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--project', 'node'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
     } finally {
       await rm(parent, { recursive: true, force: true })
@@ -2251,7 +2251,7 @@ describe('the copy-in CLI', () => {
         const typecheck = spawnSync(bin('tsc'), ['--noEmit', '-p', project], { cwd: app, encoding: 'utf8' })
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--project', 'node', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.', '--project', 'node', '--reporter', 'verbose'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
       for (const name of ['answers 404 for a reading list that does not exist', 'makes, lists, changes and deletes a book', 'deletes a reading list’s books with it', 'runs every MCP tool against its route']) expect(tests.stdout, name).toContain(name)
       // Over HTTP and MCP, as an agent uses it
@@ -2421,7 +2421,7 @@ describe('the copy-in CLI', () => {
         expect(typecheck.status, `${project}: ${typecheck.stdout}`).toBe(0)
       }
       // Node, workerd and happy-dom: the API's tests, the Worker over D1, and the browser app's page
-      const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: app, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+      const tests = spawnSync(bin('vitest'), ['run', '--root', '.'], { cwd: app, encoding: 'utf8', env: { ...process.env, VITEST: undefined, NO_COLOR: '1', FORCE_COLOR: '0' } })
       expect(tests.status, tests.stdout + tests.stderr).toBe(0)
       expect(tests.stdout).toMatch(/Test Files\s+5 passed/)
     } finally {

@@ -99,7 +99,7 @@ export const userScopes = (scopes: readonly string[]) => scopes.filter((scope) =
  */
 export const requireUser = (caller: Caller | undefined): UserCaller => {
   if (caller?.kind === 'user') return caller
-  throw new ProblemError('forbidden', { detail: 'This route is for a signed-in user of the app. A deployment key, the team and their agents have no account here.' })
+  throw new ProblemError('forbidden', { detail: 'This route is for a signed-in user of the app. A deployment key, the team and their agents have no account here.', extensions: { reason: 'user_only' } })
 }
 
 /**
@@ -216,7 +216,7 @@ export type AuthOptions = {
   realm: string
   keys: Map<string, string>
   /** Keys the service stores itself (made and revoked through its API): a key's hash → its name (and scopes), or undefined. Asked after `keys`. */
-  storedKeys?: (hash: string) => Promise<string | { name: string; keyId?: string; scopes: string[]; user?: UserIdentity } | undefined>
+  storedKeys?: (hash: string) => Promise<string | { name: string; keyId?: string; scopes: string[] } | undefined>
   access?: AccessOptions
   open?: string[]
   /**
@@ -257,6 +257,8 @@ export type UsersOptions = {
   of: (c: Context) => Promise<UserIdentity | null>
   /** A token a user approved → that user as they are now, or null once they, the grant or its workspace are gone (401). */
   ofGrant?: (grant: { user: string; client?: string; grant?: string; scopes: string[] }, c: Context) => Promise<UserIdentity | null>
+  /** A user's own API key, by its hash → its scopes and user, or undefined. Asked before `storedKeys`. */
+  ofKey?: (hash: string) => Promise<{ keyId: string; scopes: string[]; user: UserIdentity } | undefined>
   /** What users may call, as patterns (`matches`): the app's routes for users, and the MCP address if they connect apps. */
   paths: string[]
 }
@@ -295,9 +297,10 @@ export const authenticate = ({ realm, keys, storedKeys, access, open = [], token
       c.set('caller' as never, { kind: 'key', name: fixed, scopes: [...SCOPES] } satisfies Caller as never)
       return next()
     }
-    // An OAuth token is never a stored key: it skips the lookup
+    // An OAuth token is never a stored key: it skips the lookups
+    const own = hash && !isJwt(key!) ? await users?.ofKey?.(hash) : undefined
+    if (own) return admitUser(own.user, { via: 'key', keyId: own.keyId }, own.scopes)
     const stored = hash && !isJwt(key!) ? await storedKeys?.(hash) : undefined
-    if (typeof stored === 'object' && stored.user) return admitUser(stored.user, { via: 'key', keyId: stored.keyId }, stored.scopes)
     if (stored) {
       const caller = typeof stored === 'string' ? { kind: 'key' as const, name: stored } : { kind: 'key' as const, name: stored.name, keyId: stored.keyId, scopes: stored.scopes }
       const needed = neededOf()
