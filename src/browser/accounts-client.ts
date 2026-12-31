@@ -66,6 +66,14 @@ export const createAccountsClient = ({ url = '', storage, fetchImpl = (...args) 
   const remembered = (async () => {
     token = (await storage?.getItemAsync(TOKEN)) ?? null
     workspace = (await storage?.getItemAsync(CHOSEN)) ?? null
+    if (!storage && typeof document !== 'undefined') {
+      const joined = /(?:^|; *)kit_joined=(wsp_[a-z0-9]+)(?:;|$)/.exec(document.cookie)?.[1]
+      if (joined) {
+        workspace = joined
+        document.cookie = 'kit_joined=; Path=/; Max-Age=0; SameSite=Lax'
+        try { browser()?.setItem(CHOSEN, joined) } catch { /* use it in this tab */ }
+      }
+    }
     try { workspace ??= browser()?.getItem(CHOSEN) ?? null } catch { /* storage switched off: the personal workspace */ }
   })()
   const choose = async (id: string | null) => {

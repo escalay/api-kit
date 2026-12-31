@@ -368,6 +368,7 @@ export const createAccounts = async (config: AccountsConfig) => {
         const place = await handle.joinWith(found.user, (await form(c)).code ?? '')
         if (!place) return pages.say(c, 'This invite doesn’t work', 'It was used, taken back or has expired.', 404)
         await audit?.record({ action: 'member.joined', subject: { type: 'user', id: found.user.id }, workspace: place.workspace.id }, asUser(found.user.id))
+        c.header('Set-Cookie', `kit_joined=${place.workspace.id}; Path=/; Max-Age=120; SameSite=Lax${origin.startsWith('https:') ? '; Secure' : ''}`, { append: true })
         return c.redirect(config.home ?? '/', 303)
       })
     }

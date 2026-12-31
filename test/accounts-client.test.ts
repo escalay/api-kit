@@ -1,5 +1,5 @@
 /** The accounts client against the real routes, in Node: happy-dom hides the cookies a browser's sign-in rests on. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AccountsError, createAccountsClient } from '../src/browser/accounts-client.js'
 import { openDb } from '../src/index.js'
 import { browserFetch, phone } from './accounts-clients.js'
@@ -8,6 +8,27 @@ import { notesApp, ORIGIN } from './accounts-fixture.js'
 const open = async (options?: Parameters<typeof notesApp>[1]) => notesApp(await openDb(':memory:'), options)
 
 describe('the client', () => {
+  it('writes the first note after a mailed invite in the joined workspace', async () => {
+    const at = await open()
+    const sam = await at.signIn('sam@example.com')
+    const studio = await (await at.call('POST', '/api/workspaces', sam.phone, { name: 'Studio' })).json()
+    const guest = await at.signIn('guest@example.com')
+    await at.call('POST', '/api/workspaces/' + studio.id + '/invites', sam.phone, { email: guest.email })
+    const code = /code=(\w+)/.exec(at.mails.at(-1)!.text)![1]!
+    const joined = await at.post('/join', { code }, guest.web)
+    expect(joined.status).toBe(303)
+    vi.stubGlobal('document', { cookie: joined.headers.getSetCookie().map((line) => line.split(';')[0]).join('; ') })
+    try {
+      const client = createAccountsClient({ fetchImpl: (async (path: string, init: RequestInit) => {
+        const headers = new Headers(init.headers)
+        for (const [key, value] of Object.entries(guest.web)) headers.set(key, value)
+        return at.app.request(ORIGIN + path, { ...init, headers })
+      }) as typeof fetch })
+      await client.load()
+      const saved = await client.fetch('/api/notes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'First' }) })
+      expect((await saved.json()).workspaceId).toBe(studio.id)
+    } finally { vi.unstubAllGlobals() }
+  })
   it('signs a phone in, remembers it across a restart, and forgets it on signing out', async () => {
     const at = await open()
     const { kept, start } = phone(at)
