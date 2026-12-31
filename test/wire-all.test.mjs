@@ -32,6 +32,21 @@ const starter = (...args) => {
   return { cwd, read, write, wire, snapshot, modules: () => JSON.parse(read('src/kit/kit.json')).modules }
 }
 
+it.each([
+  ['api', []],
+  ['worker', ['--runtime', 'cloudflare']],
+  ['app', ['--preset', 'app']],
+  ['portable', ['--preset', 'app', '--runtime', 'both']],
+  ['node', ['--runtime', 'node']],
+])('keeps the WebSocket override specific to Cloudflare tooling in the %s starter', (kind, flags) => {
+  const { read } = starter(...flags)
+  const workspace = read('pnpm-workspace.yaml')
+  expect(workspace).not.toContain('runtime:')
+  expect(workspace.includes("'ws@>=8 <8.23.4': '^8.23.4'")).toBe(kind !== 'node')
+  expect(workspace.match(/^overrides:/gm) ?? []).toHaveLength(kind === 'node' ? 0 : 1)
+  expect(workspace).toContain('workerd: false')
+})
+
 it('accounts for every part in init or an explicit wiring recipe, with a usable command in kit list', () => {
   const api = starter()
   const app = starter('--preset', 'app')
