@@ -56,6 +56,10 @@ serving; you only write the files and run `pnpm guide`.
 
 ## Rules for product skills
 
+For accounts, review `references/account-support.md` and each generated `manage-*.md`. Exercise the customer and
+operator connections separately. Check a held approval, a blocked deletion and a support request with no matching user.
+Keep addresses, credentials and customer records out of example transcripts.
+
 - **No placeholders.** The copy in the repository is the copy people install, so write no `{{…}}`. Say "this
   deployment" and name the environment variables a caller sets for its address and key.
 - **Name tools and routes exactly,** and only ones that exist: the app's tests fail on a route the guide names and

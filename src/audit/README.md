@@ -60,6 +60,9 @@ audit.describe(c, { reason: body.reason, changed: ['status'] })
 | `action.ts` | `actionOf`: `deleteNote` → `note.deleted` |
 | `schema.ts` | `auditLog`, `AUDIT_MIGRATIONS` |
 
+When the app wires both audit and events, each entry emits its action and audit ID to a private feed.
+Use `audit.onEntry` to subscribe after registration. Do not copy user details into webhook payloads.
+
 ## Flows
 
 ```mermaid
@@ -80,10 +83,11 @@ sequenceDiagram
 
 ## Rules
 
-- Reads and refused changes are not recorded.
+- Skip reads except operator account views. Skip refused changes.
 - An entry holds ids, the action and the names of changed fields, never their values: the log must not become a second copy of the data. A `reason` is what someone typed: never put personal data in one you write yourself.
 - `describe` adds to a request's entry, `omit` leaves a request out; both take the Hono context.
 - Someone's id becomes `deleted` when they go (`forgetUser`); what was done stays.
+- A nested create records the new resource from its Location. Team email addresses become stable opaque identifiers. Filter by connected app with `?app=Notes`. Opening a user as an operator records `user.viewed`.
 - `userTools` and `auditTools` are the owner's: never in `mountA2A`.
 
 Standard: `docs/STANDARD.md` §28.

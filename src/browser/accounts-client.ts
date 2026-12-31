@@ -66,6 +66,14 @@ export const createAccountsClient = ({ url = '', storage, fetchImpl = (...args) 
   const remembered = (async () => {
     token = (await storage?.getItemAsync(TOKEN)) ?? null
     workspace = (await storage?.getItemAsync(CHOSEN)) ?? null
+    if (!storage && typeof document !== 'undefined') {
+      const joined = /(?:^|; *)kit_joined=(wsp_[a-z0-9]+)(?:;|$)/.exec(document.cookie)?.[1]
+      if (joined) {
+        workspace = joined
+        document.cookie = 'kit_joined=; Path=/; Max-Age=0; SameSite=Lax'
+        try { browser()?.setItem(CHOSEN, joined) } catch { /* use it in this tab */ }
+      }
+    }
     try { workspace ??= browser()?.getItem(CHOSEN) ?? null } catch { /* storage switched off: the personal workspace */ }
   })()
   const choose = async (id: string | null) => {
@@ -149,6 +157,7 @@ export const createAccountsClient = ({ url = '', storage, fetchImpl = (...args) 
   const user = (id: string) => `/api/users/${encodeURIComponent(id)}`
   return {
     getState: () => state,
+    options: () => api<{ providers: ('apple' | 'google')[]; shared: boolean }>('GET', '/sign-in/options'),
     subscribe: (hear: () => void) => { listeners.add(hear); return () => { listeners.delete(hear) } },
     load,
     fetch: call,
@@ -202,10 +211,10 @@ export const createAccountsClient = ({ url = '', storage, fetchImpl = (...args) 
     setUserStatus: (id: string, change: { suspended: boolean; reason?: string }) => api<UserDetail | Held>('PATCH', user(id), change),
     signOutUser: (id: string) => api<void>('DELETE', `${user(id)}/sessions`),
     checkUserDeletion: (id: string) => api<Deletion>('DELETE', `${user(id)}?dryRun=true`),
-    deleteUser: (id: string, { deleteShared = false } = {}) => api<Held | undefined>('DELETE', `${user(id)}${deleteShared ? '?deleteShared=true' : ''}`),
+    deleteUser: (id: string) => api<Held | undefined>('DELETE', user(id)),
     userRequests: () => list<UserRequest>('/api/user-requests', 'requests'),
     decideRequest: (id: string, approve: boolean) => api<void>('POST', `/api/user-requests/${encodeURIComponent(id)}`, { approve }),
-    audit: (query: { user?: string; workspace?: string; action?: string; cursor?: string; limit?: number } = {}) => page<AuditEntry>('/api/audit', 'entries', query),
+    audit: (query: { app?: string; user?: string; workspace?: string; action?: string; cursor?: string; limit?: number } = {}) => page<AuditEntry>('/api/audit', 'entries', query),
   }
 }
 

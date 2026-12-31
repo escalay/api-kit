@@ -36,6 +36,39 @@ their AI app or key: `requireSession(c)`.
 Every change is in the audit log by itself. Add a reason or the changed fields with `audit.describe(c, { reason })`.
 A background job acts for a user by carrying their workspace id in its payload, and records with `audit.record`.
 
+## Existing apps
+
+1. Read the current `kit.json`, `pnpm exec kit doctor --json`, `pnpm exec kit upgrading` and `pnpm exec kit diff --patch`.
+   Check for a separate SDK, custom auth, scheduled work and modified kit files. Preserve each customization.
+2. Upgrade the pinned CLI and copied parts together. If wiring reports a conflict, review the edits before proceeding.
+   Never generate over a feature that already holds data.
+3. Inventory the old owners, tables, files and grants. Rehearse the backfill on a copy. Compare row counts, verify each
+   owner maps to exactly one workspace and stop if any row lacks an owner. Check rollback and restore.
+4. For each new workspace feature, review the generated playbook, `personalData` and `featureGaps`. Add a sample for
+   each tool. Check the created record's ID in the audit log. Verify a second account and a second workspace separately.
+5. Run `pnpm guide`, `pnpm migrations` on Workers, `pnpm sdk:types` if installed, then `pnpm gate`. Repeat wiring and
+   check the diff. The second pass should leave the app untouched.
+
+## CLI, MCP and Scalar
+
+- Check the configured origin, metadata at `/.well-known/oauth-protected-resource/mcp`, and issuer. Follow the
+  customer through sign-in and consent on the app's origin. Never collect a code, session, API key or refresh token in chat.
+- A new customer grant starts read-only. Check the returned scope. Request write only for an agreed change and
+  wait for a fresh approval on the app's own page. Refresh and reconnect must preserve the approved permissions.
+- Test browser and device login, then `account view`, refresh and logout. Use a separate profile for each workspace.
+  Run `whoami` over MCP to check the selected identity. Toolsets control discovery. The API decides access.
+- Use a disposable user and personal key. Write a record through the API, read it over MCP, revoke the key in person
+  and check both callers again. Confirm Scalar's `/docs` redirect and OAuth flow with the same account.
+- The app manages sign-up through `sign-up` and `SIGN_UP`. Check closing registration still lets existing users return.
+
+## Recovery
+
+- Test a failed approval and retry the same request as the owner. Never resubmit the original suspension or deletion.
+- Compare deletion previews with a disposable copy. Transfer or explicitly delete **every** owned shared workspace first,
+  even for a sole owner. Never combine workspace deletion with account deletion.
+- Run maintenance twice after interrupting cleanup. Verify audit anonymization, private files and connected apps.
+  Request two simultaneous exports. Expect one active copy. Simulate mail failure and verify the same ZIP is delivered.
+
 ## The screens
 
 `pnpm exec kit add accounts-ui --wire` in an app made with `--preset app` puts working screens on the home page (the
@@ -51,8 +84,8 @@ A background job acts for a user by carrying their workspace id in its payload, 
 - `useSignIn()` has the steps (`email`, then `code`), `busy`, `error.message` to show and `resendIn`.
 - Call the app's API with `useAccounts().fetch`: it sends the workspace and notices a session that ended.
 - Put `useUser().workspace.id` in the key of anything cached, or a switch shows the last workspace's rows.
-- On a phone: `createAccountsClient({ url, storage: SecureStore })` with the same hooks. App stores ask for account
-  deletion inside the app: `useDeleteAccount()`.
+- For Expo install `accounts-expo` in the phone app. Pass the configured Apple and Google modules and SecureStore to
+  `createExpoAccountsClient`. Test cancellation, offline restart, export and deletion on iOS and Android.
 
 ## The owner's side
 
@@ -64,6 +97,6 @@ passkey session (`kit add people --wire`), on a page outside `SignedIn`. Past 20
 
 ## Before you call it done
 
-- `pnpm test`, `pnpm typecheck`, and on Workers `pnpm migrations`.
+- `pnpm test`, `pnpm typecheck`, and on Workers `pnpm migrations`. Report live provider and device checks separately.
 - `rg "from\((\w+)\)" src/features/*/repo.ts`: no query of a per-workspace table without its `workspaceId`.
 - An AI app connected to `/mcp` sees only its user's rows and none of the owner's tools' data.

@@ -14,7 +14,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi'
 import { createHash } from 'node:crypto'
 import type { Context } from 'hono'
 import type { Audit } from '../audit/index.js'
-import { approvedByUser, type Caller, type UsersOptions } from '../core/auth.js'
+import { approvedByUser, type Caller, type UserCaller, type UsersOptions } from '../core/auth.js'
 import { addressOf, neverKeep, type AddressTrust, type GuardStore } from '../core/guards.js'
 import type { AgentBrand } from '../core/discovery.js'
 import { mountedOf, recordMounted } from '../core/discovery.js'
@@ -108,7 +108,7 @@ export const createAccounts = async (config: AccountsConfig) => {
   const repo = accountsRepo(db)
   const guards = config.guards ?? (await dbGuardStore(db))
   const personalData = () => (typeof config.personalData === 'function' ? config.personalData() : (config.personalData ?? []))
-  const privacy = createPrivacy({ db, repo, name, origin, personalData, files: config.files, sendMail })
+  const privacy = createPrivacy({ db, repo, name, origin, personalData, files: config.files, sendMail, audit })
 
   const signIn = createSignIn({
     db, repo, name, origin, secret: config.secret, sessionDays: config.sessionDays ?? 30, trustedOrigins: config.trustedOrigins, google: config.google, apple: config.apple,
@@ -120,7 +120,7 @@ export const createAccounts = async (config: AccountsConfig) => {
     },
     onSignedIn: async (userId) => { await audit?.record({ action: 'user.signed_in', subject: { type: 'user', id: userId } }, asUser(userId)) },
   })
-  const asUser = (id: string): Caller => ({ kind: 'user', id, email: '', via: 'web', scopes: [], workspace: personalWorkspaceOf(id) })
+  const asUser = (id: string): UserCaller => ({ kind: 'user', id, email: '', via: 'web', scopes: [], workspace: personalWorkspaceOf(id) })
   const identity = createIdentity({ repo, signIn })
 
   // ── The app's OAuth server: who approves, and what is kept of each approval ──
@@ -152,10 +152,16 @@ export const createAccounts = async (config: AccountsConfig) => {
       // The form was the browser's to change: only a workspace they are in, and only while they may come in
       if (!user || user.suspendedAt || !(await repo.member(workspaceId, userId))) return false
       await repo.addApp({ grantId: grant.grant, userId, workspaceId, clientId: grant.client.id, name: grant.client.name.slice(0, 80), scopes: grant.scopes.join(' '), createdAt: new Date().toISOString(), lastUsedAt: null })
-      await audit?.record({ action: 'app.connected', subject: { type: 'app', id: grant.grant }, workspace: workspaceId }, { ...asUser(userId), via: 'connected_app', app: grant.client.name } as Caller)
+      await audit?.record({ action: 'app.connected', subject: { type: 'app', id: grant.grant }, workspace: workspaceId }, { ...asUser(userId), via: 'connected_app', app: grant.client.name })
       return true
     },
-    onRevoke: async ({ grant, client }) => { if (grant) await repo.removeApps({ grantId: grant }); else if (client) await repo.removeApps({ clientId: client }) },
+    onRevoke: async ({ grant, client, reason }) => {
+      if (!grant && !client) return
+      const ended = await repo.removeApps(grant ? { grantId: grant } : { clientId: client })
+      for (const app of ended) await audit?.record({
+        action: 'app.revoked', subject: { type: 'user', id: app.userId }, workspace: app.workspaceId, reason,
+      })
+    },
   }
 
   // ── Leaving ──
@@ -165,24 +171,28 @@ export const createAccounts = async (config: AccountsConfig) => {
     return Promise.all(owned.map(async ({ workspace }) => ({ id: workspace.id, name: workspace.name, members: await repo.memberCount(workspace.id) })))
   }
   /** Deletes a user and what is theirs. Every step can run twice: what a failure leaves, trying again finishes; the user goes last. */
-  const removeUser = async (id: string, { deleteShared = false, first }: { deleteShared?: boolean; first?: () => Promise<void> } = {}) => {
+  const removeUser = async (id: string, { first }: { first?: () => Promise<void> } = {}) => {
     const user = await repo.user(id)
     if (!user) return
-    if (!deleteShared) await handle.assertFree(id)
-    await config.onDelete?.({ id, email: user.email })
-    await first?.()
+    await handle.assertFree(id)
+    if (!user.deleting) {
+      if (config.onDelete) {
+        await audit?.record({ action: 'user.deletion_requested', subject: { type: 'user', id } })
+        await config.onDelete({ id, email: user.email })
+      }
+      await handle.assertFree(id)
+      if (first) await first()
+      else await audit?.record({ action: 'user.deleted', subject: { type: 'user', id } })
+      await repo.updateUser(id, { deleting: true, suspendedAt: new Date() })
+    }
     // Nothing of theirs works from here on
     await repo.endSessions(id)
     await endGrants(await repo.grantsOf({ userId: id }))
-    for (const workspace of await ownedShared(id)) {
-      await endGrants(await repo.grantsOf({ workspaceId: workspace.id }))
-      await privacy.eraseWorkspace(workspace.id)
-    }
     await privacy.eraseWorkspace(personalWorkspaceOf(id))
     await privacy.unsign(id)
     for (const row of await repo.exports(id)) await privacy.removeFile(row)
-    await repo.removeUser(id)
     await audit?.forgetUser(id, personalWorkspaceOf(id))
+    await repo.removeUser(id)
   }
 
   // ── Work after the answer ──
@@ -190,22 +200,20 @@ export const createAccounts = async (config: AccountsConfig) => {
   let working: Promise<void> | null = null
   /** Makes the exports that wait, one at a time. */
   const build = () => (working ??= (async () => { while (await privacy.buildNext()); })().finally(() => { working = null }))
-  const kick = (c: Context) => {
-    const work = build().catch((error) => console.error(`exports failed: ${error instanceof Error ? error.message : String(error)}`))
-    try { c.executionCtx.waitUntil(work) } catch { /* Node keeps running without it */ }
-  }
   /**
    * The app's housekeeping: waiting exports, and what expired (sessions, codes, invites, exports, old audit entries).
    * Run it on a schedule, every few minutes on Node, from the `scheduled` handler on Workers.
    */
   const work = async () => {
+    for (const { id } of await repo.deleting()) await removeUser(id)
     await build()
+    await privacy.notifyReady()
     await privacy.dropExpired()
     await repo.sweep()
     await audit?.prune()
   }
 
-  const handle = accountHandlers({ name, origin, repo, privacy, guards, audit, terms, consents: config.consents ?? {}, keyPrefix: config.keyPrefix ?? 'uk', hourlyLimit: config.hourlyLimit ?? 20, sendMail, endGrants, removeUser, ownedShared, kick })
+  const handle = accountHandlers({ name, origin, repo, privacy, guards, audit, terms, consents: config.consents ?? {}, keyPrefix: config.keyPrefix ?? 'uk', hourlyLimit: config.hourlyLimit ?? 20, sendMail, endGrants, removeUser, ownedShared })
 
   /** `auth.users`: the account's own routes, and the app's that users may call. */
   const users = (paths: string[] = []): UsersOptions => ({ of: identity.of, ofGrant: identity.ofGrant, ofKey: identity.ofKey, paths: ['/api/account', '/api/account/*', ...(shared ? ['/api/workspaces', '/api/workspaces/*'] : []), ...paths] })
@@ -283,9 +291,17 @@ export const createAccounts = async (config: AccountsConfig) => {
       if (!isAuthPath(c.req.path)) throw new ProblemError('not_found', { detail: 'No such sign-in route. GET /api/account and its links have the rest.' })
       const request = new Request(c.req.raw)
       request.headers.set('x-kit-address', countedAddress(c))
-      return sealed(await signIn.handler(request), c.req.header('sec-fetch-site') !== undefined || c.req.header('origin') !== undefined)
+      const leaving = audit && c.req.path === '/auth/sign-out' && c.req.method === 'POST' ? await identity.sessionUser(c) : null
+      const response = await signIn.handler(request)
+      if (leaving && response.ok) {
+        const id = leaving.user.id
+        const via = c.req.header('authorization') ? 'phone' : 'web'
+        await audit?.record({ action: 'user.signed_out', subject: { type: 'user', id } }, { ...asUser(id), via })
+      }
+      return sealed(response, c.req.header('sec-fetch-site') !== undefined || c.req.header('origin') !== undefined)
     })
 
+    app.get('/sign-in/options', (c) => c.json({ providers, shared }, 200, { 'cache-control': 'no-store' }))
     app.get('/sign-in', async (c) => {
       const returnTo = safeReturn(c.req.query('return_to'))
       if (await identity.sessionUser(c)) return c.redirect(returnTo)
@@ -366,6 +382,7 @@ export const createAccounts = async (config: AccountsConfig) => {
         const place = await handle.joinWith(found.user, (await form(c)).code ?? '')
         if (!place) return pages.say(c, 'This invite doesn’t work', 'It was used, taken back or has expired.', 404)
         await audit?.record({ action: 'member.joined', subject: { type: 'user', id: found.user.id }, workspace: place.workspace.id }, asUser(found.user.id))
+        c.header('Set-Cookie', `kit_joined=${place.workspace.id}; Path=/; Max-Age=120; SameSite=Lax${origin.startsWith('https:') ? '; Secure' : ''}`, { append: true })
         return c.redirect(config.home ?? '/', 303)
       })
     }

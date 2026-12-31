@@ -18,11 +18,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { AccountsError, type Deletion, type User, type WorkspaceRole } from './accounts-client'
-import { useAdminUsers, useApiKeys, useConnectedApps, useConsents, useDeleteAccount, useExport, useMembers, useSessions, useSignIn, useTerms, useUser, useUserRequests, useWorkspaces } from './accounts-react'
+import { useAdminUsers, useApiKeys, useAudit, useConnectedApps, useConsents, useDeleteAccount, useExport, useMembers, useSessions, useSignIn, useTerms, useUser, useUserRequests, useWorkspaces } from './accounts-react'
 
 const BADGE = 'rounded-sm border px-1.5 py-px text-[0.65rem] font-medium tracking-wide uppercase text-muted-foreground'
-const MUTED = 'text-sm text-muted-foreground'
-const SELECT = 'h-9 rounded-md border bg-background px-2 text-sm'
+const MUTED = 'wrap-anywhere text-sm text-muted-foreground'
+const SELECT = 'h-9 max-w-full min-w-0 rounded-md border bg-background px-2 text-sm'
 const day = (at: string | null) => (at ? new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never')
 /** Someone who signed up with a code has no name until they give one. */
 const nameOf = (one: { name: string; email: string }) => one.name || one.email
@@ -57,9 +57,9 @@ const submitting = (work: () => unknown) => (event: FormEvent) => {
 const Failure = ({ text }: { text: string | null | undefined }) => (text ? <p role="alert" className="text-sm text-destructive">{text}</p> : null)
 
 const Section = ({ title, about, action, children }: { title: string; about?: string; action?: ReactNode; children?: ReactNode }) => (
-  <section aria-label={title} className="grid gap-3">
-    <div className="flex items-start justify-between gap-4">
-      <div className="grid gap-0.5">
+  <section aria-label={title} className="grid min-w-0 grid-cols-1 gap-3">
+    <div className="flex min-w-0 items-start justify-between gap-4 [&>button]:shrink-0 [&>button]:whitespace-nowrap">
+      <div className="grid min-w-0 gap-0.5">
         <h3 className="font-medium">{title}</h3>
         {about && <p className={MUTED}>{about}</p>}
       </div>
@@ -75,7 +75,7 @@ const Rows = ({ label, empty = '', status = 'ready', children }: { label: string
 
 const Row = ({ title, badge, about, action, below }: { title: string; badge?: string; about: string; action?: ReactNode; below?: ReactNode }) => (
   <li className="grid gap-2 py-3">
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="grid min-w-0 gap-0.5">
         <span className="flex flex-wrap items-center gap-2 font-medium">
           <span className="truncate">{title}</span>
@@ -83,7 +83,7 @@ const Row = ({ title, badge, about, action, below }: { title: string; badge?: st
         </span>
         <span className={cn(MUTED, 'truncate')}>{about}</span>
       </span>
-      {action && <span className="flex shrink-0 gap-2">{action}</span>}
+      {action && <span className="flex max-w-full flex-wrap gap-2">{action}</span>}
     </div>
     {below}
   </li>
@@ -210,7 +210,7 @@ const Keys = () => {
   return (
     <Section title="API keys" about="For your own scripts, in this workspace.">
       <form className="flex flex-wrap items-center gap-2" onSubmit={submitting(make)}>
-        <Input className="min-w-40 flex-1" aria-label="What the key is for" value={name} placeholder="Backup job" onChange={(event) => setName(event.target.value)} />
+        <Input className="min-w-0 basis-full sm:min-w-40 sm:flex-1" aria-label="What the key is for" value={name} placeholder="Backup job" onChange={(event) => setName(event.target.value)} />
         <select aria-label="What it may do" className={SELECT} value={write ? 'write' : 'read'} onChange={(event) => setWrite(event.target.value === 'write')}>
           <option value="read">Read</option>
           <option value="write">Read and change</option>
@@ -275,7 +275,7 @@ const Data = () => {
 const deletionLine = ({ possible, blockedBy, holds }: Deletion) =>
   possible
     ? `This deletes the account${holds.some((one) => one.removed) ? ` and what is in it (${list(holds.filter((one) => one.removed).map((one) => `${one.name}: ${one.removed}`))})` : ''}, at once and for good.`
-    : `First hand over or delete ${list(blockedBy.map((one) => one.name))}: other people are in there.`
+    : `First hand over or delete ${list(blockedBy.map((one) => one.name))}.`
 
 const DeleteAccount = () => {
   const { check, confirm } = useDeleteAccount()
@@ -285,7 +285,7 @@ const DeleteAccount = () => {
     <Section title="Delete account" about="There is no undo." action={!asked && <Button size="sm" variant="outline" disabled={pending} onClick={() => void run(async () => setAsked(await check()))}>Delete…</Button>}>
       {asked && (asked.possible
         ? <Confirm text={deletionLine(asked)} yes="Delete my account" pending={pending} onYes={() => void run(confirm)} onNo={() => setAsked(null)} />
-        : <p role="alert" className="text-sm">{deletionLine(asked)}</p>)}
+        : <><p role="alert" className="text-sm">{deletionLine(asked)}</p><Button disabled={pending} onClick={() => void run(async () => setAsked(await check()))}>Check again</Button></>)}
       <Failure text={failure} />
     </Section>
   )
@@ -293,7 +293,7 @@ const DeleteAccount = () => {
 
 /** Everything a user can do with their own account. */
 export const AccountPanel = ({ className }: { className?: string }) => (
-  <div className={cn('grid gap-8', className)}>
+  <div className={cn('grid min-w-0 grid-cols-1 gap-8', className)}>
     <Profile />
     <Devices />
     <Apps />
@@ -361,7 +361,7 @@ export const WorkspacePanel = ({ label = 'Workspace', className }: { label?: str
   const [name, setName] = useState('')
   const { pending, failure, run } = useChange()
   return (
-    <div className={cn('grid gap-8', className)}>
+    <div className={cn('grid min-w-0 grid-cols-1 gap-8', className)}>
       <Section title={label} action={
         <select aria-label={`Current ${label.toLowerCase()}`} className={SELECT} value={current?.id ?? ''} disabled={pending} onChange={(event) => void run(() => switchTo(event.target.value))}>
           {workspaces.map((one) => <option key={one.id} value={one.id}>{one.personal ? `${one.name} (yours)` : one.name}</option>)}
@@ -378,10 +378,24 @@ export const WorkspacePanel = ({ label = 'Workspace', className }: { label?: str
   )
 }
 
+const AccountHistory = ({ user }: { user: string }) => {
+  const { entries, error, status, more, loadMore } = useAudit({ user })
+  return (
+    <div className="grid gap-2">
+      <Failure text={error?.message} />
+      <Rows label="Account history" status={status} empty="No activity yet.">
+        {entries.map((entry) => <Row key={entry.id} title={entry.action} about={day(entry.at) + ', ' + entry.via} />)}
+      </Rows>
+      {more && <Button size="sm" onClick={() => void loadMore()}>More history</Button>}
+    </div>
+  )
+}
+
 /** The app's users, for its owner or an admin signed in with a key; names and addresses only, never what they made. */
 export const UsersPanel = ({ className }: { className?: string }) => {
-  const { users, status, error, search, more, loadMore, suspend, restore, remove, checkDeletion, reload } = useAdminUsers()
+  const { users, status, error, search, more, loadMore, suspend, restore, signOut, remove, checkDeletion, reload } = useAdminUsers()
   const waiting = useUserRequests()
+  const [detail, setDetail] = useState<{ id: string; kind: 'history' | 'devices' } | null>(null)
   const [words, setWords] = useState('')
   const [reason, setReason] = useState('')
   const [asked, setAsked] = useState<{ user: User; deletion: Deletion | null } | null>(null)
@@ -405,7 +419,7 @@ export const UsersPanel = ({ className }: { className?: string }) => {
       </form>
     ))
   return (
-    <div className={cn('grid gap-8', className)}>
+    <div className={cn('grid min-w-0 grid-cols-1 gap-8', className)}>
       {waiting.requests.length > 0 && (
         <Section title="Waiting for you" about="Past the hourly limit for keys and agents.">
           <Rows label="Waiting for you">
@@ -432,12 +446,16 @@ export const UsersPanel = ({ className }: { className?: string }) => {
                 badge={one.suspended ? 'Suspended' : undefined}
                 about={`${one.email}, joined ${day(one.joinedAt)}${one.suspendedReason ? `, ${one.suspendedReason}` : ''}`}
                 action={<>
+                  <Button size="sm" variant="ghost" onClick={() => { setAsked(null); setDetail({ id: one.id, kind: 'history' }) }}>History</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setAsked(null); setDetail({ id: one.id, kind: 'devices' }) }}>Sign out devices</Button>
                   {one.suspended
                     ? <Button size="sm" variant="ghost" disabled={pending} onClick={() => void change(() => restore(one.id))}>Restore</Button>
                     : <Button size="sm" variant="ghost" disabled={pending} onClick={() => setAsked({ user: one, deletion: null })}>Suspend</Button>}
                   <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run(async () => setAsked({ user: one, deletion: await checkDeletion(one.id) }))}>Delete</Button>
                 </>}
-                below={asked?.user.id === one.id && question}
+                below={asked?.user.id === one.id ? question : detail?.id === one.id && (detail.kind === 'history'
+                  ? <AccountHistory key={one.id} user={one.id} />
+                  : <Confirm text={`Sign ${nameOf(one)} out on all devices?`} yes="Confirm sign-out" pending={pending} onNo={() => setDetail(null)} onYes={() => void run(async () => { await signOut(one.id); setDetail(null) })} />)}
               />
             ))}
           </Rows>

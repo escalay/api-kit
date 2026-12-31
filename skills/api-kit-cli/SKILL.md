@@ -5,11 +5,11 @@ description: Use when giving an API built on the Escalay api-kit its command lin
 
 # The app's command line
 
-Every kit app gets a CLI derived from its MCP tools: `<app> <noun> <verb>`, help with examples, `--json`, stable
-exit codes, sign-in in the browser or with a device code, slow calls waited for. The engine is the kit's; the app names its tools and writes its jobs. Standard:
-`docs/STANDARD.md` §19, design: `docs/decisions/0003-the-command-line.md`.
+The CLI exposes MCP tools as `<app> <noun> <verb>`. See `docs/STANDARD.md` §19 and `docs/decisions/0003-the-command-line.md`.
 
 ## Add it
+
+For customer apps follow `api-kit-accounts`. Test `auth login <url>`, `auth login <url> --device`, `account view`, refresh and logout. Compare the deployed tools and the packaged snapshot before shipping.
 
 1. An app without `sdk/`: `pnpm exec kit sdk` (the client and the CLI together). An app with `sdk/`:
    `pnpm exec kit cli [--bin <name>]`, then paste the lines it prints into `scripts/openapi.ts`.

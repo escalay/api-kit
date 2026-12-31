@@ -32,6 +32,7 @@ The browser side, for the app's frontend (not the API): typed clients for the se
 
 | `accounts-client` | `accounts-client.ts` | `createAccountsClient`: signing in and out, the account, workspaces, members, the admin's users, and `fetch` for the app's own API, in a browser or on a phone; `AccountsError` has a `reason` and a `message` |
 | `accounts-react` | `accounts-react.tsx` | `AccountsProvider`, `SignedIn`, `SignedOut` and the hooks below, for React and Expo |
+| `accounts-expo` | `accounts-expo.ts` | `createExpoAccountsClient` and `ExpoAccountsOptions` use the configured native provider modules |
 | `accounts-ui` | `accounts-block.tsx` | `SignInForm`, `TermsForm`, `AccountPanel`, `WorkspacePanel`, `UsersPanel` (shadcn `button` + `input`) |
 
 ```bash
@@ -40,6 +41,7 @@ npx @escalay/kit add boards-client boards-react --dir apps/web/src/kit
 npx @escalay/kit add switches-client switches-react switches-ui --dir apps/web/src/kit
 npx @escalay/kit add sharing-client sharing-react sharing-ui --dir apps/web/src/kit
 npx @escalay/kit add accounts-client accounts-react accounts-ui --dir apps/web/src/kit
+npx @escalay/kit add accounts-expo --dir apps/mobile/src/kit
 # into the frontend, tracked by the API's kit.json
 npx @escalay/kit add boards-react --dir apps/api/src/kit --web-dir ../../web/src/kit
 # or one part with the shadcn CLI, into src/kit
@@ -60,6 +62,7 @@ Run any of these commands with `pnpm exec` before `kit`. Replace `notes` with a 
 | Feature controls | `kit add switches-ui --wire` |
 | Invitations and members | `kit add sharing-client sharing-react sharing-ui --wire --spaces notes` |
 | Users: signing in and their account | `kit add accounts-client accounts-react accounts-ui --wire` |
+| Native sign-in | `kit add accounts-expo --wire` |
 | Save items to boards | `kit add boards-client boards-react --wire --items notes` |
 
 Name just the highest layer you want. The CLI wires the matching server routes and browser dependencies.
@@ -155,6 +158,7 @@ owner page offers: read for 30 days, with Allow changes and Until revoked, not 3
 through the hook). Only an open invite has Revoke; each member has Invite again and Remove, which asks first. A
 member's app name and return are its own claim, shown as text.
 
+The generated panel reads `accounts.options()` to show enabled providers and shared workspaces. An operator sees `UsersPanel`.
 The accounts hooks answer what a screen shows and the changes it makes: `useSignIn` (`step`, `busy`, `error`, `resendIn`),
 `useUser`, `useTerms`, `useAccounts` (the client, for its `fetch`), `useWorkspaces`, `useMembers`, `useSessions`,
 `useConnectedApps`, `useApiKeys`, `useConsents`, `useExport`, `useDeleteAccount`, and for whoever runs the app
@@ -162,7 +166,12 @@ The accounts hooks answer what a screen shows and the changes it makes: `useSign
 `AccountsError`. On a phone the session is a token in the `storage` given (Expo's SecureStore fits as it is):
 
 ```tsx
-const accounts = createAccountsClient({ url: 'https://notes.example', storage: SecureStore })
+import { createExpoAccountsClient } from './kit/browser/accounts-expo'
+import * as SecureStore from 'expo-secure-store'
+import * as AppleAuthentication from 'expo-apple-authentication'
+import { GoogleSignin } from '@react-native-google-signin/google-signin'
+
+const accounts = createExpoAccountsClient({ url: 'https://notes.example', storage: SecureStore, apple: AppleAuthentication, google: GoogleSignin })
 ```
 
 ## Flows

@@ -31,7 +31,9 @@ Each part's rules travel with it in `src/kit/<part>/README.md`; the full standar
 
 ## Who may see what
 
-In this order; stop at the first that fits.
+For customers who sign up, follow `api-kit-accounts`. Wire `accounts-ui` for the browser or `accounts` for an API.
+Use `accounts-expo` for the native sign-in sheet. Existing data needs a rehearsed migration.
+Choose the other access paths separately.
 
 1. Only you: `API_KEYS` (hashes), and the person Cloudflare Access proves approves agents (`owner` in `src/app.ts`).
 2. A team: `people` (passkeys for the owner, Access members with roles) and `setup` (the first person with the
