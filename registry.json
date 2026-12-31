@@ -1433,7 +1433,7 @@
           "wire": {
             "requires": ["audit"],
             "scheduled": "await accountsWork(app)",
-            "files": ["src/accounts.ts", "test/signed-in.ts"],
+            "files": ["src/accounts.ts", "test/signed-in.ts", "test/workspace-features.test.ts"],
             "after": "Open /sign-in; locally the code is printed where the app runs. A feature of the users' own: `kit feature recipes --fields \"title:string\" --per-workspace`. src/accounts.ts says 'personal' or 'shared' workspaces.",
             "edits": [
               {

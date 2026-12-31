@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createRoute, z } from '@hono/zod-openapi'
 import { accountTools, createAccounts, resendMail, userTools } from '../src/accounts/index.js'
-import { acceptTerms, accountsExamples, callersOf, signedInUser } from '../src/accounts/testing.js'
+import { acceptTerms, accountsExamples, callersOf, featureGaps, signedInUser } from '../src/accounts/testing.js'
 import { actionOf, auditTools } from '../src/audit/index.js'
 import { openDb } from '../src/index.js'
 import { cliGaps, examplesCheck, examplesRun, lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
@@ -11,6 +11,10 @@ import { notesApp, ORIGIN, SECRET } from './accounts-fixture.js'
 accountsContract('node:sqlite', () => openDb(':memory:'))
 
 describe('the accounts and audit routes', () => {
+  it('names missing privacy declarations and undocumented workspace tools', () => {
+    const feature = { name: 'notes', migrations: ['create table if not exists note_images (workspace_id text)'], tools: [{ name: 'archive_note' }], userPaths: ['/api/notes'] }
+    expect(featureGaps([feature], new Map())).toEqual(['notes: note_images has no personalData entry', 'notes: archive_note has no playbook'])
+  })
   it('records a created child and keeps the operator email out of audit entries', async () => {
     const at = await notesApp(await openDb(':memory:'))
     at.app.openapi(createRoute({

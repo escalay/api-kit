@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 
@@ -28,6 +28,33 @@ const appWith = (...flags) => {
     },
   }
 }
+
+it('rejects generated column collisions without touching the feature list', () => {
+  const app = appWith('--runtime', 'node')
+  app.kit('add', 'accounts', '--wire', '--no-install')
+  app.kit('feature', 'recipes', '--per-workspace')
+  const index = join(app.cwd, 'src/features/index.ts')
+  const before = readFileSync(index, 'utf8')
+  for (const [field, ...args] of [['workspaceId', '--per-workspace'], ['createdBy', '--under', 'recipes'], ['recipeId', '--under', 'recipes']]) {
+    const result = spawnSync(process.execPath, [join(root, 'cli.mjs'), 'feature', 'steps', '--fields', field + ':string', ...args], { cwd: app.cwd, encoding: 'utf8' })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(field)
+    expect(existsSync(join(app.cwd, 'src/features/steps'))).toBe(false)
+    expect(readFileSync(index, 'utf8')).toBe(before)
+  }
+})
+
+it('packages accounts in the SDK and CLI and supplies operator and feature playbooks', () => {
+  const app = appWith('--runtime', 'node')
+  app.kit('add', 'accounts', '--wire', '--no-install')
+  app.kit('feature', 'recipes', '--per-workspace', '--toolset', 'kitchen')
+  const guide = readFileSync(join(app.cwd, 'src/guide.gen.ts'), 'utf8')
+  for (const name of ['list_users', 'list_audit', 'create_recipe', 'list_recipes']) expect(guide).toContain(name)
+  app.kit('sdk')
+  app.bin('tsx', 'scripts/openapi.ts')
+  expect(readFileSync(join(app.cwd, 'sdk/cli/commands.json'), 'utf8')).toContain('list_users')
+  expect(JSON.parse(readFileSync(join(app.cwd, 'sdk/openapi.json'), 'utf8')).paths).toHaveProperty('/api/account')
+}, 60_000)
 
 it('gives an app users and features of their own that typecheck and pass their tests, on Node and Workers', () => {
   const app = appWith('--runtime', 'both')

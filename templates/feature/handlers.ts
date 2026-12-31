@@ -30,7 +30,8 @@ export const __camel__Handlers = (repo: __Pascal__Repo, parents: { get: (__works
     const { workspace } = requireWorkspace(c) // feature:workspace
     const { __parent_param__ } = c.req.valid('param') // feature:under
     await parentOf(__workspace_arg____parent_param__) // feature:under
-    const scope = { path: c.req.path, sortBy: 'createdAt', order: 'desc' } as const
+    const scope = { path: c.req.path, sortBy: 'createdAt', order: 'desc' } as const // feature:shared
+    const scope = { path: c.req.path, sortBy: 'createdAt', order: 'desc', filter: workspace } as const // feature:workspace
     const after = decodeCursor(query.cursor, PositionSchema, scope)
     const rows = await repo.list(__workspace_arg__{ after, limit: query.limit }) // feature:flat
     const rows = await repo.list(__workspace_arg__{ after, limit: query.limit, __parent_param__ }) // feature:under

@@ -79,7 +79,7 @@ Locally there is nothing to set up: sign-in codes are printed where the app runs
 | `routes.ts` | `ACCOUNT_TAG`, `WORKSPACES_TAG`, `USERS_TAG` |
 | `repo.ts` | `personalWorkspaceOf`: `usr_1` → `wsp_1` |
 | `schema.ts` | `ACCOUNTS_MIGRATIONS` and the tables: `users`, `userSessions`, `userLogins`, `userCodes`, `userRateLimits`, `workspaces`, `workspaceMembers`, `workspaceInvites`, `userApps`, `userKeys`, `userConsents`, `userExports`, `userExportParts`, `userRequests` |
-| `testing.ts` | tests only: `signedInUser`, `callersOf`, `acceptTerms`, `accountsExamples` |
+| `testing.ts` | tests only: `signedInUser`, `callersOf`, `acceptTerms`, `accountsExamples`, `featureGaps` |
 
 Routes: `/api/account` (profile, `/sessions`, `/apps`, `/keys`, `/consents`, `/exports`, `/deletion`), `/api/workspaces`
 (shared only), and for whoever runs the app `/api/users`, `/api/user-stats`, `/api/user-requests`. Pages: `/sign-in`, `/join`.
@@ -157,6 +157,8 @@ membership: two small queries. Copies of data are zipped in memory, up to 64 MB 
 Run `accountsWork(app)` every five minutes. It builds queued exports outside the request, resumes interrupted deletions and retries failed mail without rebuilding the ZIP. A crash after sending can deliver the same link twice. Changing `secret` signs everyone out. D1's region is chosen when the database is made: `wrangler d1 create --jurisdiction eu`.
 
 ## Tests
+
+`featureGaps` compares workspace migrations with the privacy list and checks each tool against the product playbooks. The generated tests also verify the created item in the audit log and read it from a second account.
 
 `test/accounts-contract.ts` runs on SQLite, PostgreSQL and D1 (`test/accounts.test.ts`, `test/accounts-postgres.test.ts`,
 `test/workers/accounts.test.ts`). In an app, `test/signed-in.ts`: `const { app, signIn } = await usersApp()`, then

@@ -1035,6 +1035,10 @@ For an app strangers sign up to (the `accounts` part). `people` is the owner's o
   cleanup resumes on the next maintenance pass.
 - One active export per user. Scheduled maintenance builds the archive and retries its notification separately.
 
+- A generated workspace feature ships a linked playbook. Its tests exercise two workspaces and verify the audit
+  subject. Check each declared table against the privacy list and each tool against the playbooks in the app gate.
+  Account-enabled SDK snapshots must include the same account routes and tools as the deployed app.
+
 ## 28. The audit log
 
 - **Every successful change is recorded** from its route's `operationId`, with who, from where and in which workspace. Reads
