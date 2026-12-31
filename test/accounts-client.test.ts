@@ -47,6 +47,7 @@ describe('the client', () => {
     expect(await again.load()).toMatchObject({ status: 'signedIn', account: { email: 'sam@example.com' } })
     expect(await (await again.fetch('/api/notes')).json()).toMatchObject({ notes: [{ title: 'From a phone' }] })
     await again.signOut()
+    expect(await at.logged('&action=user.signed_out')).toHaveLength(1)
     expect([again.getState().status, kept.size]).toEqual(['signedOut', 0])
     expect((await start().load()).status).toBe('signedOut')
   })

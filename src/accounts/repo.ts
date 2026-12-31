@@ -97,7 +97,7 @@ export const accountsRepo = (db: Db) => {
     apps: (userId: string) => db.select({ app: userApps, workspace: workspaces.name }).from(userApps).innerJoin(workspaces, eq(workspaces.id, userApps.workspaceId)).where(eq(userApps.userId, userId)).orderBy(desc(userApps.createdAt)),
     grantsOf: async (where: { userId?: string; workspaceId?: string }) => (await db.select({ grant: userApps.grantId }).from(userApps).where(and(where.userId ? eq(userApps.userId, where.userId) : undefined, where.workspaceId ? eq(userApps.workspaceId, where.workspaceId) : undefined))).map((row) => row.grant),
     addApp: (row: UserAppRow) => db.insert(userApps).values(row).onConflictDoNothing(),
-    removeApps: (where: { grantId?: string; clientId?: string }) => db.delete(userApps).where(where.grantId ? eq(userApps.grantId, where.grantId) : eq(userApps.clientId, where.clientId!)),
+    removeApps: (where: { grantId?: string; clientId?: string }) => db.delete(userApps).where(where.grantId ? eq(userApps.grantId, where.grantId) : eq(userApps.clientId, where.clientId!)).returning(),
     /** The app a grant is, with its user and their place in its workspace, as they are now. */
     appByGrant: async (grantId: string) => {
       const row = (await db.select({ app: userApps, user: users, role: workspaceMembers.role }).from(userApps).innerJoin(users, eq(users.id, userApps.userId)).innerJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, userApps.workspaceId), eq(workspaceMembers.userId, userApps.userId))).where(eq(userApps.grantId, grantId)))[0]

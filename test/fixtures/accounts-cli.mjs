@@ -6,6 +6,7 @@ import { Readable } from 'node:stream'
 import { createApp } from './src/app.ts'
 import { generateOAuthKey, testDb } from './src/kit/index.ts'
 import { signedInUser } from './src/kit/accounts/testing.ts'
+import { auditLog } from './src/kit/audit/index.ts'
 import { approveSignIn } from './src/kit/testing/index.ts'
 import { createCli } from './sdk/cli/engine/index.ts'
 
@@ -62,6 +63,10 @@ for (const mode of [[], ['--device']]) {
   assert.ok(renewals > before)
   await run('auth', 'logout')
 }
+const history = await db.select().from(auditLog)
+assert.equal(history.filter((row) => row.action === 'app.connected').length, 2)
+assert.equal(history.filter((row) => row.action === 'app.revoked' && row.workspace === me.workspace).length, 2)
+assert.ok(!JSON.stringify(history).includes(me.email))
 
 const issued = await app.request('/api/account/keys', {
   method: 'POST', headers: { ...me.headers, 'content-type': 'application/json' },

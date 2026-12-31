@@ -136,6 +136,7 @@ stateDiagram-v2
 - A browser's session is an HttpOnly cookie, and no answer to a browser carries the token.
 - An agent can suspend or delete up to 20 users per hour by default. The owner decides the rest in person.
 - A failed approval can be retried. Maintenance resumes interrupted deletions and clears the audit history of identifiers before removing the user.
+- A successful session sign-out records `user.signed_out`. Revoking a connected client records `app.revoked` for each ended grant, without the token.
 - `userTools` never go to `mountA2A`. Names and emails in them were typed by strangers.
 
 Standard: `docs/STANDARD.md` §27.

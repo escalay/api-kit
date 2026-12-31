@@ -14,7 +14,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi'
 import { createHash } from 'node:crypto'
 import type { Context } from 'hono'
 import type { Audit } from '../audit/index.js'
-import { approvedByUser, type Caller, type UsersOptions } from '../core/auth.js'
+import { approvedByUser, type Caller, type UserCaller, type UsersOptions } from '../core/auth.js'
 import { addressOf, neverKeep, type AddressTrust, type GuardStore } from '../core/guards.js'
 import type { AgentBrand } from '../core/discovery.js'
 import { mountedOf, recordMounted } from '../core/discovery.js'
@@ -120,7 +120,7 @@ export const createAccounts = async (config: AccountsConfig) => {
     },
     onSignedIn: async (userId) => { await audit?.record({ action: 'user.signed_in', subject: { type: 'user', id: userId } }, asUser(userId)) },
   })
-  const asUser = (id: string): Caller => ({ kind: 'user', id, email: '', via: 'web', scopes: [], workspace: personalWorkspaceOf(id) })
+  const asUser = (id: string): UserCaller => ({ kind: 'user', id, email: '', via: 'web', scopes: [], workspace: personalWorkspaceOf(id) })
   const identity = createIdentity({ repo, signIn })
 
   // ── The app's OAuth server: who approves, and what is kept of each approval ──
@@ -152,10 +152,16 @@ export const createAccounts = async (config: AccountsConfig) => {
       // The form was the browser's to change: only a workspace they are in, and only while they may come in
       if (!user || user.suspendedAt || !(await repo.member(workspaceId, userId))) return false
       await repo.addApp({ grantId: grant.grant, userId, workspaceId, clientId: grant.client.id, name: grant.client.name.slice(0, 80), scopes: grant.scopes.join(' '), createdAt: new Date().toISOString(), lastUsedAt: null })
-      await audit?.record({ action: 'app.connected', subject: { type: 'app', id: grant.grant }, workspace: workspaceId }, { ...asUser(userId), via: 'connected_app', app: grant.client.name } as Caller)
+      await audit?.record({ action: 'app.connected', subject: { type: 'app', id: grant.grant }, workspace: workspaceId }, { ...asUser(userId), via: 'connected_app', app: grant.client.name })
       return true
     },
-    onRevoke: async ({ grant, client }) => { if (grant) await repo.removeApps({ grantId: grant }); else if (client) await repo.removeApps({ clientId: client }) },
+    onRevoke: async ({ grant, client, reason }) => {
+      if (!grant && !client) return
+      const ended = await repo.removeApps(grant ? { grantId: grant } : { clientId: client })
+      for (const app of ended) await audit?.record({
+        action: 'app.revoked', subject: { type: 'user', id: app.userId }, workspace: app.workspaceId, reason,
+      })
+    },
   }
 
   // ── Leaving ──
@@ -285,7 +291,14 @@ export const createAccounts = async (config: AccountsConfig) => {
       if (!isAuthPath(c.req.path)) throw new ProblemError('not_found', { detail: 'No such sign-in route. GET /api/account and its links have the rest.' })
       const request = new Request(c.req.raw)
       request.headers.set('x-kit-address', countedAddress(c))
-      return sealed(await signIn.handler(request), c.req.header('sec-fetch-site') !== undefined || c.req.header('origin') !== undefined)
+      const leaving = audit && c.req.path === '/auth/sign-out' && c.req.method === 'POST' ? await identity.sessionUser(c) : null
+      const response = await signIn.handler(request)
+      if (leaving && response.ok) {
+        const id = leaving.user.id
+        const via = c.req.header('authorization') ? 'phone' : 'web'
+        await audit?.record({ action: 'user.signed_out', subject: { type: 'user', id } }, { ...asUser(id), via })
+      }
+      return sealed(response, c.req.header('sec-fetch-site') !== undefined || c.req.header('origin') !== undefined)
     })
 
     app.get('/sign-in/options', (c) => c.json({ providers, shared }, 200, { 'cache-control': 'no-store' }))
