@@ -179,7 +179,9 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
   needs no such check, since no other site can make a browser send it.
 - **Users connect their own apps** on the same OAuth pages (the oauth part's `users`, asked when `owner` is null), by code,
   device or claim. The approver is `userApprover(id)` (`user:<id>`), `admin` is dropped from what they grant, and a request
-  for `admin` alone is refused. `users.ofGrant` answers the user as they are now on every request: null (they left, or
+  for `admin` alone is refused. On the kit's browser, device and agent claim pages, customer access starts
+  read-only. Only a deliberate choice can grant requested writes. Refuse write-only requests without that choice.
+  Keep approved scopes and workspace on renewal. Existing grants keep their original approvals. `users.ofGrant` answers the user as they are now on every request: null (they left, or
   removed the app) is a 401, as is any such token in an app without `users`.
 - **Who changed access is on the record:** `registerPeople` takes `onTeamChange` (each person or domain added, its
   role changed, or removed: `who`, the role `from` and `to`, `by`, and for a person added `notify`, false when the

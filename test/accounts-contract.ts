@@ -114,7 +114,7 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       const sam = await at.signIn(mail('sam'))
       await note(at, sam.phone, 'First')
       const { key } = await json<{ key: string }>(at.call('POST', '/api/account/keys', sam.web, { name: 'ci', scopes: ['read', 'write'] }))
-      const { tokens } = await at.connect(sam.web)
+      const { tokens } = await at.connect(sam.web, { access: 'write' })
       const doors = { phone: sam.phone, web: sam.web, key: { authorization: `Bearer ${key}` }, app: { authorization: `Bearer ${tokens!.access_token}` } }
       for (const [door, headers] of Object.entries(doors)) expect([door, await titles(at, headers)]).toEqual([door, ['First']])
       expect(await at.tool(tokens!.access_token, 'create_note', { title: 'From an app' })).toBe('Saved From an app')
@@ -160,6 +160,43 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
   })
 
   describe('devices, keys and connected apps', () => {
+    it('starts a new connection read-only and names the requested change before enabling it', async () => {
+      const at = await open()
+      const person = await at.signIn(mail('confirm'))
+      expect(await (await at.call('GET', '/auth.md')).text()).toContain('read-only')
+      const { tokens } = await at.connect(person.web)
+      expect(tokens?.scope).toBe('read')
+      const response = await at.call('POST', '/api/notes', { authorization: 'Bearer ' + tokens!.access_token }, { title: 'Unapproved' })
+      expect(response.status).toBe(403)
+      expect(response.headers.get('www-authenticate')).toContain('scope="write"')
+      const { tokens: allowed } = await at.connect(person.web, { access: 'write' })
+      expect(allowed?.scope).toBe('read write')
+      expect(await at.tool(allowed!.access_token, 'create_note', { title: 'Approved' })).toBe('Saved Approved')
+      expect(await titles(at, person.phone)).toEqual(['Approved'])
+    })
+
+    it('keeps the approved workspace and scope when a claimed agent reconnects', async () => {
+      const at = await open()
+      const { id, ben } = await studio(at)
+      for (const access of ['', 'write']) {
+        const registered = await json<{ claim_token: string; claim: { verification_uri: string; user_code: string } }>(
+          at.call('POST', '/agent/identity', {}, { type: 'service_auth', login_hint: ben.email, client_name: 'Studio helper' }),
+        )
+        const url = new URL(registered.claim.verification_uri)
+        const screen = await at.call('GET', url.pathname + url.search, ben.web)
+        const html = await screen.text()
+        expect(html).toContain('choice.workspace')
+        expect(html).toMatch(/name="access"[^>]*><option value="read"/)
+        const approved = await at.post('/oauth/claim', { claim_attempt_token: url.searchParams.get('claim_attempt_token')!, user_code: registered.claim.user_code, 'choice.workspace': id, access }, ben.web)
+        expect(approved.status).toBe(200)
+        const issued = await json<{ scope: string; identity_assertion: string }>(at.post('/oauth/token', { grant_type: 'urn:workos:agent-auth:grant-type:claim', claim_token: registered.claim_token }))
+        expect(issued.scope).toBe(access ? 'read write' : 'read')
+        const next = await json<{ scope: string; access_token: string }>(at.post('/oauth/token', { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: issued.identity_assertion }))
+        expect(next.scope).toBe(issued.scope)
+        expect(await json(at.call('GET', '/api/account', { authorization: 'Bearer ' + next.access_token }))).toMatchObject({ workspace: { id } })
+      }
+    })
+
     it('are listed, and stop at once when ended', async () => {
       const at = await open()
       const sam = await at.signIn(mail('sam'))
@@ -482,7 +519,7 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
     it('records every change by itself, with who, how and where; reads and refusals leave nothing', async () => {
       const at = await open()
       const { id, ana, ben, inside } = await studio(at)
-      const { tokens } = await at.connect(ben.web, { 'choice.workspace': id })
+      const { tokens } = await at.connect(ben.web, { 'choice.workspace': id, access: 'write' })
       await at.tool(tokens!.access_token, 'create_note', { title: 'Hello' })
       const { id: noteId } = await note(at, inside(ana), 'Bye')
       await at.call('DELETE', `/api/notes/${noteId}`, inside(ana))

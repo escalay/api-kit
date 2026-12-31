@@ -57,7 +57,7 @@ The starter's original notes stay under their original access rules.
 ## How an agent connects
 
 1. Point an HTTP MCP client at the deployment's `/mcp`. The client discovers the issuer through the protected resource metadata. An installed product skill supplies instructions only.
-2. The customer signs in on the app's origin and approves the client for one workspace. The agent never needs the customer's email code, passkey or browser cookie.
+2. The customer signs in on the app's origin and approves the client for one workspace. Access starts read-only. Changes require explicit approval. The agent never needs the customer's email code, passkey or browser cookie.
 3. The kit exchanges the authorization code using PKCE. The OAuth server binds the grant to the selected resource. The API resolves the customer and membership again on each request. Selecting `?tools=core,admin` changes the listing only.
 4. Use a separate named CLI profile for each workspace. Run `studio auth login https://studio.example --profile studio`, then `studio auth switch studio`. Check `studio account view` before writing. Run `studio auth logout` to disconnect.
 
@@ -133,4 +133,17 @@ Keep Better Auth responsible for human sessions and the kit's OAuth server respo
 
 Follow [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) for discovery, resource binding and scope requests. Prefer client metadata documents for compatible clients. Enable metadata resolution only with a reviewed fetch policy. Keep dynamic registration for clients that need it.
 
-Review [Better Auth session management](https://better-auth.com/docs/concepts/session-management), [rate limits](https://better-auth.com/docs/concepts/rate-limit) and [origin checks](https://better-auth.com/docs/reference/security) when changing providers, proxies or hostnames. Treat [Agent Auth](https://better-auth.com/docs/plugins/agent-auth) as a separate protocol decision. Its agent identities, capabilities and approvals require their own lifecycle and verification.
+Review [Better Auth session management](https://better-auth.com/docs/concepts/session-management), [rate limits](https://better-auth.com/docs/concepts/rate-limit) and [origin checks](https://better-auth.com/docs/reference/security) when changing providers, proxies or hostnames. For 1.51.0, use one issuer and customer-delegated access. Existing approvals keep their scopes.
+
+## Optional Agent Auth plan
+
+Evaluate [Agent Auth](https://better-auth.com/docs/plugins/agent-auth) in a separate opt-in part after 1.51.0.
+The existing agent claim flow is a distinct protocol. Keep existing clients working without new tables or scopes.
+
+1. Map each capability to a real operation, workspace and approving person. Start with read-only operations.
+2. Require an explicit decision before a write. Show what changes, who requested it and when approval expires.
+   Leave autonomous access disabled until its ownership, cost limits and revocation rules are agreed.
+3. Exercise discovery, approval, denial, expiry and revocation through an independent client. Test a service restart
+   between approval and execution and verify one outcome per operation in the audit history.
+4. Rehearse database and configuration rollback with the optional part disabled. Confirm the original browser,
+   device, MCP, personal key and Scalar workflows still pass before offering the part to other apps.

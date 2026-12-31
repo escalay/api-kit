@@ -517,14 +517,16 @@ export const createOAuth = (config: OAuthConfig) => {
   /** What a user chooses on the way: the app's fields, and whether the app they connect may change anything. The owner is asked nothing. */
   const fieldsFor = async (c: Context, approver: Approver, scopes: string[]) => {
     if (!approver.user) return ''
-    const access = scopes.includes('write') ? '<label style="width:100%">It may <select name="access" style="font:inherit;padding:8px;border-radius:8px"><option value="write">read and make changes</option><option value="read">only read</option></select></label>' : ''
+    const initial = scopes.includes('read') ? '<option value="read">only read</option>' : '<option value="">Choose access</option>'
+    const write = scopes.includes('read') ? 'read and make changes' : 'make changes'
+    const access = scopes.includes('write') ? `<label style="width:100%">It may <select name="access" required style="font:inherit;padding:8px;border-radius:8px">${initial}<option value="write">${write}</option></select></label>` : ''
     return `${(await config.users?.fields?.(c, approver.user)) ?? ''}${access}`
   }
   /** What a posted form chose: `choice.*` as data, and the scopes when it asked for less. */
   const chosenIn = (approver: Approver, body: Record<string, string>, scopes: string[]) => {
     if (!approver.user) return {}
     const data = Object.fromEntries(Object.entries(body).filter(([name]) => name.startsWith('choice.')).map(([name, value]) => [name.slice('choice.'.length), value.slice(0, 200)]))
-    return { ...(Object.keys(data).length ? { data } : {}), ...(body.access === 'read' && scopes.includes('read') ? { scopes: ['read'] } : {}) }
+    return { ...(Object.keys(data).length ? { data } : {}), ...(body.access !== 'write' && scopes.includes('write') ? { scopes: scopes.filter((scope) => scope === 'read') } : {}) }
   }
   /** The scopes an approver may grant: a user's never include `admin`, however the request, the app or an old row spells it. */
   const grantable = (approver: string, scopes: string[]) => (approvedByUser(approver) === null ? scopes : userScopes(scopes))
@@ -722,28 +724,29 @@ input{background:var(--bg);color:var(--fg);letter-spacing:.3em;width:9ch;text-al
 
   const authMd = (origin: string) => `# ${config.name} auth.md
 
-You are an agent. ${config.name} lets you register and get an access token, but **nothing is granted until its owner
-approves you** on a page behind their sign-in. There are three ways; pick the one your client supports.
+Registration alone grants no access. The person connecting you signs in and approves on the app's own page.
+${config.users ? 'Customer approval starts read-only. Request only the access you need. The customer chooses a workspace and must explicitly allow changes. Check the returned scope. Never ask for a personal sign-in code or passkey.' : 'The owner approves each connection.'}
+${config.clientIdMetadata ? 'Prefer a trusted HTTPS client metadata document. Dynamic registration is available for compatibility.' : ''}
 
-## A. OAuth with the owner in the browser (MCP clients, apps)
+## A. OAuth in the browser (MCP clients, apps)
 
 1. Call any API route without a token. The 401 carries
    \`WWW-Authenticate: Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"\` (\`${mcpPath}\` adds \`${mcpPath}\`).
 2. Read that document, then \`${origin}/.well-known/oauth-authorization-server\`.
 3. Register: \`POST ${origin}/oauth/register\` with \`{"client_name": "…", "redirect_uris": ["https://…/callback"]}\`
    (RFC 7591, public client, no secret). Keep the \`client_id\`.
-4. Send the owner to \`${origin}/oauth/authorize?response_type=code&client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…&scope=read%20write\`.
+4. Send the person connecting you to \`${origin}/oauth/authorize?response_type=code&client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…&scope=read%20write\`.
    They sign in and approve. Add \`&resource=<the URL you will call>\` (RFC 8707, e.g. \`${origin}${mcpPath}\`) to bind the token to it.
 5. Exchange the code: \`POST ${origin}/oauth/token\` with \`grant_type=authorization_code&code=…&redirect_uri=…&client_id=…&code_verifier=…\`.
    You get an access token (one hour) and a refresh token (\`grant_type=refresh_token\`, rotated on each use).
 
 ## B. Agent registration (auth.md profile)
 
-1. Register: \`POST ${origin}/agent/identity\` with \`{"type": "anonymous"}\`, or \`{"type": "service_auth", "login_hint": "<owner email>"}\`.
+1. Register: \`POST ${origin}/agent/identity\` with \`{"type": "anonymous"}\`, or \`{"type": "service_auth", "login_hint": "<approver email>"}\`.
    Keep the \`claim_token\`; it is returned once. An anonymous registration has no scopes yet.
-2. Ask for a claim (anonymous only): \`POST ${origin}/agent/identity/claim\` with \`{"claim_token": "…", "email": "<owner email>"}\`.
-   Only ${config.owners?.length ? 'the owner' : 'a person who can sign in to this site'} can complete it.
-3. Give the owner the \`verification_uri\` and the 6-digit \`user_code\` in one message. They sign in and type the code.
+2. Ask for a claim (anonymous only): \`POST ${origin}/agent/identity/claim\` with \`{"claim_token": "…", "email": "<approver email>"}\`.
+   Only ${!config.users && config.owners?.length ? 'the owner' : 'a person who can sign in to this site'} can complete it.
+3. Give the person connecting you the \`verification_uri\` and the 6-digit \`user_code\` in one message. They sign in and type the code.
 4. Poll \`POST ${origin}/oauth/token\` with \`grant_type=${CLAIM_GRANT}&claim_token=…\` every \`interval\` seconds
    (\`authorization_pending\` until they do). Success returns an access token, a \`refresh_token\` and an \`identity_assertion\`.
 5. When the access token expires, refresh it: \`grant_type=refresh_token&refresh_token=…\` (30 days, a new one each
@@ -756,7 +759,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
    (no redirect_uris needed). Keep the \`client_id\`.
 2. \`POST ${origin}/oauth/device_authorization\` with \`client_id=…&scope=read%20write\`. You get a \`device_code\`
    (keep it to yourself), a \`user_code\` like \`BDKM-QXTW\`, the \`verification_uri\` and an \`interval\`.
-3. Show the owner the \`verification_uri\` and the \`user_code\` (or the \`verification_uri_complete\`). They sign
+3. Show the person connecting you the \`verification_uri\` and the \`user_code\` (or the \`verification_uri_complete\`). They sign
    in, type it and approve.
 4. Poll \`POST ${origin}/oauth/token\` with \`grant_type=${DEVICE_GRANT}&device_code=…&client_id=…\` every
    \`interval\` seconds. Success returns an access token and a \`refresh_token\`.
@@ -841,7 +844,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
   /** The kit's own consent page: who asks, for what, as whom, and where it returns. */
   const consentPage = (c: Context, ticket: string, checked: Checked, approver: Approver, audience: string, redirectUri: string, fields: string) => {
     const scopes = grantable(approver.sub, checked.scopes)
-    const what = [scopes.includes('write') ? 'read everything and make changes' : 'read everything', ...(scopes.includes('admin') ? ['manage the service itself (its settings and team)'] : [])].join(', and ')
+    const what = approver.user ? (scopes.includes('write') ? 'use the access you approve below' : 'read your data') : [scopes.includes('write') ? 'read everything and make changes' : 'read everything', ...(scopes.includes('admin') ? ['manage the service itself (its settings and team)'] : [])].join(', and ')
     const path = pathOf(audience)
     const asked = path ? `<code>${escape(config.name)}: ${escape(path)}</code>` : `all of ${escape(config.name)}`
     const back = returnOf(redirectUri)
@@ -1115,7 +1118,9 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       if (body.decision !== 'allow') return answer(c, body.ticket ?? '', 'deny', approver.sub)
       const found = await consentOf(c, body.ticket ?? '')
       const asked = 'row' in found ? (found.row.params.scope || DEFAULT_SCOPES.join(' ')).split(' ') : []
-      return answer(c, body.ticket ?? '', { approver: approver.sub, ...chosenIn(approver, body, asked) }, approver.sub)
+      const choice = chosenIn(approver, body, asked)
+      if (choice.scopes?.length === 0) return cantApprove(c, 'This app requested write access only. Choose whether to allow changes first.')
+      return answer(c, body.ticket ?? '', { approver: approver.sub, ...choice }, approver.sub)
     })
 
     // auth.md registration: anonymous or bound to an email, claimed by a person typing the code
@@ -1169,8 +1174,8 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       if (!attempt) return c.html(page(c, 'Expired', '<h1>This code expired</h1><p>Ask the agent for a new one.</p>'), 410)
       const registration = await store.get('registration', String(attempt.registration))
       return c.html(page(c, 'Approve an agent', `<h1>Approve <strong>${escape(String(registration?.name ?? 'an agent'))}</strong>?</h1>
-<p>You are signed in as ${escape(approver.shown)}. Type the 6-digit code the agent gave you to let it read and change ${escape(config.name)} as you.</p>
-<form method="post" action="/oauth/claim"><input type="hidden" name="claim_attempt_token" value="${escape(attemptToken)}"><input name="user_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="Code"><button>Approve</button></form>`))
+<p>You are signed in as ${escape(approver.shown)}. Type the 6-digit code the agent gave you to let it ${approver.user ? 'use the access you approve below in' : 'read and change'} ${escape(config.name)} as you.</p>
+<form method="post" action="/oauth/claim"><input type="hidden" name="claim_attempt_token" value="${escape(attemptToken)}"><input name="user_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="Code">${await fieldsFor(c, approver, [...DEFAULT_SCOPES])}<button>Approve</button></form>`))
     })
 
     app.post('/oauth/claim', async (c) => {
@@ -1197,7 +1202,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       // One grant for the claim: its claim, refresh and jwt-bearer tokens all carry it (made at registration; older rows get one here)
       // The audience came with the grant at registration: one registered before audiences stays without
       // Claimed, it is in use: no cap evicts it while its agent's tokens need it
-      await store.put('registration', String(attempt.registration), { ...registration, claimed: true, owner: approver.sub, family: registration.family ?? newGrant(), used: true }, now() + REGISTRATION_TTL)
+      await store.put('registration', String(attempt.registration), { ...registration, claimed: true, owner: approver.sub, ...chosenIn(approver, body, [...DEFAULT_SCOPES]), family: registration.family ?? newGrant(), used: true }, now() + REGISTRATION_TTL)
       return c.html(page(c, 'Approved', `<h1>Approved</h1><p>${escape(String(registration.name))} can now use ${escape(config.name)}. You can close this page.</p>`))
     })
 
@@ -1256,7 +1261,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
     }
 
     const deviceConsent = (c: Context, record: Record<string, unknown>, typed: string, owner: string, client: Record<string, unknown>, fields: string) => {
-      const what = (record.scopes as string[]).includes('write') ? 'read everything and make changes' : 'read everything'
+      const what = fields ? 'use the access you approve below' : (record.scopes as string[]).includes('write') ? 'read everything and make changes' : 'read everything'
       const code = typed.toUpperCase().replace(/[^A-Z]/g, '')
       return page(c, `Allow ${record.name}?`, `<h1>Allow <strong>${escape(String(record.name))}</strong> to use ${escape(config.name)}?</h1>
 <p>It will be able to ${what} as you (${escape(owner)}), until you revoke it. Allow it only if the device in front of you shows <code>${code.slice(0, 4)}-${code.slice(4)}</code>.${(client.redirectUris as string[] | undefined)?.length ? '' : ' It registered as a device, with no page to send you back to: it waits for its token there.'}</p>
@@ -1281,6 +1286,8 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       const body = await bodyOf(c)
       const found = await deviceFor(c, approver.sub, body.user_code ?? '')
       if ('refused' in found) return found.refused
+      const choice = chosenIn(approver, body, found.record.scopes as string[])
+      if (body.decision === 'allow' && choice.scopes?.length === 0) return c.html(page(c, 'Choose access', '<h1>Choose access</h1><p>This device requested write access only. Choose whether to allow changes first.</p>'), 403)
       if (body.decision === 'allow' && !grantable(approver.sub, found.record.scopes as string[]).length) return c.html(page(c, 'Not allowed', '<h1>Not allowed</h1><p>This device asks to manage the service itself, which only its owner can allow.</p>'), 403)
       if (body.decision !== 'allow' && body.decision !== 'deny') return c.html(deviceConsent(c, found.record, body.user_code ?? '', approver.shown, found.client, await fieldsFor(c, approver, found.record.scopes as string[])))
       // Single use: the typed code is gone either way, and the device's code goes when it collects the answer. Taken, so
@@ -1288,7 +1295,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       if (!(await take('device-user', userCodeKey(body.user_code ?? ''))))
         return c.html(deviceForm(c, body.user_code ?? '', 'That code was just answered. Ask the device for a new one if it still waits.'), 400)
       // Its own row: the device's polls rewrite the device row, and must never write over the answer
-      await store.put('device-decision', found.deviceKey, { status: body.decision === 'allow' ? 'approved' : 'denied', owner: approver.sub, ...chosenIn(approver, body, found.record.scopes as string[]) }, Number(found.record.expiresAt) + DEVICE_TTL)
+      await store.put('device-decision', found.deviceKey, { status: body.decision === 'allow' ? 'approved' : 'denied', owner: approver.sub, ...choice }, Number(found.record.expiresAt) + DEVICE_TTL)
       if (body.decision === 'deny') return c.html(page(c, 'Denied', `<h1>Denied</h1><p>${escape(String(found.record.name))} gets nothing. You can close this page.</p>`))
       return c.html(page(c, 'Approved', `<h1>Approved</h1><p>${escape(String(found.record.name))} can now use ${escape(config.name)}; it picks up its token within seconds. You can close this page.</p>`))
     })
@@ -1427,9 +1434,9 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
           // grant would outlive the marker and undo the revoke
           const [revokedGrant, revokedLate] = await Promise.all([store.get('revoked-family', grant), store.get('revoked-client', client)])
           if (revokedGrant || revokedLate) return oauthError(c, 400, 'invalid_grant', 'This sign-in is revoked: register again.')
-          const issued = { client, name: String(registration.name), owner: String(registration.owner), scopes: [...DEFAULT_SCOPES], grant, ...boundOf(registration) }
+          const issued = { client, name: String(registration.name), owner: String(registration.owner), scopes: (registration.scopes as string[] | undefined) ?? [...DEFAULT_SCOPES], grant, ...boundOf(registration) }
           // Refused or failed, the grant ends, so the agent's identity assertion buys nothing either; heard, jwt-bearer may follow
-          return firstTokens('claim', issued, undefined, async () => {
+          return firstTokens('claim', issued, registration.data, async () => {
             if (onGrantOf(String(registration.owner))) await store.put('registration', client, { ...registration, collected: true }, now() + REGISTRATION_TTL)
             const assertion = await sign({ sub: client, typ: 'agent_identity', email: registration.owner, email_verified: true }, REGISTRATION_TTL, origin)
             return c.json({ ...(await issue(origin, issued)), refresh_token: await refreshFor(issued), identity_assertion: assertion, assertion_expires: new Date((now() + REGISTRATION_TTL) * 1000).toISOString() }, 200, { 'cache-control': 'no-store' })
@@ -1487,7 +1494,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
           const grant = String(registration.family ?? payload!.sub)
           // The assertion belongs to the claim's sign-in: once that grant is revoked it buys nothing, never a dead token
           if (await store.get('revoked-family', grant)) return oauthError(c, 400, 'invalid_grant', 'This sign-in is revoked (a used refresh token came back, or the owner ended it): register again.')
-          return c.json(await issue(origin, { client: String(payload!.sub), name: String(registration.name), owner: String(registration.owner), scopes: [...DEFAULT_SCOPES], grant, ...boundOf(registration) }), 200, { 'cache-control': 'no-store' })
+          return c.json(await issue(origin, { client: String(payload!.sub), name: String(registration.name), owner: String(registration.owner), scopes: (registration.scopes as string[] | undefined) ?? [...DEFAULT_SCOPES], grant, ...boundOf(registration) }), 200, { 'cache-control': 'no-store' })
         }
         default:
           return oauthError(c, 400, 'unsupported_grant_type', `grant_type must be one of: authorization_code, refresh_token, ${DEVICE_GRANT}, ${JWT_BEARER}, ${CLAIM_GRANT}.`)

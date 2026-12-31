@@ -19,4 +19,8 @@ Copies of data, deleting an account and the list of tables behind both read one 
 in one and missing from the other. Deletion is at once, with no grace period, and every shared workspace must first be
 handed over or explicitly deleted, even for its sole owner. Account deletion can never remove a shared workspace.
 
+New customer approvals start read-only. The customer selects a workspace and explicitly allows changes.
+Renewal preserves the grant. The API remains the only OAuth issuer. Any future Agent Auth provider is an
+optional part with a separate [acceptance plan](../accounts.md#optional-agent-auth-plan).
+
 See [the part's README](../../src/accounts/README.md).

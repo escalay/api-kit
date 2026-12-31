@@ -53,6 +53,8 @@ A background job acts for a user by carrying their workspace id in its payload, 
 
 - Check the configured origin, metadata at `/.well-known/oauth-protected-resource/mcp`, and issuer. Follow the
   customer through sign-in and consent on the app's origin. Never collect a code, session, API key or refresh token in chat.
+- A new customer grant starts read-only. Check the returned scope. Request write only for an agreed change and
+  wait for a fresh approval on the app's own page. Refresh and reconnect must preserve the approved permissions.
 - Test browser and device login, then `account view`, refresh and logout. Use a separate profile for each workspace.
   Run `whoami` over MCP to check the selected identity. Toolsets control discovery. The API decides access.
 - Use a disposable user and personal key. Write a record through the API, read it over MCP, revoke the key in person

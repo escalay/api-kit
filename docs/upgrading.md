@@ -227,6 +227,12 @@ For the Cloudflare browser starter, take `cloudflare.config.ts` and `vite.config
 
 ## oauth
 
+### Unreleased (after 1.50.1)
+
+- New customer grants start read-only. Choose write access explicitly on the consent page when needed.
+  Update custom forms to send `access=write` only after that choice. Existing approved scopes survive refresh.
+  Keep the accounts, core and OAuth copies together and regenerate the SDK and CLI snapshots.
+
 ### 1.47.0
 
 - Apply OAuth step 3. It indexes existing task records by owner, time and ID. Keep old migrations unchanged.

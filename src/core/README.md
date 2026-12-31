@@ -47,7 +47,7 @@ app.use('/api/v1/products/:id/gaps', rateLimit({ policy: 'paid', limit: 120, win
 |---|---|---|---|
 | `title`, `version`, `description` | string | required | the OpenAPI `info` and the docs page; `description` is Markdown: what this is, where to start |
 | `tags` | `{ name, description }[]` | required | the OpenAPI tags, in the order the generated guide follows (`Meta` is added) |
-| `tagGroups` | `{ name, tags }[]` | none | Scalar sidebar groups (`x-tagGroups`). With `auth.users`, the reference explains personal keys and workspace grants. |
+| `tagGroups` | `{ name, tags }[]` | none | Scalar sidebar groups (`x-tagGroups`). With `auth.users`, the reference explains personal keys and starts OAuth scope selection at read-only. |
 | `examples` | `OperationExamples` | none | by operation (`'POST /api/x'`), where a route has none |
 | `auth` | `AuthOptions` | required | who may call (below) |
 | `health` | `() => Record<string, unknown>` | none | extra fields for `/api/health` (not in private mode) |

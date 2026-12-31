@@ -112,7 +112,7 @@ sequenceDiagram
   participant P as Person
   C->>A: GET /mcp, answered 401 with where to sign in
   C->>P: opens /oauth/authorize
-  P->>A: signs in, picks a workspace and read or write
+  P->>A: signs in, picks a workspace and explicitly allows changes if needed
   A-->>C: tokens for this user in that workspace
   C->>A: tools, as the user
 ```

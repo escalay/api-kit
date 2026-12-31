@@ -261,7 +261,7 @@ export const createAgentApi = (config: AgentApiConfig) => {
         ? 'Sign in and approve access to one workspace. Customer grants cannot administer the service. Public clients use the authorization code flow with PKCE.'
         : 'An OAuth token the owner approved: authorization code with PKCE (clients register at `/oauth/register`), or agent registration as `/auth.md` describes.',
       // The x- fields are the API reference's: its built-in client, PKCE and every scope, so "Get a token" works with nothing typed and reaches every route in it
-      'x-default-scopes': [...SCOPES],
+      'x-default-scopes': config.auth.users ? ['read'] : [...SCOPES],
       flows: { authorizationCode: { 'x-scalar-client-id': DOCS_CLIENT, 'x-usePkce': 'SHA-256', authorizationUrl: '/oauth/authorize', tokenUrl: '/oauth/token', refreshUrl: '/oauth/token', scopes: Object.fromEntries(SCOPES.map((scope) => [scope, { read: 'Read everything', write: 'Make changes', admin: 'Manage the service itself: settings, team, providers' }[scope]])) } },
     })
     config.oauth.mount(app)
