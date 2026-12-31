@@ -1039,6 +1039,9 @@ For an app strangers sign up to (the `accounts` part). `people` is the owner's o
   subject. Check each declared table against the privacy list and each tool against the playbooks in the app gate.
   Account-enabled SDK snapshots must include the same account routes and tools as the deployed app.
 
+- Native clients use the platform sign-in sheet and store the returned app session in SecureStore. Cancelling
+  the sheet leaves the current account unchanged. Check restart, export and deletion with both native platforms.
+
 ## 28. The audit log
 
 - **Every successful change is recorded** from its route's `operationId`, with who, from where and in which workspace. Reads

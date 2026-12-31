@@ -32,6 +32,7 @@ The browser side, for the app's frontend (not the API): typed clients for the se
 
 | `accounts-client` | `accounts-client.ts` | `createAccountsClient`: signing in and out, the account, workspaces, members, the admin's users, and `fetch` for the app's own API, in a browser or on a phone; `AccountsError` has a `reason` and a `message` |
 | `accounts-react` | `accounts-react.tsx` | `AccountsProvider`, `SignedIn`, `SignedOut` and the hooks below, for React and Expo |
+| `accounts-expo` | `accounts-expo.ts` | `createExpoAccountsClient` and `ExpoAccountsOptions` use the configured native provider modules |
 | `accounts-ui` | `accounts-block.tsx` | `SignInForm`, `TermsForm`, `AccountPanel`, `WorkspacePanel`, `UsersPanel` (shadcn `button` + `input`) |
 
 ```bash
@@ -162,7 +163,12 @@ The accounts hooks answer what a screen shows and the changes it makes: `useSign
 `AccountsError`. On a phone the session is a token in the `storage` given (Expo's SecureStore fits as it is):
 
 ```tsx
-const accounts = createAccountsClient({ url: 'https://notes.example', storage: SecureStore })
+import { createExpoAccountsClient } from './kit/browser/accounts-expo'
+import * as SecureStore from 'expo-secure-store'
+import * as AppleAuthentication from 'expo-apple-authentication'
+import { GoogleSignin } from '@react-native-google-signin/google-signin'
+
+const accounts = createExpoAccountsClient({ url: 'https://notes.example', storage: SecureStore, apple: AppleAuthentication, google: GoogleSignin })
 ```
 
 ## Flows

@@ -53,8 +53,8 @@ it.each([
   ['both', [], 28],
   ['node', ['--runtime', 'node'], 28],
   ['worker', ['--runtime', 'cloudflare'], 27],
-  ['app', ['--preset', 'app'], 41],
-  ['portable', ['--preset', 'app', '--runtime', 'both'], 41],
+  ['app', ['--preset', 'app'], 42],
+  ['portable', ['--preset', 'app', '--runtime', 'both'], 42],
 ])('wires every compatible part on a fresh %s starter and changes nothing on a second pass', (kind, flags, count) => {
   const { read, wire, modules, snapshot } = starter(...flags)
   const original = modules()

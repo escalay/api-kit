@@ -51,8 +51,8 @@ A background job acts for a user by carrying their workspace id in its payload, 
 - `useSignIn()` has the steps (`email`, then `code`), `busy`, `error.message` to show and `resendIn`.
 - Call the app's API with `useAccounts().fetch`: it sends the workspace and notices a session that ended.
 - Put `useUser().workspace.id` in the key of anything cached, or a switch shows the last workspace's rows.
-- On a phone: `createAccountsClient({ url, storage: SecureStore })` with the same hooks. App stores ask for account
-  deletion inside the app: `useDeleteAccount()`.
+- For Expo install `accounts-expo` in the phone app. Pass the configured Apple and Google modules and SecureStore to
+  `createExpoAccountsClient`. Test cancellation, offline restart, export and deletion on iOS and Android.
 
 ## The owner's side
 

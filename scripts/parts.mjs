@@ -28,7 +28,7 @@ export const GOALS = [
   { goal: 'Tell agents and services what happened: a feed read after a seq, and signed webhooks', parts: ['events', 'webhooks'] },
   { goal: 'Agents and MCP clients sign in without a pasted key', parts: ['oauth'], note: 'the owner approves each one on the kit’s page' },
   { goal: 'The owner signs in with a passkey and claims a fresh deployment', parts: ['people', 'setup'] },
-  { goal: 'Users of an app of your own: sign-up, workspaces, their AI apps and keys, their data', parts: ['accounts', 'accounts-client', 'accounts-react', 'accounts-ui'], note: 'then `kit feature <name> --per-workspace`' },
+  { goal: 'Users of an app of your own: sign-up, workspaces, their AI apps and keys, their data', parts: ['accounts', 'accounts-client', 'accounts-react', 'accounts-expo', 'accounts-ui'], note: 'then `kit feature <name> --per-workspace`' },
   { goal: 'Who changed what', parts: ['audit'] },
   { goal: 'A team: members through Cloudflare Access, with roles', parts: ['people'] },
   { goal: 'API keys made and revoked through the API, and `GET /api/me`', parts: ['keys'] },

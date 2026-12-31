@@ -59,6 +59,7 @@ Only the Node server reads `src/site/`. The browser preset serves its UI through
 | `sharing-ui` | Browser preset | `kit add sharing-ui --wire --spaces notes` | `sharing-react` |
 | `accounts-client` | Browser preset | `kit add accounts-client --wire` | `accounts` |
 | `accounts-react` | Browser preset | `kit add accounts-react --wire` | `accounts-client` |
+| `accounts-expo` | Browser preset | `kit add accounts-expo --wire` | `accounts-react` |
 | `accounts-ui` | Browser preset | `kit add accounts-ui --wire` | `accounts-react` |
 | `boards-client` | Browser preset | `kit add boards-client --wire --items notes` | `boards` |
 | `boards-react` | Browser preset | `kit add boards-react --wire --items notes` | `boards-client` |
@@ -76,7 +77,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | Tell agents and services what happened: a feed read after a seq, and signed webhooks | `core` → `db` → `events` → `webhooks` | `npx @escalay/kit add events webhooks` |
 | Agents and MCP clients sign in without a pasted key | `core` → `db` → `oauth` | `npx @escalay/kit add oauth`: the owner approves each one on the kit’s page |
 | The owner signs in with a passkey and claims a fresh deployment | `core` → `db` → `mcp` → `people` → `setup` | `npx @escalay/kit add people setup` |
-| Users of an app of your own: sign-up, workspaces, their AI apps and keys, their data | `core` → `db` → `oauth` → `pagination` → `mcp` → `audit` → `accounts` → `accounts-client` → `accounts-react` → `accounts-ui` | `npx @escalay/kit add accounts accounts-client accounts-react accounts-ui`: then `kit feature <name> --per-workspace` |
+| Users of an app of your own: sign-up, workspaces, their AI apps and keys, their data | `core` → `db` → `oauth` → `pagination` → `mcp` → `audit` → `accounts` → `accounts-client` → `accounts-react` → `accounts-expo` → `accounts-ui` | `npx @escalay/kit add accounts accounts-client accounts-react accounts-expo accounts-ui`: then `kit feature <name> --per-workspace` |
 | Who changed what | `core` → `db` → `pagination` → `mcp` → `audit` | `npx @escalay/kit add audit` |
 | A team: members through Cloudflare Access, with roles | `core` → `db` → `mcp` → `people` | `npx @escalay/kit add people` |
 | API keys made and revoked through the API, and `GET /api/me` | `core` → `db` → `mcp` → `keys` | `npx @escalay/kit add keys` |
@@ -116,7 +117,7 @@ The parts in the order they go in: each after the parts it needs. `kit add` brin
 | `switches` | One catalog of the app's additive features (`defineFeatures`, stable kebab-case keys), each on or off for everyone, one person or one API key; providers in order (`databaseProvider`, `memoryProvider`, `fromSdk` for any flag service), `FEATURES_OFF` locks, `needs`, `requires` and offline license keys (`licenseOf`, ES256, `kit license`) for paid features; `gated` routes answer 403 `feature_disabled`, `isOn` for background work; `GET`/`PATCH /api/features` and its MCP tools | `db`, `mcp` | `./kit/index.js` | §21 | `switches-client`, `switches-react`, `switches-ui` | [README](../src/switches/README.md) |
 | `sharing` | Invites to a space and the owner's approval at it, on the oauth part's hooks: single-use invites joined with a typed code, members mirrored from grants and held to their space (`sharing.oauth`), the sign-in pages, the owner's routes and MCP tools for invites and members, and `sweep` and `forget`; no page for an invite's link or asking to join yet | `db`, `mcp`, `oauth`, `pagination` | `./kit/sharing/index.js` | §7, §23 | `sharing-client`, `sharing-react`, `sharing-ui` | [README](../src/sharing/README.md) |
 | `audit` | Who changed what, when and from where: every change made through a documented route records itself (`audit.writes(app)`), a route adds a reason with `describe`; `GET /api/audit` and an MCP tool for admins, a year kept, no personal data but ids | `core`, `db`, `mcp`, `pagination` | `./kit/audit/index.js` | §28 | — | [README](../src/audit/README.md) |
-| `accounts` | Users for a consumer app, on Better Auth over the app’s own database: sign in with a mailed code, Apple or Google; a workspace each (shared ones when wanted) every row belongs to; one `user` caller for browser, phone, API key, CLI and connected AI app; a copy of their data, deleting it, consents; and the users for whoever runs the app, as routes and MCP tools | `audit`, `core`, `db`, `mcp`, `oauth`, `pagination`, `better-auth` | `./kit/accounts/index.js` | §27 | `accounts-client`, `accounts-react`, `accounts-ui` | [README](../src/accounts/README.md) |
+| `accounts` | Users for a consumer app, on Better Auth over the app’s own database: sign in with a mailed code, Apple or Google; a workspace each (shared ones when wanted) every row belongs to; one `user` caller for browser, phone, API key, CLI and connected AI app; a copy of their data, deleting it, consents; and the users for whoever runs the app, as routes and MCP tools | `audit`, `core`, `db`, `mcp`, `oauth`, `pagination`, `better-auth` | `./kit/accounts/index.js` | §27 | `accounts-client`, `accounts-react`, `accounts-expo`, `accounts-ui` | [README](../src/accounts/README.md) |
 | `testing` | Checks for an app's tests: lintOpenApi, guideRoutes, guideGaps, toolRoutes, toolsRun, cliGaps and cliSnapshot (the command line), softAuthenticator (passkeys in CI) and approveSignIn (an OAuth approval as a browser makes it) | `guide` | `./kit/testing/index.js` | §13 | — | [README](../src/testing/README.md) |
 | `object-store` | Bounded private object reads and writes through R2 bindings, S3 or memory | `aws4fetch` | `./kit/object-store/index.js` | §26 | — | [README](../src/object-store/README.md) |
 | `processing` | Authenticated image normalization and PDF rendering via a self-hosted Forgery service | nothing | `./kit/processing/index.js` | §26 | — | [README](../src/processing/README.md) |
@@ -140,6 +141,7 @@ Headless clients, React hooks and optional shadcn blocks over a server part’s 
 | `sharing-ui` | Browser, React + shadcn: SharePanel (one space's invite form with the owner page's choices, a new invite's code shown once, the invites out and the members), InvitesOut and Members over sharing-react | `sharing-react`, `react` (peer), shadcn `button`, shadcn `input`, shadcn `switch` | `./kit/browser/sharing-block.js` | §23 | `sharing` | [README](../src/browser/README.md) |
 | `accounts-client` | Browser and phone, no framework: who is signed in, signing in and out, the user's account, workspaces and members, and the admin's users (createAccountsClient); the session is an HttpOnly cookie in a browser and a token in the storage given on a phone; AccountsError carries a reason to branch on and a message to show | nothing | `./kit/browser/accounts-client.js` | §27 | `accounts` | [README](../src/browser/README.md) |
 | `accounts-react` | Browser and Expo, React: AccountsProvider, SignedIn and SignedOut, and headless hooks over accounts-client (useSignIn, useUser, useTerms, useWorkspaces, useMembers, useSessions, useConnectedApps, useApiKeys, useConsents, useExport, useDeleteAccount, useAudit, useAdminUsers, useUserRequests) | `accounts-client`, `react` (peer) | `./kit/browser/accounts-react.js` | §27 | `accounts` | [README](../src/browser/README.md) |
+| `accounts-expo` | Use a native Apple or Google sheet and persist account sessions with Expo SecureStore. | `accounts-react` | `./kit/browser/accounts-expo.js` | §27 | `accounts` | [README](../src/browser/README.md) |
 | `accounts-ui` | Browser, React + shadcn: SignInForm, TermsForm, AccountPanel (devices, connected apps, keys, choices, a copy of your data, deleting the account), WorkspacePanel (people and invites) and UsersPanel (the app's users, for whoever runs it) over accounts-react | `accounts-react`, `react` (peer), shadcn `button`, shadcn `input` | `./kit/browser/accounts-block.js` | §27 | `accounts` | [README](../src/browser/README.md) |
 | `boards-client` | Browser, no framework: a typed client for the board routes | nothing | `./kit/browser/boards-client.js` | §17 | `boards` | [README](../src/browser/README.md) |
 | `boards-react` | Browser, React: useBoards, useItemBoards over boards-client (headless) | `boards-client`, `react` (peer) | `./kit/browser/boards-react.js` | §17 | `boards` | [README](../src/browser/README.md) |
@@ -196,6 +198,7 @@ flowchart LR
   sharing_ui[sharing-ui]
   accounts_client[accounts-client]
   accounts_react[accounts-react]
+  accounts_expo[accounts-expo]
   accounts_ui[accounts-ui]
   boards_client[boards-client]
   boards_react[boards-react]
@@ -251,10 +254,11 @@ flowchart LR
   sharing_react --> sharing_client
   sharing_ui --> sharing_react
   accounts_react --> accounts_client
+  accounts_expo --> accounts_react
   accounts_ui --> accounts_react
   boards_react --> boards_client
   classDef layer stroke-dasharray: 4 3
-  class search_client,search_react,vector_search_ui,switches_client,switches_react,switches_ui,sharing_client,sharing_react,sharing_ui,accounts_client,accounts_react,accounts_ui,boards_client,boards_react layer
+  class search_client,search_react,vector_search_ui,switches_client,switches_react,switches_ui,sharing_client,sharing_react,sharing_ui,accounts_client,accounts_react,accounts_expo,accounts_ui,boards_client,boards_react layer
 ```
 
 Dashed: browser layers.
