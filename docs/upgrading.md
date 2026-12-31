@@ -227,7 +227,7 @@ For the Cloudflare browser starter, take `cloudflare.config.ts` and `vite.config
 
 ## oauth
 
-### Unreleased (after 1.50.1)
+### 1.51.0
 
 - New customer grants start read-only. Choose write access explicitly on the consent page when needed.
   Update custom forms to send `access=write` only after that choice. Existing approved scopes survive refresh.
@@ -973,14 +973,14 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 ## accounts
 
-### Unreleased (after 1.50.1)
+### 1.51.0
 
 - New part: users of an app (sign in with a mailed code, Apple or Google; workspaces; connected apps; keys; copies of data and
   deletion). `kit add accounts --wire`, then `kit feature <name> --per-workspace` for rows of the users' own.
 
 ## audit
 
-### Unreleased (after 1.50.1)
+### 1.51.0
 
 - New part: every change a route makes, with who made it. `kit add audit --wire`.
 
@@ -1135,7 +1135,7 @@ New installations follow [the part guide](../src/observability/README.md).
 
 ## browser
 
-### Unreleased (after 1.50.1)
+### 1.51.0
 
 - Add `accounts-ui` for the account screens, `accounts-react` for the hooks or `accounts-client` for the framework-free client.
   Expo apps can add `accounts-expo` and pass their native modules to `createExpoAccountsClient`.
