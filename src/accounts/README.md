@@ -46,6 +46,9 @@ await db.select().from(notes).where(and(eq(notes.workspaceId, workspace), eq(not
 
 Locally there is nothing to set up: sign-in codes are printed where the app runs.
 
+The generated `sign-up` switch closes registration without a deploy. Turning it back on respects `SIGN_UP`.
+`GET /sign-in/options` lists browser providers and whether the app shares workspaces.
+
 ## Options
 
 `createAccounts(options)`:

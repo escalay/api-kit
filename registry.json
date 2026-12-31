@@ -1442,6 +1442,11 @@
                 "names": ["openAccounts", "userPaths"]
               },
               {
+                "file": "src/features/catalog.ts",
+                "at": "kit:catalog",
+                "lines": ["  'sign-up': { title: 'New accounts', description: 'Let new users join under the current sign-up policy.' },"]
+              },
+              {
                 "file": "src/app.ts",
                 "import": "./kit/accounts/index.js",
                 "names": ["ACCOUNTS_OPEN_PATHS", "accountTools", "userTools"]

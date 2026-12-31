@@ -60,6 +60,9 @@ audit.describe(c, { reason: body.reason, changed: ['status'] })
 | `action.ts` | `actionOf`: `deleteNote` → `note.deleted` |
 | `schema.ts` | `auditLog`, `AUDIT_MIGRATIONS` |
 
+When the app wires both audit and events, each entry emits its action and audit ID to a private feed.
+Use `audit.onEntry` to subscribe after registration. Do not copy user details into webhook payloads.
+
 ## Flows
 
 ```mermaid

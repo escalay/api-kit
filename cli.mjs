@@ -2311,6 +2311,7 @@ const MARKER_PLACES = {
   'kit:schedule': 'after `serve(`',
   'kit:triggers': 'after `"compatibility_flags"`',
   'kit:features': 'in `FEATURES`',
+  'kit:catalog': 'in the feature switch catalog',
   'kit:panels': 'in the home page panels',
 }
 /** The markers each file of a new app carries for `--wire`: an app missing any, in a file it has, was made before them. */
@@ -2740,6 +2741,14 @@ const planWiring = (root, parts) => {
         }
       }
     }
+  }
+  if ((parts.includes('events') || parts.includes('audit')) && read('src/audit.ts') && read('src/features/events/index.ts')) {
+    insertAt('src/app.ts', 'kit:imports', ["import { eventsOf as auditEvents } from './features/events/index.js'"])
+    insertAt('src/app.ts', 'kit:mounts', [
+      '  audit.onEntry(async (entry) => {',
+      "    await auditEvents(app).emit(entry.action, { owner: 'audit:' + (entry.workspace ?? 'operators'), subject: entry.id, scope: entry.workspace })",
+      '  })',
+    ])
   }
   if (parts.includes('accounts')) {
     for (const [file, body] of accountPlaybook(root, 'account-support', readFileSync(join(KIT, 'templates/wire/accounts/support.md'), 'utf8'))) write(file, body)

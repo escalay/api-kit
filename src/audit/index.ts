@@ -60,6 +60,8 @@ export const actorOf = (caller: Caller | undefined): Actor => {
 
 export const createAudit = async (db: Db, { retainDays = 365, onEntry, onLost }: AuditOptions = {}) => {
   await migrate(db, 'audit', AUDIT_MIGRATIONS)
+  const listeners = new Set<NonNullable<AuditOptions['onEntry']>>()
+  if (onEntry) listeners.add(onEntry)
   const callerOf = (c: Context) => c.get('caller' as never) as Caller | undefined
 
   const store = async (actor: Actor, detail: AuditDetail, requestId: string | null) => {
@@ -70,7 +72,7 @@ export const createAudit = async (db: Db, { retainDays = 365, onEntry, onLost }:
       changed: detail.changed ?? [], reason: redact(detail.reason?.trim() ?? '').slice(0, 500) || null, requestId,
     }
     await db.insert(auditLog).values(row)
-    await tellApp('onEntry', () => onEntry?.(row))
+    for (const listener of listeners) await tellApp('onEntry', () => listener(row))
     return row
   }
 
@@ -144,7 +146,12 @@ export const createAudit = async (db: Db, { retainDays = 365, onEntry, onLost }:
   /** Drops entries past their days. Call it on a schedule. */
   const prune = async () => { await db.delete(auditLog).where(lt(auditLog.at, new Date(Date.now() - retainDays * 86_400_000).toISOString())) }
 
-  return { record, recordFirst, describe, omit, writes, list, forgetUser, prune }
+  /** Subscribe after the app mounts its event feed. @example audit.onEntry(publish) */
+  const subscribe = (listener: NonNullable<AuditOptions['onEntry']>) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
+  return { record, recordFirst, describe, omit, writes, list, forgetUser, prune, onEntry: subscribe }
 }
 
 export type Audit = Awaited<ReturnType<typeof createAudit>>
