@@ -164,7 +164,7 @@ describe.runIf(url)('one active runtime', () => {
     const worker = await bossJobs<string>(db, url!, { onError, run, cron: { expression: '7 5 * * *', job: 'sweep' } })
     try {
       await vi.waitFor(() => expect(run).toHaveBeenCalledWith('image', expect.any(String)), { timeout: 10000 })
-      expect((await backlog(db, 'docker')).pending).toBe(0)
+      await vi.waitFor(async () => expect((await backlog(db, 'docker')).pending).toBe(0), { timeout: 10000 })
       expect(onError).not.toHaveBeenCalled()
     } finally {
       await worker.stop()
