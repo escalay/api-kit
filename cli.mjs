@@ -2751,6 +2751,8 @@ const planWiring = (root, parts) => {
     ])
   }
   if (parts.includes('accounts')) {
+    const source = read('src/app.ts')
+    if (source) write('src/app.ts', source.replace('or an OAuth token the owner approves.', 'or sign in with OAuth and choose a workspace. Personal keys and connected apps use that workspace.'))
     for (const [file, body] of accountPlaybook(root, 'account-support', readFileSync(join(KIT, 'templates/wire/accounts/support.md'), 'utf8'))) write(file, body)
     for (const file of snapshotFiles) {
       const current = read(file)
