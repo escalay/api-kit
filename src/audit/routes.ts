@@ -37,6 +37,7 @@ export const auditCard = (row: AuditRow) => ({
 
 /** The filters every audit list takes. */
 export const auditQuery = z.object({
+  app: z.string().max(120).optional().openapi({ description: 'Only this connected app.', example: 'Notes' }),
   action: z.string().max(80).optional().openapi({ description: 'Only this action.', example: 'note.updated' }),
   subject: z.string().max(120).optional().openapi({ description: 'Only what was done to this id.', example: 'note_77' }),
   since: z.iso.datetime().optional().openapi({ description: 'Only from this time on, in UTC.', example: '2027-01-01T00:00:00Z' }),

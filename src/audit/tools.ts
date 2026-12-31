@@ -15,6 +15,7 @@ export const auditTools = ({ path = '/api/audit', toolset = 'admin' }: { path?: 
       input: z.object({
         user: z.string().optional().describe('A user’s id: what they did, and what was done to them.'),
         workspace: z.string().optional().describe('Only this workspace’s id.'),
+        app: z.string().optional().describe('Only this connected app.'),
         action: z.string().optional().describe('Only this action, e.g. `user.suspended`.'),
         subject: z.string().optional().describe('Only what was done to this id.'),
         since: z.string().optional().describe('Only from this UTC time on, e.g. 2027-01-01T00:00:00Z.'),

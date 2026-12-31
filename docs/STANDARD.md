@@ -1038,7 +1038,8 @@ For an app strangers sign up to (the `accounts` part). `people` is the owner's o
 ## 28. The audit log
 
 - **Every successful change is recorded** from its route's `operationId`, with who, from where and in which workspace. Reads
-  and refusals are not.
+  are skipped except for operator views of an account. Refusals are skipped. A creation with a Location records
+  the new resource, including when its parent is in the request path.
 - **Ids and field names, never values.** The log must not be a second copy of the data. Someone who is deleted becomes
   `deleted` in it.
 - **A change that must not happen unrecorded** (deleting a user) is recorded before it is made.
