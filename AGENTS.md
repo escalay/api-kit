@@ -80,6 +80,11 @@ for a look at the kit on Workers by hand)
 Generate a PostgreSQL starter with `init --database postgres`. Node takes a database URL, Workers use Hyperdrive in deployment.
 Check `kit update --help` before scripted upgrades. Version 1.46.1 ignores preview flags.
 
+## Customer accounts
+
+See [the accounts guide](docs/accounts.md) for workspace ownership, integration checks and existing app adoption.
+`test/fixtures/accounts-cli.mjs` runs inside a generated app. `scripts/starter-check.mjs` also upgrades a published 1.50.1 app.
+
 ## Using it from another repo
 
 - Install `pnpm add -D -E @escalay/kit@<version>` in an existing app. Generated apps already pin it. Use

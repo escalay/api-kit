@@ -254,6 +254,10 @@ owner can also approve an app at a space, list and remove members, and invite on
 pnpm exec kit add sharing --dir src/kit --install
 ```
 
+## Customer accounts
+
+The [accounts guide](docs/accounts.md) covers sign-up, personal and shared workspaces, CLI and MCP approval, account recovery and adopting the parts in an existing app.
+
 ## Using it with agents
 
 ```bash

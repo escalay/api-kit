@@ -125,6 +125,9 @@ A browser part is one file in `src/browser/`, with `meta: { "entry": true, "web"
 
 ## Checks
 
+After changing accounts, run the shared contract on SQLite, D1 and disposable PostgreSQL. Run `test/accounts-app.test.mjs`
+for the CLI, MCP, Scalar and playbook checks. `pnpm test:starter` also exercises an existing published app.
+
 | Rule | Verified by |
 |---|---|
 | Every file listed, targets right, parts it needs exist | the registry tests in `test/kit.test.ts` |
