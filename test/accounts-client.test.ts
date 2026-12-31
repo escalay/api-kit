@@ -8,6 +8,12 @@ import { notesApp, ORIGIN } from './accounts-fixture.js'
 const open = async (options?: Parameters<typeof notesApp>[1]) => notesApp(await openDb(':memory:'), options)
 
 describe('the client', () => {
+  it('only offers providers configured for browser sign-in and the selected workspace mode', async () => {
+    const shared = await open({ google: { clientIds: ['client'], clientSecret: 'fixture' }, apple: { bundleId: 'native-only' } })
+    const personal = await open({ workspaces: 'personal' })
+    expect(await createAccountsClient({ fetchImpl: browserFetch(shared) }).options()).toEqual({ providers: ['google'], shared: true })
+    expect(await createAccountsClient({ fetchImpl: browserFetch(personal) }).options()).toEqual({ providers: [], shared: false })
+  })
   it('writes the first note after a mailed invite in the joined workspace', async () => {
     const at = await open()
     const sam = await at.signIn('sam@example.com')

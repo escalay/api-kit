@@ -28,6 +28,8 @@ it('mounts each requested block and connects clients and hooks to the generated 
   run(app, process.execPath, join(root, 'cli.mjs'), 'feature', 'digest', '--switch')
   wire()
   const records = JSON.parse(read('src/kit/kit.json'))
+  const panel = read('web/panels/account.tsx')
+  for (const binding of ['accounts.options()', 'WorkspacePanel', 'UsersPanel', 'providers=']) expect(panel.replace(/\s/g, '')).toContain(binding)
   const registry = JSON.parse(readFileSync(join(root, 'registry.json'), 'utf8'))
   const web = registry.items.filter(({ meta }) => meta?.web).map(({ name }) => name)
   expect(records.modules).toEqual(expect.arrayContaining(web))

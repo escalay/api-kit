@@ -288,6 +288,7 @@ export const createAccounts = async (config: AccountsConfig) => {
       return sealed(await signIn.handler(request), c.req.header('sec-fetch-site') !== undefined || c.req.header('origin') !== undefined)
     })
 
+    app.get('/sign-in/options', (c) => c.json({ providers, shared }, 200, { 'cache-control': 'no-store' }))
     app.get('/sign-in', async (c) => {
       const returnTo = safeReturn(c.req.query('return_to'))
       if (await identity.sessionUser(c)) return c.redirect(returnTo)

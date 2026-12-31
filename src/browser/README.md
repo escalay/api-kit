@@ -62,6 +62,7 @@ Run any of these commands with `pnpm exec` before `kit`. Replace `notes` with a 
 | Feature controls | `kit add switches-ui --wire` |
 | Invitations and members | `kit add sharing-client sharing-react sharing-ui --wire --spaces notes` |
 | Users: signing in and their account | `kit add accounts-client accounts-react accounts-ui --wire` |
+| Native sign-in | `kit add accounts-expo --wire` |
 | Save items to boards | `kit add boards-client boards-react --wire --items notes` |
 
 Name just the highest layer you want. The CLI wires the matching server routes and browser dependencies.
@@ -157,6 +158,7 @@ owner page offers: read for 30 days, with Allow changes and Until revoked, not 3
 through the hook). Only an open invite has Revoke; each member has Invite again and Remove, which asks first. A
 member's app name and return are its own claim, shown as text.
 
+The generated panel reads `accounts.options()` to show enabled providers and shared workspaces. An operator sees `UsersPanel`.
 The accounts hooks answer what a screen shows and the changes it makes: `useSignIn` (`step`, `busy`, `error`, `resendIn`),
 `useUser`, `useTerms`, `useAccounts` (the client, for its `fetch`), `useWorkspaces`, `useMembers`, `useSessions`,
 `useConnectedApps`, `useApiKeys`, `useConsents`, `useExport`, `useDeleteAccount`, and for whoever runs the app

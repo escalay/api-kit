@@ -157,6 +157,7 @@ export const createAccountsClient = ({ url = '', storage, fetchImpl = (...args) 
   const user = (id: string) => `/api/users/${encodeURIComponent(id)}`
   return {
     getState: () => state,
+    options: () => api<{ providers: ('apple' | 'google')[]; shared: boolean }>('GET', '/sign-in/options'),
     subscribe: (hear: () => void) => { listeners.add(hear); return () => { listeners.delete(hear) } },
     load,
     fetch: call,
@@ -213,7 +214,7 @@ export const createAccountsClient = ({ url = '', storage, fetchImpl = (...args) 
     deleteUser: (id: string) => api<Held | undefined>('DELETE', user(id)),
     userRequests: () => list<UserRequest>('/api/user-requests', 'requests'),
     decideRequest: (id: string, approve: boolean) => api<void>('POST', `/api/user-requests/${encodeURIComponent(id)}`, { approve }),
-    audit: (query: { user?: string; workspace?: string; action?: string; cursor?: string; limit?: number } = {}) => page<AuditEntry>('/api/audit', 'entries', query),
+    audit: (query: { app?: string; user?: string; workspace?: string; action?: string; cursor?: string; limit?: number } = {}) => page<AuditEntry>('/api/audit', 'entries', query),
   }
 }
 

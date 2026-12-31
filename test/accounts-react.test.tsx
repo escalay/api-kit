@@ -2,13 +2,13 @@
 /** The accounts hooks against the real routes, signed in as a phone; `accounts-client.test.ts` has the browser's cookie. */
 import { act, createElement, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, describe, expect, it } from 'vitest'
-import { AccountsError, type AccountsClient } from '../src/browser/accounts-client.js'
-import { AccountPanel, SignInForm } from '../src/browser/accounts-block.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AccountsError, createAccountsClient, type AccountsClient } from '../src/browser/accounts-client.js'
+import { AccountPanel, SignInForm, UsersPanel } from '../src/browser/accounts-block.js'
 import { AccountsProvider, SignedIn, SignedOut, useAccounts, useApiKeys, useDeleteAccount, useMembers, useSignIn, useUser, useWorkspaces } from '../src/browser/accounts-react.js'
 import { openDb } from '../src/index.js'
 import { phone } from './accounts-clients.js'
-import { notesApp } from './accounts-fixture.js'
+import { notesApp, ORIGIN } from './accounts-fixture.js'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 afterEach(() => { document.body.innerHTML = '' })
@@ -69,6 +69,28 @@ describe('the hooks', () => {
 })
 
 describe('the screens', () => {
+  it('shows an operator the selected account history and asks before ending all sessions', async () => {
+    const at = await open()
+    const person = await at.signIn('a-long-customer-name-for-narrow-screens@example.com')
+    const client = createAccountsClient({ fetchImpl: (async (path: string, init?: RequestInit) =>
+      at.app.request(ORIGIN + path, { ...init, headers: at.admin })) as typeof fetch })
+    const { host, settle } = await mount(client, () => null, () => createElement(UsersPanel, {}))
+    const press = async (label: string) => {
+      const button = await vi.waitFor(() => {
+        const found = [...host.querySelectorAll('button')].find((item) => item.textContent === label)
+        expect(found).toBeTruthy()
+        return found!
+      })
+      await settle(() => button.click())
+    }
+    await press('History')
+    await vi.waitFor(() => expect(host.textContent).toContain('user.signed_in'))
+    await press('Sign out devices')
+    expect((await at.call('GET', '/api/account', person.phone)).status).toBe(200)
+    await press('Confirm sign-out')
+    await vi.waitFor(async () => expect((await at.call('GET', '/api/account', person.phone)).status, host.textContent ?? '').toBe(401))
+  })
+
   it('sign someone in, show their account, and delete it after saying what goes', async () => {
     const at = await open()
     const client = phone(at).start()
@@ -86,7 +108,7 @@ describe('the screens', () => {
     await shows('Sign in to Notes')
     await type('[type=email]', 'sam@example.com')
     await press('Continue')
-    expect(host.textContent).toContain('sam@example.com')
+    await shows('sam@example.com')
     await type('', at.codeTo('sam@example.com'))
     await press('Sign in')
     await shows('This one')
