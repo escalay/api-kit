@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.51.0](https://github.com/escalay/api-kit/compare/v1.50.1...v1.51.0) (2026-12-31)
+
+
+### New
+
+* add accounts, an audit log and per-workspace features ([#184](https://github.com/escalay/api-kit/issues/184)) ([710ff84](https://github.com/escalay/api-kit/commit/710ff84b1577c7c3eec79ad24a28dd63a53e7e0d))
+* let an app have users of its own, who connect their own apps ([#183](https://github.com/escalay/api-kit/issues/183)) ([c82b282](https://github.com/escalay/api-kit/commit/c82b282120c8632078efd304c58c1369632bbd64))
+
+
+### Fixed
+
+* **accounts:** preserve shared data and recover interrupted work ([#188](https://github.com/escalay/api-kit/issues/188)) ([36e175a](https://github.com/escalay/api-kit/commit/36e175afa1f7ae5e8e1fc654fed9d68d976bcc74))
+
 ## [1.50.1](https://github.com/escalay/api-kit/compare/v1.50.0...v1.50.1) (2026-12-13)
 
 
