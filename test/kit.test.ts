@@ -1785,17 +1785,20 @@ describe('the copy-in CLI', () => {
     await mkdir(parent, { recursive: true })
     const bin = (name: string) => join(import.meta.dirname, '..', 'node_modules/.bin', name)
     /** Starts the app as `pnpm dev` does, without the watcher: its first lines, and what it answers at the OAuth metadata. */
-    const started = async (app: string, port: number) => {
+    const started = async (app: string) => {
       // The shell's own settings left out: a variable already set wins over .env
       const { OAUTH_SIGNING_KEY: _, API_KEYS: __, ...shell } = process.env
-      const server = spawn(bin('tsx'), ['--env-file-if-exists=.env', 'src/server.ts'], { cwd: app, env: { ...shell, PORT: String(port), STATE_DIR: join(app, '.state') } })
+      const server = spawn(bin('tsx'), ['--env-file-if-exists=.env', 'src/server.ts'], { cwd: app, env: { ...shell, PORT: '0', STATE_DIR: join(app, '.state') } })
+      const listening = /→ (http:\/\/localhost:[1-9]\d*)\s/
       let out = ''
       server.stdout.on('data', (chunk) => (out += chunk))
       server.stderr.on('data', (chunk) => (out += chunk))
       try {
-        for (let tries = 0; !out.includes('→ http://localhost') && tries < 300; tries++) await new Promise((resolve) => setTimeout(resolve, 100))
-        const metadata = await fetch(`http://localhost:${port}/.well-known/oauth-authorization-server`)
-        return { out, status: metadata.status, body: await metadata.text() }
+        for (let tries = 0; !listening.test(out) && server.exitCode === null && tries < 300; tries++) await new Promise((resolve) => setTimeout(resolve, 100))
+        const origin = listening.exec(out)?.[1]
+        if (!origin) throw new Error('The generated server did not report its listening address')
+        const metadata = await fetch(`${origin}/.well-known/oauth-authorization-server`)
+        return { origin, out, status: metadata.status, body: await metadata.text() }
       } finally {
         server.kill()
       }
@@ -1810,16 +1813,16 @@ describe('the copy-in CLI', () => {
       }
       const app = join(parent, 'node-api')
       // Without the key: the start-up line and the metadata both name the setting
-      const off = await started(app, 4400 + 100 + (process.pid % 400))
+      const off = await started(app)
       expect(off.out).toContain('OAuth is off: set OAUTH_SIGNING_KEY')
       expect([off.status, JSON.parse(off.body).detail]).toEqual([404, expect.stringContaining('OAUTH_SIGNING_KEY')])
       // kit env --write makes the key, and the app started as pnpm dev starts it serves OAuth
       expect(cli(app, 'env', '--write').status).toBe(0)
       const key = JSON.parse(parseEnv(await readFile(join(app, '.env'), 'utf8')).OAUTH_SIGNING_KEY!)
       expect(key).toMatchObject({ kty: 'EC', crv: 'P-256', alg: 'ES256' })
-      const on = await started(app, 4400 + 500 + (process.pid % 400))
+      const on = await started(app)
       expect(on.out).not.toContain('OAuth is off')
-      expect([on.status, JSON.parse(on.body).issuer]).toEqual([200, expect.stringMatching(/^http:\/\/localhost:\d+$/)])
+      expect([on.status, JSON.parse(on.body).issuer]).toEqual([200, on.origin])
       // --wire of a part that approves through OAuth adds the key to an app that lacks it
       const older = join(parent, 'both-api')
       for (const example of ['.env.example', '.dev.vars.example']) await writeFile(join(older, example), (await readFile(join(older, example), 'utf8')).replace(/^# OAUTH_SIGNING_KEY: .*\nOAUTH_SIGNING_KEY=""\n/m, ''))
