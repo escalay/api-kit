@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.1](https://github.com/escalay/api-kit/compare/v1.51.0...v1.51.1) (2026-12-31)
+
+
+### Fixed
+
+* **init:** update ws in generated Cloudflare starters ([#191](https://github.com/escalay/api-kit/issues/191)) ([64aeb94](https://github.com/escalay/api-kit/commit/64aeb9441a2e37acad6560554f01cf192914afd6))
+
 ## [1.51.0](https://github.com/escalay/api-kit/compare/v1.50.1...v1.51.0) (2026-12-31)
 
 
