@@ -7,6 +7,13 @@ description: Use when checking whether an API built on the Escalay api-kit is re
 
 Run every check. A check that was not run counts as failed.
 
+## Customer accounts
+
+When `src/accounts.ts` exists, use the acceptance checks in `api-kit-accounts`. Check the first write after a mailed
+invite, two workspace identities, the CLI and Scalar against the same deployment. Verify a scoped key and a delegated
+client independently. Compare the deletion preview with the result on disposable data. Exercise notification retries,
+recovery after interruption and the hourly approval queue. Report missing real-device and provider checks explicitly.
+
 ## 1. The copied kit
 
 `pnpm exec kit doctor` (add `--dir <path>` when the kit is not in `src/kit`). It exits 0 when clean.

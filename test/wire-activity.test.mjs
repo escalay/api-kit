@@ -49,6 +49,23 @@ const exercise = (cwd, script) => {
   expect(result.status, result.stderr).toBe(0)
 }
 
+it.each([['events', 'accounts'], ['accounts', 'events']])('publishes a private audit reference after wiring %s then %s', (first, second) => {
+  const cwd = wire(first, 'node')
+  add(cwd, second)
+  expect(add(cwd, first, second)).toContain('Wired already')
+  exercise(cwd, `
+    import { eventsOf } from './src/features/events/index.ts'
+    const changed = await request('/api/features/sign-up', 'one', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })
+    assert.equal(changed.status, 200)
+    const feed = eventsOf(app)
+    const {events} = await feed.read({owner:'audit:operators'})
+    assert.equal(events.length,1)
+    assert.match(events[0].subject,/^aud_/)
+    assert.deepEqual(events[0].data,{})
+    assert.equal((await feed.read({owner:activityOwner(caller)})).events.length,0)
+  `)
+}, 30_000)
+
 it('wires a bounded run reader with private byte offsets, ranges and SSE resumption', () => {
   const app = wire('streams', 'node')
   exercise(app, `

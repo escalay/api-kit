@@ -27,6 +27,8 @@ describe('__labels__', () => {
     expect(made.status).toBe(201)
     const { id } = (await made.json()) as { id: string }
     expect(made.headers.get('location')).toBe(`/api/__name__/${id}`)
+    const log = await app.request('/api/audit?subject=' + encodeURIComponent(id), { headers }) // feature:workspace
+    expect(await log.json()).toMatchObject({ count: 1 }) // feature:workspace
     expect(await (await app.request(list, { headers })).json()).toMatchObject({ count: 1 })
     const changed = await app.request(`/api/__name__/${id}`, { method: 'PATCH', headers, body: JSON.stringify(patch) })
     expect(await changed.json()).toMatchObject({ ...sample, ...patch })

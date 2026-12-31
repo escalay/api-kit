@@ -7,6 +7,8 @@
  * const sam = await signedInUser(db, { secret: ACCOUNTS_SECRET })
  * await app.request('/api/recipes', { headers: sam.headers })
  */
+import { getTableName } from 'drizzle-orm'
+import type { PersonalData } from './privacy.js'
 import { hashApiKey } from '../core/auth.js'
 import { newId } from '../core/ids.js'
 import type { Db } from '../db/index.js'
@@ -14,6 +16,28 @@ import { accountsRepo } from './repo.js'
 import { userExports, users, userSessions, type UserRow } from './schema.js'
 
 const DAY = 86_400_000
+
+/**
+ * Lists workspace tables missing from personalData and tools missing from product playbooks.
+ * @example expect(featureGaps(FEATURES, guideFiles(GUIDE_DIR))).toEqual([])
+ */
+export const featureGaps = (features: readonly { name: string; migrations: readonly string[]; tools: readonly { name: string }[]; userPaths?: readonly string[]; personalData?: readonly PersonalData[] }[], guide: Map<string, string>) => {
+  const books = [...guide].filter(([path]) => path.includes('/references/')).map(([, text]) => text).join('\n')
+  const gaps: string[] = []
+  for (const feature of features) {
+    const tables = new Set(feature.personalData?.map(({ table }) => getTableName(table)))
+    const workspace = feature.userPaths || feature.personalData
+    for (const sql of feature.migrations) {
+      for (const [, table, columns] of sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?["`]?([\w]+)["`]?\s*\(([^;]+)/gi)) {
+        if ((workspace || /\bworkspace_id\b/i.test(columns!)) && !tables.has(table!)) gaps.push(`${feature.name}: ${table} has no personalData entry`)
+      }
+    }
+    if (!workspace) continue
+    if (!feature.userPaths?.length) gaps.push(`${feature.name}: missing userPaths`)
+    for (const { name } of feature.tools) if (!books.includes('`' + name + '`')) gaps.push(`${feature.name}: ${name} has no playbook`)
+  }
+  return gaps
+}
 
 /** A session's token as Better Auth hands it out: signed with the app's secret. */
 const signed = async (token: string, secret: string) => {
@@ -116,6 +140,6 @@ export const accountsExamples = async (app: RequestApp, db: Db, { secret, user }
       ...(terms ? { 'PUT /api/account/consents/{kind}': { type: 'application/json', body: JSON.stringify({ granted: true, version: terms.version }) } } : {}),
     },
     // The owner in person decides, never a key
-    expect: { 'POST /api/user-requests/{id}': 403, ...(terms ? {} : { 'PUT /api/account/consents/{kind}': 404 }) } as Record<string, number>,
+    expect: { 'POST /api/user-requests/{id}': 403, ...(shared ? { 'DELETE /api/account': 409 } : {}), ...(terms ? {} : { 'PUT /api/account/consents/{kind}': 404 }) } as Record<string, number>,
   }
 }

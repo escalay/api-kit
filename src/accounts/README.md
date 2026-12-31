@@ -46,6 +46,9 @@ await db.select().from(notes).where(and(eq(notes.workspaceId, workspace), eq(not
 
 Locally there is nothing to set up: sign-in codes are printed where the app runs.
 
+The generated `sign-up` switch closes registration without a deploy. Turning it back on respects `SIGN_UP`.
+`GET /sign-in/options` lists browser providers and whether the app shares workspaces.
+
 ## Options
 
 `createAccounts(options)`:
@@ -79,7 +82,7 @@ Locally there is nothing to set up: sign-in codes are printed where the app runs
 | `routes.ts` | `ACCOUNT_TAG`, `WORKSPACES_TAG`, `USERS_TAG` |
 | `repo.ts` | `personalWorkspaceOf`: `usr_1` → `wsp_1` |
 | `schema.ts` | `ACCOUNTS_MIGRATIONS` and the tables: `users`, `userSessions`, `userLogins`, `userCodes`, `userRateLimits`, `workspaces`, `workspaceMembers`, `workspaceInvites`, `userApps`, `userKeys`, `userConsents`, `userExports`, `userExportParts`, `userRequests` |
-| `testing.ts` | tests only: `signedInUser`, `callersOf`, `acceptTerms`, `accountsExamples` |
+| `testing.ts` | tests only: `signedInUser`, `callersOf`, `acceptTerms`, `accountsExamples`, `featureGaps` |
 
 Routes: `/api/account` (profile, `/sessions`, `/apps`, `/keys`, `/consents`, `/exports`, `/deletion`), `/api/workspaces`
 (shared only), and for whoever runs the app `/api/users`, `/api/user-stats`, `/api/user-requests`. Pages: `/sign-in`, `/join`.
@@ -109,7 +112,7 @@ sequenceDiagram
   participant P as Person
   C->>A: GET /mcp, answered 401 with where to sign in
   C->>P: opens /oauth/authorize
-  P->>A: signs in, picks a workspace and read or write
+  P->>A: signs in, picks a workspace and explicitly allows changes if needed
   A-->>C: tokens for this user in that workspace
   C->>A: tools, as the user
 ```
@@ -119,7 +122,7 @@ Deleting an account:
 ```mermaid
 stateDiagram-v2
   [*] --> Asked: DELETE /api/account
-  Asked --> Blocked: owns a shared workspace with others in it
+  Asked --> Blocked: owns any shared workspace
   Blocked --> Asked: handed over or deleted
   Asked --> Gone: sessions, apps, rows, files, then the user
 ```
@@ -131,7 +134,9 @@ stateDiagram-v2
 - A new table with something of a user's in it goes into `personalData` the day it is made: copies and deletion both read that list.
 - No passwords. A code is stored hashed, works once for ten minutes and five tries; limits are counted in the database, so they hold across Workers.
 - A browser's session is an HttpOnly cookie, and no answer to a browser carries the token.
-- Suspending, deleting and restoring by an agent is limited per hour; the owner decides the rest in person.
+- An agent can suspend or delete up to 20 users per hour by default. The owner decides the rest in person.
+- A failed approval can be retried. Maintenance resumes interrupted deletions and clears the audit history of identifiers before removing the user.
+- A successful session sign-out records `user.signed_out`. Revoking a connected client records `app.revoked` for each ended grant, without the token.
 - `userTools` never go to `mountA2A`. Names and emails in them were typed by strangers.
 
 Standard: `docs/STANDARD.md` §27.
@@ -145,7 +150,7 @@ Standard: `docs/STANDARD.md` §27.
 | 403 `reason: in_person` | a key or connected app tried what only the signed-in person may do |
 | 403 `reason: not_a_member` | the `Kit-Workspace` header names a workspace they left |
 | 403 `ACCOUNT_SUSPENDED`, `SIGN_UP_CLOSED` at sign-in | suspended, or sign-up is not open to them |
-| 409 deleting an account | they own a shared workspace with others: hand it over first |
+| 409 deleting an account | transfer or explicitly delete every shared workspace first, even as its only member |
 | 202 suspending or deleting a user | past the hourly limit: `GET /api/user-requests`, for the owner |
 | the app does not start | no `sendMail` on a public address, a short secret, or an `http` origin |
 
@@ -153,9 +158,11 @@ Standard: `docs/STANDARD.md` §27.
 
 Node (SQLite, PostgreSQL), Docker and Workers (D1, Hyperdrive), the same code. A signed-in request reads the session and the
 membership: two small queries. Copies of data are zipped in memory, up to 64 MB in the database, more with `files`.
-Changing `secret` signs everyone out. D1's region is chosen when the database is made: `wrangler d1 create --jurisdiction eu`.
+Run `accountsWork(app)` every five minutes. It builds queued exports outside the request, resumes interrupted deletions and retries failed mail without rebuilding the ZIP. A crash after sending can deliver the same link twice. Changing `secret` signs everyone out. D1's region is chosen when the database is made: `wrangler d1 create --jurisdiction eu`.
 
 ## Tests
+
+`featureGaps` compares workspace migrations with the privacy list and checks each tool against the product playbooks. The generated tests also verify the created item in the audit log and read it from a second account.
 
 `test/accounts-contract.ts` runs on SQLite, PostgreSQL and D1 (`test/accounts.test.ts`, `test/accounts-postgres.test.ts`,
 `test/workers/accounts.test.ts`). In an app, `test/signed-in.ts`: `const { app, signIn } = await usersApp()`, then

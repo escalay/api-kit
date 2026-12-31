@@ -9,6 +9,7 @@
  * registerAudit(app, { audit })                           // GET /api/audit, for admins
  * audit.describe(c, { reason: body.reason, changed: ['status'] })
  */
+import { createHash } from 'node:crypto'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import { and, desc, eq, gte, lt, or, type SQL } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
@@ -26,7 +27,7 @@ export { auditTools } from './tools.js'
 
 /** What an entry says beyond who and when. `action` names it; the rest is optional. */
 export type AuditDetail = { action: string; subject?: { type?: string; id?: string | null }; workspace?: string | null; changed?: string[]; reason?: string | null }
-export type AuditFilter = { workspace?: string; user?: string; action?: string; subject?: string; since?: string; before?: string; limit: number }
+export type AuditFilter = { workspace?: string; user?: string; app?: string; action?: string; subject?: string; since?: string; before?: string; limit: number }
 export type AuditOptions = {
   /** Days an entry is kept (default 365); older ones go at `prune()`. */
   retainDays?: number
@@ -43,30 +44,35 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 const DETAIL = 'kit:audit-detail'
 const RECORDED = 'kit:audited'
 
+const operatorId = (id: string) => id.includes('@') ? 'person_' + createHash('sha256').update(id.trim().toLowerCase()).digest('hex') : id
+const redact = (value: string) => value.replace(/[^\s@]+@[^\s@]+/g, '[email]')
+
 type Actor = Pick<AuditRow, 'actorKind' | 'actorId' | 'via' | 'app' | 'workspace'>
 
 /** Who a caller is in the log. @example actorOf({ kind: 'user', id: 'usr_1', via: 'web', … }) // { actorKind: 'user', actorId: 'usr_1', via: 'web', … } */
 export const actorOf = (caller: Caller | undefined): Actor => {
   if (!caller) return { actorKind: 'system', actorId: 'system', via: 'system', app: null, workspace: null }
   if (caller.kind === 'user') return { actorKind: 'user', actorId: caller.id, via: caller.via, app: caller.app ?? null, workspace: caller.workspace ?? null }
-  if (caller.kind === 'person') return { actorKind: 'person', actorId: caller.email, via: 'team', app: null, workspace: null }
-  if (caller.kind === 'agent') return { actorKind: 'agent', actorId: caller.owner, via: 'agent', app: caller.name, workspace: null }
-  return { actorKind: 'key', actorId: caller.name, via: 'key', app: null, workspace: null }
+  if (caller.kind === 'person') return { actorKind: 'person', actorId: operatorId(caller.email), via: 'team', app: null, workspace: null }
+  if (caller.kind === 'agent') return { actorKind: 'agent', actorId: operatorId(caller.owner), via: 'agent', app: caller.name, workspace: null }
+  return { actorKind: 'key', actorId: operatorId(caller.name), via: 'key', app: null, workspace: null }
 }
 
 export const createAudit = async (db: Db, { retainDays = 365, onEntry, onLost }: AuditOptions = {}) => {
   await migrate(db, 'audit', AUDIT_MIGRATIONS)
+  const listeners = new Set<NonNullable<AuditOptions['onEntry']>>()
+  if (onEntry) listeners.add(onEntry)
   const callerOf = (c: Context) => c.get('caller' as never) as Caller | undefined
 
   const store = async (actor: Actor, detail: AuditDetail, requestId: string | null) => {
     const row: AuditRow = {
-      id: newId('aud'), at: new Date().toISOString(), action: detail.action, ...actor,
+      id: newId('aud'), at: new Date().toISOString(), action: detail.action, ...actor, app: actor.app ? redact(actor.app) : null,
       workspace: detail.workspace === undefined ? actor.workspace : detail.workspace,
       subjectType: detail.subject?.type ?? subjectOf(detail.action), subjectId: detail.subject?.id ?? null,
-      changed: detail.changed ?? [], reason: detail.reason?.trim().slice(0, 500) || null, requestId,
+      changed: detail.changed ?? [], reason: redact(detail.reason?.trim() ?? '').slice(0, 500) || null, requestId,
     }
     await db.insert(auditLog).values(row)
-    await tellApp('onEntry', () => onEntry?.(row))
+    for (const listener of listeners) await tellApp('onEntry', () => listener(row))
     return row
   }
 
@@ -101,7 +107,8 @@ export const createAudit = async (db: Db, { retainDays = 365, onEntry, onLost }:
       if (!route) return
       const inPath = route.pattern.exec(path)!.slice(1).at(-1)
       // A new thing's id is the last segment of its Location
-      const id = inPath ?? c.res.headers.get('location')?.split('/').at(-1)
+      const created = c.res.status === 201 ? c.res.headers.get('location')?.split(/[?#]/)[0]?.split('/').filter(Boolean).at(-1) : undefined
+      const id = created ?? inPath
       const described = c.get(DETAIL as never) as Partial<AuditDetail> | undefined
       const action = described?.action ?? actionOf(route.operationId)
       const detail: AuditDetail = { ...described, action, subject: { type: subjectOf(action), id: id ? decodeURIComponent(id) : null, ...described?.subject } }
@@ -116,10 +123,11 @@ export const createAudit = async (db: Db, { retainDays = 365, onEntry, onLost }:
   }
 
   /** The newest first; `user` matches what they did and what was done to them. Asks for one more than `limit`. */
-  const list = ({ workspace, user, action, subject, since, before, limit }: AuditFilter) => {
+  const list = ({ workspace, user, app, action, subject, since, before, limit }: AuditFilter) => {
     const where: (SQL | undefined)[] = [
       workspace ? eq(auditLog.workspace, workspace) : undefined,
       user ? or(eq(auditLog.actorId, user), eq(auditLog.subjectId, user)) : undefined,
+      app ? eq(auditLog.app, app) : undefined,
       action ? eq(auditLog.action, action) : undefined,
       subject ? eq(auditLog.subjectId, subject) : undefined,
       since ? gte(auditLog.at, since) : undefined,
@@ -138,7 +146,12 @@ export const createAudit = async (db: Db, { retainDays = 365, onEntry, onLost }:
   /** Drops entries past their days. Call it on a schedule. */
   const prune = async () => { await db.delete(auditLog).where(lt(auditLog.at, new Date(Date.now() - retainDays * 86_400_000).toISOString())) }
 
-  return { record, recordFirst, describe, omit, writes, list, forgetUser, prune }
+  /** Subscribe after the app mounts its event feed. @example audit.onEntry(publish) */
+  const subscribe = (listener: NonNullable<AuditOptions['onEntry']>) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
+  return { record, recordFirst, describe, omit, writes, list, forgetUser, prune, onEntry: subscribe }
 }
 
 export type Audit = Awaited<ReturnType<typeof createAudit>>

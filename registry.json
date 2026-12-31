@@ -1433,13 +1433,18 @@
           "wire": {
             "requires": ["audit"],
             "scheduled": "await accountsWork(app)",
-            "files": ["src/accounts.ts", "test/signed-in.ts"],
+            "files": ["src/accounts.ts", "test/signed-in.ts", "test/workspace-features.test.ts"],
             "after": "Open /sign-in; locally the code is printed where the app runs. A feature of the users' own: `kit feature recipes --fields \"title:string\" --per-workspace`. src/accounts.ts says 'personal' or 'shared' workspaces.",
             "edits": [
               {
                 "file": "src/app.ts",
                 "import": "./accounts.js",
                 "names": ["openAccounts", "userPaths"]
+              },
+              {
+                "file": "src/features/catalog.ts",
+                "at": "kit:catalog",
+                "lines": ["  'sign-up': { title: 'New accounts', description: 'Let new users join under the current sign-up policy.' },"]
               },
               {
                 "file": "src/app.ts",
@@ -2152,6 +2157,27 @@
             "requires": ["accounts-client"],
             "files": ["web/lib/use-accounts.ts"]
           }
+        }
+      }
+    },
+    {
+      "name": "accounts-expo",
+      "type": "registry:item",
+      "title": "Expo accounts",
+      "description": "Use a native Apple or Google sheet and persist account sessions with Expo SecureStore.",
+      "registryDependencies": ["escalay/api-kit/accounts-react"],
+      "files": [
+        { "path": "src/browser/accounts-expo.ts", "type": "registry:file", "target": "~/src/kit/browser/accounts-expo.ts" },
+        { "path": "src/browser/README.md", "type": "registry:file", "target": "~/src/kit/browser/README.md" }
+      ],
+      "meta": {
+        "entry": true,
+        "web": true,
+        "standard": [27],
+        "layerOf": "accounts",
+        "wiring": {
+          "code": "Wire it",
+          "wire": { "requires": ["accounts-react"], "files": ["web/lib/accounts-expo.ts"] }
         }
       }
     },

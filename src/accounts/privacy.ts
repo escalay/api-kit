@@ -4,6 +4,7 @@
  */
 import { and, count, eq, ne, or, type SQL } from 'drizzle-orm'
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
+import type { Audit } from '../audit/index.js'
 import type { Db } from '../db/index.js'
 import type { AccountMail } from './mail.js'
 import { exportMail } from './mail.js'
@@ -53,7 +54,7 @@ const json = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(valu
 /** The name a column has on a row, which is not its name in SQL. */
 const propertyOf = (table: SQLiteTable, column: SQLiteColumn) => Object.entries(table).find(([, value]) => value === column)![0]
 
-export const createPrivacy = ({ db, repo, name, origin, personalData, files, sendMail }: { db: Db; repo: AccountsRepo; name: string; origin: string; personalData: () => PersonalData[]; files?: FileStore; sendMail: (mail: AccountMail) => Promise<void> }) => {
+export const createPrivacy = ({ db, repo, name, origin, personalData, files, sendMail, audit }: { audit?: Audit; db: Db; repo: AccountsRepo; name: string; origin: string; personalData: () => PersonalData[]; files?: FileStore; sendMail: (mail: AccountMail) => Promise<void> }) => {
   const rowsOf = (data: PersonalData, where: SQL | undefined) => db.select().from(data.table).where(where) as Promise<Record<string, unknown>[]>
   const keyOf = (id: string) => `account-exports/${id}.zip`
 
@@ -103,16 +104,33 @@ export const createPrivacy = ({ db, repo, name, origin, personalData, files, sen
         for (let at = 0, part = 0; at < zip.length; at += PART, part++) await repo.addExportPart(row.id, part, base64(zip.subarray(at, at + PART)))
       }
       const at = new Date()
-      await repo.updateExport(row.id, { state: 'ready', readyAt: at.toISOString(), expiresAt: new Date(at.getTime() + KEEP_DAYS * 86_400_000).toISOString(), bytes: zip.length })
+      const finished = await repo.finishExport(row, { state: 'ready', notifyAfter: new Date(0).toISOString(), readyAt: at.toISOString(), expiresAt: new Date(at.getTime() + KEEP_DAYS * 86_400_000).toISOString(), bytes: zip.length })
       // Deleted while it was made: the row went with them, so its file must too
       if (!(await repo.export(row.id))) { await removeFile(row); return true }
-      const user = await repo.user(row.userId)
-      if (user) await sendMail(exportMail(name, user.email, `${origin}/account-exports/${row.id}`)).catch((error) => console.error(`mail about export ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`))
+      if (finished) await audit?.record({ action: 'export.ready', subject: { type: 'user', id: row.userId } })
     } catch (error) {
       console.error(`export ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`)
-      await repo.updateExport(row.id, { state: 'failed' })
+      await repo.finishExport(row, { state: 'failed' })
     }
     return true
+  }
+
+  /** Retry delivery independently of archive creation, with a lease in case a worker stops. */
+  const notifyReady = async () => {
+    for (const row of await repo.pendingMail()) {
+      const lease = new Date(Date.now() + 15 * 60_000).toISOString()
+      if (!(await repo.moveMail(row.id, row.notifyAfter!, lease))) continue
+      const user = await repo.user(row.userId)
+      if (!user) continue
+      try {
+        await sendMail(exportMail(name, user.email, `${origin}/account-exports/${row.id}`))
+      } catch {
+        await repo.moveMail(row.id, lease, new Date(0).toISOString())
+        console.error(`Export notification ${row.id} will retry on the next maintenance pass`)
+        continue
+      }
+      await repo.moveMail(row.id, lease, null)
+    }
   }
 
   const readExport = async (row: UserExportRow) => {
@@ -152,7 +170,7 @@ export const createPrivacy = ({ db, repo, name, origin, personalData, files, sen
     for (const row of await repo.expiredExports()) { await removeFile(row); await repo.removeExport(row.id) }
   }
 
-  return { buildNext, readExport, removeFile, eraseWorkspace, unsign, countOf, dropExpired, tables: () => personalData().map((data) => getTableConfig(data.table).name) }
+  return { buildNext, notifyReady, readExport, removeFile, eraseWorkspace, unsign, countOf, dropExpired, tables: () => personalData().map((data) => getTableConfig(data.table).name) }
 }
 
 export type Privacy = ReturnType<typeof createPrivacy>

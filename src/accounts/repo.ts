@@ -20,6 +20,7 @@ export const accountsRepo = (db: Db) => {
     user: async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0],
     userByEmail: async (email: string) => (await db.select().from(users).where(eq(users.email, email.toLowerCase())))[0],
     updateUser: (id: string, change: Partial<typeof users.$inferInsert>) => db.update(users).set({ ...change, updatedAt: new Date() }).where(eq(users.id, id)),
+    deleting: () => db.select({ id: users.id }).from(users).where(eq(users.deleting, true)),
     removeUser: (id: string) => db.delete(users).where(eq(users.id, id)),
     /** The newest first; `q` matches part of an email or a name. Asks for one more than `limit`. */
     users: ({ q, status, before, limit }: { q?: string; status?: 'active' | 'suspended'; before?: string; limit: number }) => {
@@ -96,7 +97,7 @@ export const accountsRepo = (db: Db) => {
     apps: (userId: string) => db.select({ app: userApps, workspace: workspaces.name }).from(userApps).innerJoin(workspaces, eq(workspaces.id, userApps.workspaceId)).where(eq(userApps.userId, userId)).orderBy(desc(userApps.createdAt)),
     grantsOf: async (where: { userId?: string; workspaceId?: string }) => (await db.select({ grant: userApps.grantId }).from(userApps).where(and(where.userId ? eq(userApps.userId, where.userId) : undefined, where.workspaceId ? eq(userApps.workspaceId, where.workspaceId) : undefined))).map((row) => row.grant),
     addApp: (row: UserAppRow) => db.insert(userApps).values(row).onConflictDoNothing(),
-    removeApps: (where: { grantId?: string; clientId?: string }) => db.delete(userApps).where(where.grantId ? eq(userApps.grantId, where.grantId) : eq(userApps.clientId, where.clientId!)),
+    removeApps: (where: { grantId?: string; clientId?: string }) => db.delete(userApps).where(where.grantId ? eq(userApps.grantId, where.grantId) : eq(userApps.clientId, where.clientId!)).returning(),
     /** The app a grant is, with its user and their place in its workspace, as they are now. */
     appByGrant: async (grantId: string) => {
       const row = (await db.select({ app: userApps, user: users, role: workspaceMembers.role }).from(userApps).innerJoin(users, eq(users.id, userApps.userId)).innerJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, userApps.workspaceId), eq(workspaceMembers.userId, userApps.userId))).where(eq(userApps.grantId, grantId)))[0]
@@ -119,13 +120,18 @@ export const accountsRepo = (db: Db) => {
     exports: (userId: string) => db.select().from(userExports).where(eq(userExports.userId, userId)).orderBy(desc(userExports.id)),
     export: async (id: string) => (await db.select().from(userExports).where(eq(userExports.id, id)))[0],
     addExport: async (userId: string) => {
-      const row: UserExportRow = { id: newId('exp'), userId, state: 'waiting', createdAt: now(), startedAt: null, readyAt: null, expiresAt: null, bytes: null }
-      await db.insert(userExports).values(row)
-      return row
+      const row: UserExportRow = { id: newId('exp'), userId, state: 'waiting', createdAt: now(), startedAt: null, readyAt: null, notifyAfter: null, expiresAt: null, bytes: null }
+      return (await db.insert(userExports).values(row).onConflictDoNothing().returning())[0]
     },
-    updateExport: (id: string, change: Partial<UserExportRow>) => db.update(userExports).set(change).where(eq(userExports.id, id)),
+    finishExport: async (row: UserExportRow, change: Partial<UserExportRow>) => (await db.update(userExports).set(change).where(and(
+      eq(userExports.id, row.id), eq(userExports.state, 'running'), eq(userExports.startedAt, row.startedAt!),
+    )).returning({ id: userExports.id })).length === 1,
+    pendingMail: () => db.select().from(userExports).where(and(eq(userExports.state, 'ready'), gt(userExports.expiresAt, now()), lt(userExports.notifyAfter, now()))),
+    moveMail: async (id: string, before: string, after: string | null) => (await db.update(userExports).set({ notifyAfter: after }).where(and(
+      eq(userExports.id, id), eq(userExports.notifyAfter, before),
+    )).returning({ id: userExports.id })).length === 1,
     removeExport: (id: string) => db.delete(userExports).where(eq(userExports.id, id)),
-    /** Takes the oldest waiting export, or one whose worker died a quarter of an hour ago. One statement: two workers never take the same. */
+    /** Takes the oldest waiting export, or one whose worker died a quarter of an hour ago. The conditional update awards the claim to one worker. */
     claimExport: async () => {
       const free = or(eq(userExports.state, 'waiting'), and(eq(userExports.state, 'running'), lt(userExports.startedAt, new Date(Date.now() - HOUR / 4).toISOString())))
       const [next] = await db.select({ id: userExports.id }).from(userExports).where(free).orderBy(asc(userExports.id)).limit(1)
@@ -138,14 +144,20 @@ export const accountsRepo = (db: Db) => {
     removeExportParts: (exportId: string) => db.delete(userExportParts).where(eq(userExportParts.exportId, exportId)),
 
     requests: () => db.select({ request: userRequests, email: users.email, name: users.name }).from(userRequests).innerJoin(users, eq(users.id, userRequests.userId)).orderBy(asc(userRequests.id)),
-    addRequest: async (row: Omit<UserRequestRow, 'id' | 'createdAt'>) => {
+    addRequest: async (row: Omit<UserRequestRow, 'id' | 'createdAt' | 'claimedAt'>) => {
       const waiting = (await db.select().from(userRequests).where(and(eq(userRequests.userId, row.userId), eq(userRequests.action, row.action))))[0]
       if (waiting) return waiting
       const made = { ...row, id: newId('req'), createdAt: now() }
       await db.insert(userRequests).values(made)
       return made
     },
-    takeRequest: async (id: string) => (await db.delete(userRequests).where(eq(userRequests.id, id)).returning())[0],
+    claimRequest: async (id: string) => (await db.update(userRequests).set({ claimedAt: now() }).where(and(
+      eq(userRequests.id, id), or(isNull(userRequests.claimedAt), lt(userRequests.claimedAt, new Date(Date.now() - HOUR / 4).toISOString())),
+    )).returning())[0],
+    finishRequest: (id: string, claimedAt: string, done: boolean) => {
+      const owned = and(eq(userRequests.id, id), eq(userRequests.claimedAt, claimedAt))
+      return done ? db.delete(userRequests).where(owned) : db.update(userRequests).set({ claimedAt: null }).where(owned)
+    },
 
     /** Drops what expired: sessions, codes, invites, keys and old rate windows. */
     sweep: async () => {

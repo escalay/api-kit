@@ -26,6 +26,20 @@ run('pnpm', ['pack', '--pack-destination', parent], fileURLToPath(new URL('..', 
 const archive = readdirSync(parent).find((file) => file.endsWith('.tgz'))
 process.env.pnpm_config_overrides = JSON.stringify({ '@escalay/kit': 'file:' + join(parent, archive) })
 const kit = (app, ...args) => run('pnpm', ['exec', 'kit', ...args], app)
+// Exercise the published starter's markers and ownership rules against the packed candidate.
+const existing = join(parent, 'existing-app')
+run('npm', ['exec', '--yes', '--package=@escalay/kit@1.50.1', '--', 'kit', 'init', 'existing-app', '--runtime', 'node', '--no-install', '--no-git'], parent)
+const existingNotes = join(existing, 'src/features/notes/schema.ts')
+const originalNotes = readFileSync(existingNotes, 'utf8')
+const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+run('pnpm', ['add', '-DE', '@escalay/kit@' + version], existing)
+kit(existing, 'update')
+kit(existing, 'add', 'accounts', '--wire', '--install')
+kit(existing, 'feature', 'articles', '--per-workspace')
+assert.equal(readFileSync(existingNotes, 'utf8'), originalNotes)
+run('pnpm', ['format'], existing)
+run('pnpm', ['gate'], existing)
+console.log('Verified a 1.50.1 app with existing notes and new workspace articles')
 const RESVG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).devDependencies['@resvg/resvg-js']
 const check = (name, preset, more = [], { brand = false } = {}) => {
   const app = join(parent, name)

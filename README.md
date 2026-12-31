@@ -169,6 +169,7 @@ the parts depend on each other, and which parts a goal takes, in the order they 
 | `sharing-ui` | Browser, React + shadcn: SharePanel (one space's invite form with the owner page's choices, a new invite's code shown once, the invites out and the members), InvitesOut and Members over sharing-react | [browser](src/browser/README.md) |
 | `accounts-client` | Browser and phone, no framework: who is signed in, signing in and out, the user's account, workspaces and members, and the admin's users (createAccountsClient); the session is an HttpOnly cookie in a browser and a token in the storage given on a phone; AccountsError carries a reason to branch on and a message to show | [browser](src/browser/README.md) |
 | `accounts-react` | Browser and Expo, React: AccountsProvider, SignedIn and SignedOut, and headless hooks over accounts-client (useSignIn, useUser, useTerms, useWorkspaces, useMembers, useSessions, useConnectedApps, useApiKeys, useConsents, useExport, useDeleteAccount, useAudit, useAdminUsers, useUserRequests) | [browser](src/browser/README.md) |
+| `accounts-expo` | Use a native Apple or Google sheet and persist account sessions with Expo SecureStore. | [browser](src/browser/README.md) |
 | `accounts-ui` | Browser, React + shadcn: SignInForm, TermsForm, AccountPanel (devices, connected apps, keys, choices, a copy of your data, deleting the account), WorkspacePanel (people and invites) and UsersPanel (the app's users, for whoever runs it) over accounts-react | [browser](src/browser/README.md) |
 | `boards-client` | Browser, no framework: a typed client for the board routes | [browser](src/browser/README.md) |
 | `boards-react` | Browser, React: useBoards, useItemBoards over boards-client (headless) | [browser](src/browser/README.md) |
@@ -252,6 +253,10 @@ owner can also approve an app at a space, list and remove members, and invite on
 ```bash
 pnpm exec kit add sharing --dir src/kit --install
 ```
+
+## Customer accounts
+
+The [accounts guide](docs/accounts.md) covers sign-up, personal and shared workspaces, CLI and MCP approval, account recovery and adopting the parts in an existing app.
 
 ## Using it with agents
 

@@ -179,7 +179,9 @@ for `bad_request` an `errors` list of `{ in, path, message }`.
   needs no such check, since no other site can make a browser send it.
 - **Users connect their own apps** on the same OAuth pages (the oauth part's `users`, asked when `owner` is null), by code,
   device or claim. The approver is `userApprover(id)` (`user:<id>`), `admin` is dropped from what they grant, and a request
-  for `admin` alone is refused. `users.ofGrant` answers the user as they are now on every request: null (they left, or
+  for `admin` alone is refused. On the kit's browser, device and agent claim pages, customer access starts
+  read-only. Only a deliberate choice can grant requested writes. Refuse write-only requests without that choice.
+  Keep approved scopes and workspace on renewal. Existing grants keep their original approvals. `users.ofGrant` answers the user as they are now on every request: null (they left, or
   removed the app) is a 401, as is any such token in an app without `users`.
 - **Who changed access is on the record:** `registerPeople` takes `onTeamChange` (each person or domain added, its
   role changed, or removed: `who`, the role `from` and `to`, `by`, and for a person added `notify`, false when the
@@ -1028,14 +1030,25 @@ For an app strangers sign up to (the `accounts` part). `people` is the owner's o
   address in a store every instance shares. Asking for a code answers the same for every address. A browser gets an
   `HttpOnly` cookie and never the token in an answer.
 - **Their data is theirs.** Each table with something of a user's is in `personalData` from its first day: a copy of it
-  all, and deleting the account, read the same list. Consents start as no, with their version and time.
+  all, and deleting the account, read the same list. Every owner must transfer or explicitly delete each shared
+  workspace first, even if they are the only member. A deletion preview lists the same blockers as deletion. Consents start as no, with their version and time.
 - **Whoever runs the app** sees accounts, never what users made. Suspending and deleting by keys and agents is limited
-  per hour, and the rest waits for the owner in person.
+  per hour, and the rest waits for the owner in person. A failed approval stays pending. Interrupted account
+  cleanup resumes on the next maintenance pass.
+- One active export per user. Scheduled maintenance builds the archive and retries its notification separately.
+
+- A generated workspace feature ships a linked playbook. Its tests exercise two workspaces and verify the audit
+  subject. Check each declared table against the privacy list and each tool against the playbooks in the app gate.
+  Account-enabled SDK snapshots must include the same account routes and tools as the deployed app.
+
+- Native clients use the platform sign-in sheet and store the returned app session in SecureStore. Cancelling
+  the sheet leaves the current account unchanged. Check restart, export and deletion with both native platforms.
 
 ## 28. The audit log
 
 - **Every successful change is recorded** from its route's `operationId`, with who, from where and in which workspace. Reads
-  and refusals are not.
+  are skipped except for operator views of an account. Refusals are skipped. A creation with a Location records
+  the new resource, including when its parent is in the request path.
 - **Ids and field names, never values.** The log must not be a second copy of the data. Someone who is deleted becomes
   `deleted` in it.
 - **A change that must not happen unrecorded** (deleting a user) is recorded before it is made.

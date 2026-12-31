@@ -114,7 +114,7 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       const sam = await at.signIn(mail('sam'))
       await note(at, sam.phone, 'First')
       const { key } = await json<{ key: string }>(at.call('POST', '/api/account/keys', sam.web, { name: 'ci', scopes: ['read', 'write'] }))
-      const { tokens } = await at.connect(sam.web)
+      const { tokens } = await at.connect(sam.web, { access: 'write' })
       const doors = { phone: sam.phone, web: sam.web, key: { authorization: `Bearer ${key}` }, app: { authorization: `Bearer ${tokens!.access_token}` } }
       for (const [door, headers] of Object.entries(doors)) expect([door, await titles(at, headers)]).toEqual([door, ['First']])
       expect(await at.tool(tokens!.access_token, 'create_note', { title: 'From an app' })).toBe('Saved From an app')
@@ -160,6 +160,43 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
   })
 
   describe('devices, keys and connected apps', () => {
+    it('starts a new connection read-only and names the requested change before enabling it', async () => {
+      const at = await open()
+      const person = await at.signIn(mail('confirm'))
+      expect(await (await at.call('GET', '/auth.md')).text()).toContain('read-only')
+      const { tokens } = await at.connect(person.web)
+      expect(tokens?.scope).toBe('read')
+      const response = await at.call('POST', '/api/notes', { authorization: 'Bearer ' + tokens!.access_token }, { title: 'Unapproved' })
+      expect(response.status).toBe(403)
+      expect(response.headers.get('www-authenticate')).toContain('scope="write"')
+      const { tokens: allowed } = await at.connect(person.web, { access: 'write' })
+      expect(allowed?.scope).toBe('read write')
+      expect(await at.tool(allowed!.access_token, 'create_note', { title: 'Approved' })).toBe('Saved Approved')
+      expect(await titles(at, person.phone)).toEqual(['Approved'])
+    })
+
+    it('keeps the approved workspace and scope when a claimed agent reconnects', async () => {
+      const at = await open()
+      const { id, ben } = await studio(at)
+      for (const access of ['', 'write']) {
+        const registered = await json<{ claim_token: string; claim: { verification_uri: string; user_code: string } }>(
+          at.call('POST', '/agent/identity', {}, { type: 'service_auth', login_hint: ben.email, client_name: 'Studio helper' }),
+        )
+        const url = new URL(registered.claim.verification_uri)
+        const screen = await at.call('GET', url.pathname + url.search, ben.web)
+        const html = await screen.text()
+        expect(html).toContain('choice.workspace')
+        expect(html).toMatch(/name="access"[^>]*><option value="read"/)
+        const approved = await at.post('/oauth/claim', { claim_attempt_token: url.searchParams.get('claim_attempt_token')!, user_code: registered.claim.user_code, 'choice.workspace': id, access }, ben.web)
+        expect(approved.status).toBe(200)
+        const issued = await json<{ scope: string; identity_assertion: string }>(at.post('/oauth/token', { grant_type: 'urn:workos:agent-auth:grant-type:claim', claim_token: registered.claim_token }))
+        expect(issued.scope).toBe(access ? 'read write' : 'read')
+        const next = await json<{ scope: string; access_token: string }>(at.post('/oauth/token', { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: issued.identity_assertion }))
+        expect(next.scope).toBe(issued.scope)
+        expect(await json(at.call('GET', '/api/account', { authorization: 'Bearer ' + next.access_token }))).toMatchObject({ workspace: { id } })
+      }
+    })
+
     it('are listed, and stop at once when ended', async () => {
       const at = await open()
       const sam = await at.signIn(mail('sam'))
@@ -257,6 +294,29 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
   })
 
   describe('a person’s data', () => {
+    it('accepts one active export and retries only the notification after restart', async () => {
+      const at = await open()
+      const sam = await at.signIn(mail('copies'))
+      const request = () => at.call('POST', '/api/account/exports', sam.phone)
+      const answers = await Promise.all([request(), request()])
+      expect(answers.map(only).sort()).toEqual([202, 409])
+      const { id } = await json<Card>(answers.find((answer) => answer.status === 202)!)
+      let attempts = 0
+      const offline = await notesApp(at.db, { sendMail: async () => { attempts++; throw new Error('offline') } })
+      await offline.accounts.work()
+      expect(attempts).toBe(1)
+      const file = () => at.call('GET', '/api/account/exports/' + id + '/file', sam.phone)
+      const first = await (await file()).arrayBuffer()
+      expect(first.byteLength).toBeGreaterThan(100)
+      const recovered = await notesApp(at.db)
+      await Promise.all([recovered.accounts.work(), at.accounts.work()])
+      await recovered.accounts.work()
+      const delivered = [...recovered.mails, ...at.mails].filter((one) => one.text.includes('/account-exports/' + id))
+      expect(delivered).toHaveLength(1)
+      expect(await (await file()).arrayBuffer()).toEqual(first)
+      expect(await at.logged('&user=' + sam.id + '&action=export.ready')).toHaveLength(1)
+    })
+
     it('is exported whole, in the background, for them alone', async () => {
       const at = await open()
       const { ana, ben, inside } = await studio(at)
@@ -329,6 +389,19 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect(only(await at.call('DELETE', '/api/account', sam.phone))).toBe(204)
     })
 
+    it('finishes interrupted anonymization on the next maintenance pass', async () => {
+      const at = await open()
+      const person = await at.signIn(mail('interrupted'))
+      const forget = at.audit.forgetUser
+      at.audit.forgetUser = async () => { throw new Error('audit unavailable') }
+      expect(only(await at.call('DELETE', '/api/account', person.phone))).toBe(500)
+      at.audit.forgetUser = forget
+      const restarted = await notesApp(at.db)
+      await restarted.accounts.work()
+      expect(await restarted.logged('&user=' + person.id)).toEqual([])
+      expect(only(await restarted.call('GET', '/api/users/' + person.id, restarted.admin))).toBe(404)
+    })
+
     it('comes with their consent: terms before anything else, choices that start as no', async () => {
       const at = await open({ terms: { version: '2', url: '/terms' }, consents: { research: { title: 'Help improve Notes' } } })
       const sam = await at.signIn(mail('sam'))
@@ -368,6 +441,22 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect((await at.logged(`&action=user.suspended&subject=${sam.id}`))[0]).toMatchObject({ actor: { kind: 'key', id: 'ops' }, reason: 'Card fraud report' })
     })
 
+    it('keeps a sole owner’s shared workspace until they explicitly remove it', async () => {
+      const at = await open()
+      const sam = await at.signIn(mail('sam'))
+      const { id } = await json<Card>(at.call('POST', '/api/workspaces', sam.phone, { name: 'Studio' }))
+      const inside = { ...sam.phone, 'kit-workspace': id }
+      await note(at, inside, 'Keep me')
+      for (const preview of [await at.call('GET', '/api/account/deletion', sam.phone), await at.call('DELETE', `/api/users/${sam.id}?dryRun=true`, at.admin)]) {
+        expect(await preview.json()).toMatchObject({ possible: false, blockedBy: [{ id, members: 1 }] })
+      }
+      expect(only(await at.call('DELETE', '/api/account', sam.phone))).toBe(409)
+      expect(only(await at.call('DELETE', `/api/users/${sam.id}?deleteShared=true`, at.admin))).toBe(400)
+      expect(await titles(at, inside)).toEqual(['Keep me'])
+      expect(only(await at.call('DELETE', `/api/workspaces/${id}`, sam.phone))).toBe(204)
+      expect(only(await at.call('DELETE', '/api/account', sam.phone))).toBe(204)
+    })
+
     it('says what deleting would do before it does it', async () => {
       const at = await open()
       const { ana } = await studio(at)
@@ -376,8 +465,8 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect(dry).toMatchObject({ possible: false, holds: [{ name: 'notes', removed: 1, unsigned: 0 }] })
       expect(only(await at.call('GET', '/api/notes', ana.phone))).toBe(200)
       expect(only(await at.call('DELETE', `/api/users/${ana.id}`, at.admin))).toBe(409)
-      expect(only(await at.call('DELETE', `/api/users/${ana.id}?deleteShared=true`, at.admin))).toBe(204)
-      expect(await at.db.select().from(users).where(eq(users.id, ana.id))).toEqual([])
+      expect(only(await at.call('DELETE', `/api/users/${ana.id}?deleteShared=true`, at.admin))).toBe(400)
+      expect(await titles(at, ana.phone)).toEqual(['Mine'])
     })
 
     it('holds a key or an agent past the hourly limit, for the owner alone to approve', async () => {
@@ -401,6 +490,20 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect(await at.db.select().from(users).where(eq(users.id, one.id))).toHaveLength(1)
     })
 
+    it('keeps an approval retriable if the audit store fails', async () => {
+      const at = await open({ hourlyLimit: 0 })
+      const person = await at.signIn(mail('pending'))
+      const held = await json<{ request: string }>(at.call('PATCH', '/api/users/' + person.id, at.admin, { suspended: true, reason: 'Spam' }))
+      const approve = () => at.call('POST', '/api/user-requests/' + held.request, at.owner, { approve: true })
+      const record = at.audit.recordFirst
+      at.audit.recordFirst = async () => { throw new Error('audit unavailable') }
+      expect(only(await approve())).toBe(500)
+      at.audit.recordFirst = record
+      expect(only(await approve())).toBe(204)
+      expect(only(await approve())).toBe(404)
+      expect(await json(at.call('GET', '/api/users/' + person.id, at.admin))).toMatchObject({ suspended: true })
+    })
+
     it('sends a user their data without showing it to whoever asked', async () => {
       const at = await open()
       const sam = await at.signIn(mail('sam'))
@@ -416,7 +519,7 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
     it('records every change by itself, with who, how and where; reads and refusals leave nothing', async () => {
       const at = await open()
       const { id, ana, ben, inside } = await studio(at)
-      const { tokens } = await at.connect(ben.web, { 'choice.workspace': id })
+      const { tokens } = await at.connect(ben.web, { 'choice.workspace': id, access: 'write' })
       await at.tool(tokens!.access_token, 'create_note', { title: 'Hello' })
       const { id: noteId } = await note(at, inside(ana), 'Bye')
       await at.call('DELETE', `/api/notes/${noteId}`, inside(ana))

@@ -29,6 +29,12 @@ A new feature: `pnpm exec kit feature <plural-name> --fields "name:string minute
 `notes` sample): `pnpm exec kit feature --remove notes` (its folder, its lines in `src/features/index.ts` and
 `catalog.ts`), then on Workers `pnpm migrations` (it removes the feature's files). A PATCH schema never takes `.default()`: it would overwrite what a PATCH leaves out.
 
+## Customer-owned data
+
+For customer accounts follow the `api-kit-accounts` skill. Wire `accounts` or `accounts-ui` and generate new features with
+`pnpm exec kit feature recipes --per-workspace`. Review the generated playbook, privacy list and two-user tests.
+Existing features need a reviewed data migration. Run `pnpm guide` and regenerate SDK types when installed, then run the gate.
+
 ## Try it
 
 Every route but discovery wants a key. `pnpm exec kit key` prints one and its `API_KEYS=` line (the app keeps only

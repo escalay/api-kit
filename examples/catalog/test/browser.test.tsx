@@ -2,11 +2,20 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { App } from '../web/App.js'
+import { createExpoAccountsClient } from '../web/kit/browser/accounts-expo'
 import { createApp } from '../src/app.js'
 import { openDb, hashApiKey, parseApiKeys } from '../src/kit/index.js'
 import { scenarios } from './scenarios.js'
 
 const check = scenarios('browser')
+check(['accounts-expo'], 'cancels the native provider before opening a session', async () => {
+  const client = createExpoAccountsClient({
+    url: 'https://catalog.test',
+    storage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} },
+    google: { signIn: async () => ({ type: 'cancelled' }) },
+  })
+  await expect(client.signInWith('google')).rejects.toMatchObject({ reason: 'cancelled' })
+})
 const mails: { subject: string }[] = []
 beforeEach(async () => {
   const publicOrigin = 'http://localhost:4400'

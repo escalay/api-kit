@@ -124,6 +124,9 @@ from an example goes in `expect` with its status, so the exception is written do
 
 ## Checks
 
+For workspace data verify `featureGaps`, the generated product playbook, the audit subject after each write and
+the second user's view. The kit supplies `workspaceId`, `createdBy` and any parent ID. Keep them out of `--fields`.
+
 | Rule | Verified by |
 |---|---|
 | Every route is documented to the standard | `lintOpenApi(doc)` returns `[]` in `test/api.test.ts` |

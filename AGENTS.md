@@ -50,7 +50,7 @@ Every part is a folder under `src/`. A feature with routes and data keeps the on
 | `test/sharing.test.ts`, `sharing-owner`, `sharing-grants`, `sharing-signin`, `sharing-members`, `sharing-app` | the sharing part: its tables, states, secrets and races, every by-id statement at another space; who may share, invites, the same 404; grants, `accepts` and `onRevoke` (`test/sharing-grants-contract.ts`, on node:sqlite and, in `test/workers/sharing.test.ts`, on D1); the sign-in ladder and pages, the code's limits, the owner's page; members, `sweep`, `forget`; §23 end to end over `test/sharing-fixture.ts` |
 | `test/users.test.ts` | users of the app (`auth.users`, on node and in workerd): one user through a cookie, a phone, a key and a connected app; 403 off their paths; never `admin` by code, refresh or device; a gone user's token |
 | `test/accounts-contract.ts`, run by `test/accounts.test.ts`, `accounts-postgres`, `workers/accounts` | accounts and the audit log on SQLite, PostgreSQL (`PG_TEST_URL`) and D1, over `test/accounts-fixture.ts` (a notes app with browsers, phones and agents): sign-in and how often it may be tried, no reach across workspaces, connected apps, invites, suspension, copies, deletion and what it leaves |
-| `test/accounts-client.test.ts`, `test/accounts-react.test.tsx` | the accounts client as a browser and a phone, and the hooks, against the real routes |
+| `test/accounts-client.test.ts`, `test/accounts-react.test.tsx`, `test/accounts-expo.test.ts` | browser, hooks, Expo provider adapters and restart checks. Verify providers in a native development build. |
 | `test/accounts-app.test.mjs` | a new app given accounts and per-workspace features, passing its own tests on Node and in workerd |
 | `test/license.test.ts` | license keys: made, minted and verified by `kit license`, checked by `verifyLicense` (tampered, expired, foreign product, another deployment), paid features off without one, their 403 and 409 |
 | `test/switches.test.ts` | feature switches: the catalog's checks, the 403 and its order after auth and before validation, needs and dry runs, per person and key, `FEATURES_OFF`, old names, the cache, a flag service in front of the database, routes and tools |
@@ -79,6 +79,11 @@ for a look at the kit on Workers by hand)
 
 Generate a PostgreSQL starter with `init --database postgres`. Node takes a database URL, Workers use Hyperdrive in deployment.
 Check `kit update --help` before scripted upgrades. Version 1.46.1 ignores preview flags.
+
+## Customer accounts
+
+See [the accounts guide](docs/accounts.md) for workspace ownership, integration checks and existing app adoption.
+`test/fixtures/accounts-cli.mjs` runs inside a generated app. `scripts/starter-check.mjs` also upgrades a published 1.50.1 app.
 
 ## Using it from another repo
 

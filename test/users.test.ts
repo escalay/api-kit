@@ -123,13 +123,13 @@ describe('a user approving an app', () => {
     const { app, get, connect } = await setup()
     const { tokens, page } = await connect('sid=ses.ana', 'read write admin')
     expect(page.status).toBe(302)
-    expect(tokens!.scope).toBe('read write')
+    expect(tokens!.scope).toBe('read')
     expect(await (await get('/api/notes', bearer(tokens!.access_token))).json()).toMatchObject({ admin: false })
     const alone = await connect('sid=ses.ana', 'admin')
     expect(alone.tokens).toBeNull()
     expect(alone.html).toContain('not admin')
     const again = await app.request(`${ORIGIN}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens!.refresh_token!, client_id: JSON.parse(atob(tokens!.access_token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))).client_id }).toString() })
-    expect(((await again.json()) as { scope: string }).scope).toBe('read write')
+    expect(((await again.json()) as { scope: string }).scope).toBe('read')
   })
 
   it('still lets the owner grant admin', async () => {
@@ -156,10 +156,18 @@ describe('a user approving an app', () => {
     const signedIn = { cookie: 'sid=ses.ana', 'sec-fetch-site': 'same-origin' }
     const device = await start('read write admin')
     const shown = await app.request(`${ORIGIN}/oauth/device?user_code=${device.user_code}`, { headers: { cookie: 'sid=ses.ana' } })
-    expect(await shown.text()).toContain('ana@example.com')
+    const formHtml = await shown.text()
+    expect(formHtml).toContain('ana@example.com')
+    expect(formHtml).toMatch(/name="access"[^>]*><option value="read"/)
     expect((await form('/oauth/device', { user_code: device.user_code, decision: 'allow' }, signedIn)).status).toBe(200)
     const tokens = (await (await form('/oauth/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: device.device_code, client_id: client.client_id })).json()) as { access_token: string; scope: string }
-    expect(tokens.scope).toBe('read write')
+    expect(tokens.scope).toBe('read')
+    const explicit = await start('read write admin')
+    expect((await form('/oauth/device', { user_code: explicit.user_code, decision: 'allow', access: 'write' }, signedIn)).status).toBe(200)
+    const granted = await form('/oauth/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: explicit.device_code, client_id: client.client_id })
+    expect(await granted.json()).toMatchObject({ scope: 'read write' })
+    const writeOnly = await start('write')
+    expect((await form('/oauth/device', { user_code: writeOnly.user_code, decision: 'allow' }, signedIn)).status).toBe(403)
     expect(await (await get('/api/notes', bearer(tokens.access_token))).json()).toMatchObject({ rowsOf: 'usr_ana', caller: { via: 'connected_app', app: 'Notes CLI' } })
     expect((await form('/oauth/device', { user_code: (await start('admin')).user_code, decision: 'allow' }, signedIn)).status).toBe(403)
   })
@@ -205,6 +213,20 @@ describe('what a user chooses as they approve', () => {
     const cookie = [headers.cookie, ...page.headers.getSetCookie().map((line) => line.split(';')[0])].filter(Boolean).join('; ')
     return at.request('/oauth/authorize', { method: 'POST', headers: { ...headers, cookie, 'sec-fetch-site': 'same-origin', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ticket, decision: 'allow', ...fields }).toString() })
   } })
+
+  it('defaults new approvals to read and preserves explicit write access across refresh', async () => {
+    const at = await app()
+    for (const access of ['', 'read', 'unknown', 'write']) {
+      const { tokens } = await approve(at.app, { cookie: 'sid=ses.ana' }, access ? { access } : {})
+      const scope = access === 'write' ? 'read write' : 'read'
+      expect(tokens?.scope).toBe(scope)
+      const renewed = await at.app.request('/oauth/token', {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens!.refresh_token! }).toString(),
+      })
+      expect(await renewed.json()).toMatchObject({ scope })
+    }
+  })
 
   it('reaches the users’ own onGrant, and may give the app less than it asked for', async () => {
     const at = await app()

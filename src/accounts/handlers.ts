@@ -37,10 +37,8 @@ export type HandlerConfig = {
   sendMail: SendMail
   /** Ends OAuth grants, once the app's OAuth server is known. */
   endGrants: (grants: string[]) => Promise<void>
-  removeUser: (id: string, options?: { deleteShared?: boolean; first?: () => Promise<void> }) => Promise<void>
+  removeUser: (id: string, options?: { first?: () => Promise<void> }) => Promise<void>
   ownedShared: (id: string) => Promise<{ id: string; name: string; members: number }[]>
-  /** Works on what waits (exports), after the answer where the runtime allows it. */
-  kick: (c: Context) => void
 }
 
 const callerOf = (c: Context) => c.get('caller' as never) as Caller | undefined
@@ -83,7 +81,7 @@ export const accountHandlers = (config: HandlerConfig) => {
   }
 
   const deletionOf = async (c: Context, id: string, self: string) => {
-    const blockedBy = (await config.ownedShared(id)).filter((one) => one.members > 1)
+    const blockedBy = await config.ownedShared(id)
     return { possible: !blockedBy.length, blockedBy, holds: await privacy.countOf(id), _links: linksOf(originOf(c), { self }) }
   }
   const deletion: RouteHandler<AccountRoutes['deletion']> = async (c) => c.json(await deletionOf(c, requireSession(c).id, '/api/account/deletion'), 200, NO_STORE)
@@ -173,15 +171,14 @@ export const accountHandlers = (config: HandlerConfig) => {
   const exportCard = (row: UserExportRow) => ({ id: row.id, state: row.state, requestedAt: row.createdAt, readyAt: row.readyAt, expiresAt: row.expiresAt, bytes: row.bytes })
   const exportWithLinks = (c: Context, row: UserExportRow) => ({ ...exportCard(row), _links: linksOf(originOf(c), { self: '/api/account/exports', file: row.state === 'ready' ? `/api/account/exports/${row.id}/file` : null }) })
   /** One at a time: a second ask while one is being made is told so. */
-  const startFor = async (c: Context, userId: string) => {
-    if ((await repo.exports(userId)).some((row) => row.state === 'waiting' || row.state === 'running')) throw new ProblemError('conflict', { detail: 'A copy is being made already: a mail says when it is ready.' })
+  const startFor = async (userId: string) => {
     const row = await repo.addExport(userId)
-    config.kick(c)
+    if (!row) throw new ProblemError('conflict', { detail: 'A copy is being made already: a mail says when it is ready.' })
     return row
   }
   const exports: RouteHandler<AccountRoutes['exports']> = async (c) => c.json(list(c, '/api/account/exports', 'exports', (await repo.exports(requireSession(c).id)).map((row) => exportWithLinks(c, row))), 200, NO_STORE)
   const startExport: RouteHandler<AccountRoutes['startExport']> = async (c) => {
-    const row = await startFor(c, requireSession(c).id)
+    const row = await startFor(requireSession(c).id)
     describe(c, { action: 'export.requested', subject: { id: row.id } })
     return c.json(exportWithLinks(c, row), 202, NO_STORE)
   }
@@ -372,6 +369,7 @@ export const accountHandlers = (config: HandlerConfig) => {
     const { suspended, reason = null } = c.req.valid('json')
     const row = await repo.user(id)
     if (!row) throw missing(id)
+    if (row.deleting) throw new ProblemError('conflict', { detail: 'Deletion is in progress.' })
     if (suspended && !reason) throw new ProblemError('bad_request', { detail: 'Say why in `reason`: it is kept in the audit log, and whoever restores them needs it.' })
     if (suspended !== Boolean(row.suspendedAt)) {
       const held = suspended ? await heldFor(caller, 'suspend', id, reason) : null
@@ -393,26 +391,25 @@ export const accountHandlers = (config: HandlerConfig) => {
   const removeUser: RouteHandler<UserRoutes['remove']> = async (c) => {
     const caller = operator(c)
     const { id } = c.req.valid('param')
-    const { dryRun, deleteShared } = c.req.valid('query')
+    const { dryRun } = c.req.valid('query')
     if (!(await repo.user(id))) throw missing(id)
     if (dryRun === 'true') { audit?.omit(c); return c.json(await deletionOf(c, id, `/api/users/${id}`), 200, NO_STORE) }
     // Before the limit counts it: one that can't go through anyway takes no place
-    if (deleteShared !== 'true') await assertFree(id)
-    // The owner approves a deletion as it was asked: shared workspaces are named again there
+    await assertFree(id)
     const held = await heldFor(caller, 'delete', id, null)
     if (held) { describe(c, { action: 'user.deletion_held', subject: { type: 'user', id } }); return c.json(held, 202, NO_STORE) }
-    await config.removeUser(id, { deleteShared: deleteShared === 'true', first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject: { type: 'user', id } }) } })
+    await config.removeUser(id, { first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject: { type: 'user', id } }) } })
     return c.body(null, 204)
   }
   const assertFree = async (id: string) => {
-    const blockedBy = (await config.ownedShared(id)).filter((one) => one.members > 1)
+    const blockedBy = await config.ownedShared(id)
     if (blockedBy.length) throw new ProblemError('conflict', { detail: `They own shared workspaces: ${blockedBy.map((one) => one.name).join(', ')}. Each must be handed over or deleted first.`, extensions: { blockedBy } })
   }
   const exportUser: RouteHandler<UserRoutes['export']> = async (c) => {
     operator(c)
     const { id } = c.req.valid('param')
     if (!(await repo.user(id))) throw missing(id)
-    const row = await startFor(c, id)
+    const row = await startFor(id)
     describe(c, { action: 'export.requested', subject: { type: 'user', id } })
     return c.json(exportCard(row), 202, NO_STORE)
   }
@@ -426,17 +423,22 @@ export const accountHandlers = (config: HandlerConfig) => {
     if (operator(c).kind !== 'person') throw new ProblemError('forbidden', { detail: 'Only the owner, signed in, can approve or refuse: a key or an agent can’t approve what it asked for.' })
     const { id } = c.req.valid('param')
     const { approve } = c.req.valid('json')
-    const found = (await repo.requests()).find(({ request }) => request.id === id)
-    if (!found) throw new ProblemError('not_found', { detail: 'No such request: it was decided already, or its user is gone.' })
-    if (approve && found.request.action === 'delete') await assertFree(found.request.userId)
-    const request = await repo.takeRequest(id)
-    if (!request) throw new ProblemError('not_found', { detail: 'Decided meanwhile.' })
+    const request = await repo.claimRequest(id)
+    if (!request) throw new ProblemError('not_found', { detail: 'No pending request with this id.' })
     const subject = { type: 'user', id: request.userId }
-    if (!approve) { describe(c, { action: 'user_request.refused', subject }); return c.body(null, 204) }
-    if (request.action === 'suspend') {
-      await audit?.recordFirst(c, { action: 'user.suspended', subject, reason: request.reason })
-      await suspend(request.userId, request.reason)
-    } else await config.removeUser(request.userId, { first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject, reason: request.reason }) } })
+    try {
+      if (!approve) await audit?.recordFirst(c, { action: 'user_request.refused', subject })
+      else if (request.action === 'suspend') {
+        await audit?.recordFirst(c, { action: 'user.suspended', subject, reason: request.reason })
+        await suspend(request.userId, request.reason)
+      } else {
+        await config.removeUser(request.userId, { first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject, reason: request.reason }) } })
+      }
+    } catch (error) {
+      await repo.finishRequest(id, request.claimedAt!, false)
+      throw error
+    }
+    await repo.finishRequest(id, request.claimedAt!, true)
     return c.body(null, 204)
   }
 

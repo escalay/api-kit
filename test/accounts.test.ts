@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { createRoute, z } from '@hono/zod-openapi'
 import { accountTools, createAccounts, resendMail, userTools } from '../src/accounts/index.js'
-import { acceptTerms, accountsExamples, callersOf, signedInUser } from '../src/accounts/testing.js'
+import { acceptTerms, accountsExamples, callersOf, featureGaps, signedInUser } from '../src/accounts/testing.js'
 import { actionOf, auditTools } from '../src/audit/index.js'
 import { openDb } from '../src/index.js'
 import { cliGaps, examplesCheck, examplesRun, lintOpenApi, toolRoutes, toolsRun } from '../src/testing/index.js'
@@ -10,6 +11,22 @@ import { notesApp, ORIGIN, SECRET } from './accounts-fixture.js'
 accountsContract('node:sqlite', () => openDb(':memory:'))
 
 describe('the accounts and audit routes', () => {
+  it('names missing privacy declarations and undocumented workspace tools', () => {
+    const feature = { name: 'notes', migrations: ['create table if not exists note_images (workspace_id text)'], tools: [{ name: 'archive_note' }], userPaths: ['/api/notes'] }
+    expect(featureGaps([feature], new Map())).toEqual(['notes: note_images has no personalData entry', 'notes: archive_note has no playbook'])
+  })
+  it('records a created child and keeps the operator email out of audit entries', async () => {
+    const at = await notesApp(await openDb(':memory:'))
+    at.app.openapi(createRoute({
+      method: 'post', path: '/api/recipes/{recipe}/steps', operationId: 'createStep',
+      request: { params: z.object({ recipe: z.string() }) }, responses: { 201: { description: 'Created' } },
+    }), (c) => c.json({ id: 'step_new' }, 201, { location: '/api/steps/step_new' }))
+    expect((await at.call('POST', '/api/recipes/recipe_parent/steps', at.owner)).status).toBe(201)
+    const rows = await at.logged('&action=step.created')
+    expect(rows[0]?.subject.id).toBe('step_new')
+    expect(rows[0]?.actor.id).not.toContain('@')
+    expect(await at.logged('&app=Other')).toEqual([])
+  })
   it('are documented to the standard, with examples that fit, and every tool lands on one', async () => {
     const { app } = await notesApp(await openDb(':memory:'))
     const doc = await (await app.request(`${ORIGIN}/openapi.json`)).json()
@@ -32,7 +49,7 @@ describe('the accounts and audit routes', () => {
     expect(await toolsRun(tools, callersOf(app, user), samples, { headers: admin })).toEqual([])
   })
 
-  it('work as the docs show them: every example, sent as it is, answers 2xx', async () => {
+  it('work as the docs show them: every example, sent as it is, answers as documented', async () => {
     const db = await openDb(':memory:')
     const { app, admin } = await notesApp(db, { terms: { version: '2027-01', url: '/terms' } })
     const user = await signedInUser(db, { secret: SECRET })

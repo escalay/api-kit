@@ -227,6 +227,12 @@ For the Cloudflare browser starter, take `cloudflare.config.ts` and `vite.config
 
 ## oauth
 
+### Unreleased (after 1.50.1)
+
+- New customer grants start read-only. Choose write access explicitly on the consent page when needed.
+  Update custom forms to send `access=write` only after that choice. Existing approved scopes survive refresh.
+  Keep the accounts, core and OAuth copies together and regenerate the SDK and CLI snapshots.
+
 ### 1.47.0
 
 - Apply OAuth step 3. It indexes existing task records by owner, time and ID. Keep old migrations unchanged.
@@ -1131,8 +1137,8 @@ New installations follow [the part guide](../src/observability/README.md).
 
 ### Unreleased (after 1.50.1)
 
-- New parts `accounts-client` (`createAccountsClient`, `AccountsError`), for a browser and a phone, and `accounts-react`
-  (`AccountsProvider`, `SignedIn`, `SignedOut` and the hooks).
+- Add `accounts-ui` for the account screens, `accounts-react` for the hooks or `accounts-client` for the framework-free client.
+  Expo apps can add `accounts-expo` and pass their native modules to `createExpoAccountsClient`.
 
 ### 1.34.0
 
