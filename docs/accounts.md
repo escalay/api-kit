@@ -61,6 +61,64 @@ The starter's original notes stay under their original access rules.
 3. The kit exchanges the authorization code using PKCE. The OAuth server binds the grant to the selected resource. The API resolves the customer and membership again on each request. Selecting `?tools=core,admin` changes the listing only.
 4. Use a separate named CLI profile for each workspace. Run `studio auth login https://studio.example --profile studio`, then `studio auth switch studio`. Check `studio account view` before writing. Run `studio auth logout` to disconnect.
 
+## An Expo development build
+
+Install the `accounts-expo` part in the native project. Use the same HTTPS origin as the browser.
+Keep the web client ID for Google in public configuration. The server alone holds the provider secrets.
+
+```sh
+pnpm exec kit add accounts-expo --dir src/kit
+npx expo install expo-secure-store expo-apple-authentication @react-native-google-signin/google-signin
+```
+
+Configure the Apple entitlement and the Google native project settings before building. This minimal screen
+uses the native modules directly. Omit a provider and its button on platforms where you do not offer it.
+
+```tsx
+import * as Apple from 'expo-apple-authentication'
+import * as SecureStore from 'expo-secure-store'
+import { GoogleSignin } from '@react-native-google-signin/google-signin'
+import { Button, Platform, Text, View } from 'react-native'
+import { createExpoAccountsClient } from './src/kit/browser/accounts-expo'
+import { AccountsProvider, useSignIn, useUser } from './src/kit/browser/accounts-react'
+
+GoogleSignin.configure({ webClientId: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID })
+const client = createExpoAccountsClient({
+  url: process.env.EXPO_PUBLIC_ORIGIN!,
+  storage: SecureStore,
+  apple: Apple,
+  google: GoogleSignin,
+})
+
+function Account() {
+  const { status, user, signOut, reload } = useUser()
+  const { signInWith, busy, error } = useSignIn()
+  if (status === 'loading') return <Text>Checking your account…</Text>
+  if (status === 'offline') return <Button title="Try again" onPress={() => void reload()} />
+  if (status === 'terms') return <Text>Review the terms in the app before continuing.</Text>
+  if (user) return <View><Text>{user.email}</Text><Button title="Sign out" onPress={() => void signOut()} /></View>
+  return (
+    <View>
+      {Platform.OS === 'ios' && <Apple.AppleAuthenticationButton
+        buttonType={Apple.AppleAuthenticationButtonType.SIGN_IN}
+        buttonStyle={Apple.AppleAuthenticationButtonStyle.BLACK}
+        style={{ height: 48, width: 240 }}
+        onPress={() => { if (!busy) void signInWith('apple') }}
+      />}
+      <Button title="Continue with Google" disabled={busy} onPress={() => void signInWith('google')} />
+      {error && error.reason !== 'cancelled' && <Text>{error.message}</Text>}
+    </View>
+  )
+}
+
+export default function App() {
+  return <AccountsProvider client={client}><Account /></AccountsProvider>
+}
+```
+
+Add your own terms screen with `useTerms`, an email fallback with `useSignIn` and an account screen with
+`useExport` and `useDeleteAccount`. Keep the confirmation separate from the preview.
+
 ## Deployment acceptance
 
 - Set one HTTPS origin, stable independent session and OAuth signing material, and the trusted address source for the runtime. Keep mail and provider credentials on the server. Configure `MAIL_FROM`, `MAIL_KEY` and optionally a Resend-compatible `MAIL_URL`. Verify delivery to an outside inbox.
