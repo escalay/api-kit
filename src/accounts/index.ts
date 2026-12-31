@@ -169,16 +169,24 @@ export const createAccounts = async (config: AccountsConfig) => {
     const user = await repo.user(id)
     if (!user) return
     await handle.assertFree(id)
-    await config.onDelete?.({ id, email: user.email })
-    await first?.()
+    if (!user.deleting) {
+      if (config.onDelete) {
+        await audit?.record({ action: 'user.deletion_requested', subject: { type: 'user', id } })
+        await config.onDelete({ id, email: user.email })
+      }
+      await handle.assertFree(id)
+      if (first) await first()
+      else await audit?.record({ action: 'user.deleted', subject: { type: 'user', id } })
+      await repo.updateUser(id, { deleting: true, suspendedAt: new Date() })
+    }
     // Nothing of theirs works from here on
     await repo.endSessions(id)
     await endGrants(await repo.grantsOf({ userId: id }))
     await privacy.eraseWorkspace(personalWorkspaceOf(id))
     await privacy.unsign(id)
     for (const row of await repo.exports(id)) await privacy.removeFile(row)
-    await repo.removeUser(id)
     await audit?.forgetUser(id, personalWorkspaceOf(id))
+    await repo.removeUser(id)
   }
 
   // ── Work after the answer ──
@@ -195,6 +203,7 @@ export const createAccounts = async (config: AccountsConfig) => {
    * Run it on a schedule, every few minutes on Node, from the `scheduled` handler on Workers.
    */
   const work = async () => {
+    for (const { id } of await repo.deleting()) await removeUser(id)
     await build()
     await privacy.dropExpired()
     await repo.sweep()

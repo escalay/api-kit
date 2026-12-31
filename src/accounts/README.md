@@ -131,7 +131,8 @@ stateDiagram-v2
 - A new table with something of a user's in it goes into `personalData` the day it is made: copies and deletion both read that list.
 - No passwords. A code is stored hashed, works once for ten minutes and five tries; limits are counted in the database, so they hold across Workers.
 - A browser's session is an HttpOnly cookie, and no answer to a browser carries the token.
-- Suspending, deleting and restoring by an agent is limited per hour; the owner decides the rest in person.
+- An agent can suspend or delete up to 20 users per hour by default. The owner decides the rest in person.
+- A failed approval can be retried. Maintenance resumes interrupted deletions and clears the audit history of identifiers before removing the user.
 - `userTools` never go to `mountA2A`. Names and emails in them were typed by strangers.
 
 Standard: `docs/STANDARD.md` §27.

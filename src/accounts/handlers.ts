@@ -372,6 +372,7 @@ export const accountHandlers = (config: HandlerConfig) => {
     const { suspended, reason = null } = c.req.valid('json')
     const row = await repo.user(id)
     if (!row) throw missing(id)
+    if (row.deleting) throw new ProblemError('conflict', { detail: 'Deletion is in progress.' })
     if (suspended && !reason) throw new ProblemError('bad_request', { detail: 'Say why in `reason`: it is kept in the audit log, and whoever restores them needs it.' })
     if (suspended !== Boolean(row.suspendedAt)) {
       const held = suspended ? await heldFor(caller, 'suspend', id, reason) : null
@@ -425,17 +426,22 @@ export const accountHandlers = (config: HandlerConfig) => {
     if (operator(c).kind !== 'person') throw new ProblemError('forbidden', { detail: 'Only the owner, signed in, can approve or refuse: a key or an agent can’t approve what it asked for.' })
     const { id } = c.req.valid('param')
     const { approve } = c.req.valid('json')
-    const found = (await repo.requests()).find(({ request }) => request.id === id)
-    if (!found) throw new ProblemError('not_found', { detail: 'No such request: it was decided already, or its user is gone.' })
-    if (approve && found.request.action === 'delete') await assertFree(found.request.userId)
-    const request = await repo.takeRequest(id)
-    if (!request) throw new ProblemError('not_found', { detail: 'Decided meanwhile.' })
+    const request = await repo.claimRequest(id)
+    if (!request) throw new ProblemError('not_found', { detail: 'No pending request with this id.' })
     const subject = { type: 'user', id: request.userId }
-    if (!approve) { describe(c, { action: 'user_request.refused', subject }); return c.body(null, 204) }
-    if (request.action === 'suspend') {
-      await audit?.recordFirst(c, { action: 'user.suspended', subject, reason: request.reason })
-      await suspend(request.userId, request.reason)
-    } else await config.removeUser(request.userId, { first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject, reason: request.reason }) } })
+    try {
+      if (!approve) await audit?.recordFirst(c, { action: 'user_request.refused', subject })
+      else if (request.action === 'suspend') {
+        await audit?.recordFirst(c, { action: 'user.suspended', subject, reason: request.reason })
+        await suspend(request.userId, request.reason)
+      } else {
+        await config.removeUser(request.userId, { first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject, reason: request.reason }) } })
+      }
+    } catch (error) {
+      await repo.finishRequest(id, request.claimedAt!, false)
+      throw error
+    }
+    await repo.finishRequest(id, request.claimedAt!, true)
     return c.body(null, 204)
   }
 

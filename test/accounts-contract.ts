@@ -329,6 +329,19 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect(only(await at.call('DELETE', '/api/account', sam.phone))).toBe(204)
     })
 
+    it('finishes interrupted anonymization on the next maintenance pass', async () => {
+      const at = await open()
+      const person = await at.signIn(mail('interrupted'))
+      const forget = at.audit.forgetUser
+      at.audit.forgetUser = async () => { throw new Error('audit unavailable') }
+      expect(only(await at.call('DELETE', '/api/account', person.phone))).toBe(500)
+      at.audit.forgetUser = forget
+      const restarted = await notesApp(at.db)
+      await restarted.accounts.work()
+      expect(await restarted.logged('&user=' + person.id)).toEqual([])
+      expect(only(await restarted.call('GET', '/api/users/' + person.id, restarted.admin))).toBe(404)
+    })
+
     it('comes with their consent: terms before anything else, choices that start as no', async () => {
       const at = await open({ terms: { version: '2', url: '/terms' }, consents: { research: { title: 'Help improve Notes' } } })
       const sam = await at.signIn(mail('sam'))
@@ -415,6 +428,20 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect(gone.status).toBe(202)
       await at.call('POST', `/api/user-requests/${(await json<{ request: string }>(gone)).request}`, at.owner, { approve: false })
       expect(await at.db.select().from(users).where(eq(users.id, one.id))).toHaveLength(1)
+    })
+
+    it('keeps an approval retriable if the audit store fails', async () => {
+      const at = await open({ hourlyLimit: 0 })
+      const person = await at.signIn(mail('pending'))
+      const held = await json<{ request: string }>(at.call('PATCH', '/api/users/' + person.id, at.admin, { suspended: true, reason: 'Spam' }))
+      const approve = () => at.call('POST', '/api/user-requests/' + held.request, at.owner, { approve: true })
+      const record = at.audit.recordFirst
+      at.audit.recordFirst = async () => { throw new Error('audit unavailable') }
+      expect(only(await approve())).toBe(500)
+      at.audit.recordFirst = record
+      expect(only(await approve())).toBe(204)
+      expect(only(await approve())).toBe(404)
+      expect(await json(at.call('GET', '/api/users/' + person.id, at.admin))).toMatchObject({ suspended: true })
     })
 
     it('sends a user their data without showing it to whoever asked', async () => {

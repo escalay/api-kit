@@ -19,6 +19,7 @@ export const users = sqliteTable('users', {
   updatedAt: time('updated_at').notNull(),
   suspendedAt: time('suspended_at'),
   suspendedReason: text('suspended_reason'),
+  deleting: integer('deleting', { mode: 'boolean' }),
   /** The version of the terms they last accepted. */
   termsVersion: text('terms_version'),
 })
@@ -166,6 +167,7 @@ export const userRequests = sqliteTable('user_requests', {
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   reason: text('reason'),
   requestedBy: text('requested_by').notNull(),
+  claimedAt: text('claimed_at'),
   createdAt: text('created_at').notNull(),
 })
 
@@ -196,6 +198,8 @@ const sqlite = [
   'create index if not exists user_exports_by_state on user_exports (state)',
   'create table if not exists user_export_parts (export_id text not null references user_exports(id) on delete cascade, part integer not null, data text not null, primary key (export_id, part))',
   `create table if not exists user_requests (id text primary key, action text not null, user_id text not null ${by}, reason text, requested_by text not null, created_at text not null)`,
+  'alter table users add column deleting integer',
+  'alter table user_requests add column claimed_at text',
 ] as const
 
 /** Milliseconds outgrow PostgreSQL's 32-bit integer. @example await migrate(db, 'accounts', ACCOUNTS_MIGRATIONS) */

@@ -20,6 +20,7 @@ export const accountsRepo = (db: Db) => {
     user: async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0],
     userByEmail: async (email: string) => (await db.select().from(users).where(eq(users.email, email.toLowerCase())))[0],
     updateUser: (id: string, change: Partial<typeof users.$inferInsert>) => db.update(users).set({ ...change, updatedAt: new Date() }).where(eq(users.id, id)),
+    deleting: () => db.select({ id: users.id }).from(users).where(eq(users.deleting, true)),
     removeUser: (id: string) => db.delete(users).where(eq(users.id, id)),
     /** The newest first; `q` matches part of an email or a name. Asks for one more than `limit`. */
     users: ({ q, status, before, limit }: { q?: string; status?: 'active' | 'suspended'; before?: string; limit: number }) => {
@@ -138,14 +139,20 @@ export const accountsRepo = (db: Db) => {
     removeExportParts: (exportId: string) => db.delete(userExportParts).where(eq(userExportParts.exportId, exportId)),
 
     requests: () => db.select({ request: userRequests, email: users.email, name: users.name }).from(userRequests).innerJoin(users, eq(users.id, userRequests.userId)).orderBy(asc(userRequests.id)),
-    addRequest: async (row: Omit<UserRequestRow, 'id' | 'createdAt'>) => {
+    addRequest: async (row: Omit<UserRequestRow, 'id' | 'createdAt' | 'claimedAt'>) => {
       const waiting = (await db.select().from(userRequests).where(and(eq(userRequests.userId, row.userId), eq(userRequests.action, row.action))))[0]
       if (waiting) return waiting
       const made = { ...row, id: newId('req'), createdAt: now() }
       await db.insert(userRequests).values(made)
       return made
     },
-    takeRequest: async (id: string) => (await db.delete(userRequests).where(eq(userRequests.id, id)).returning())[0],
+    claimRequest: async (id: string) => (await db.update(userRequests).set({ claimedAt: now() }).where(and(
+      eq(userRequests.id, id), or(isNull(userRequests.claimedAt), lt(userRequests.claimedAt, new Date(Date.now() - HOUR / 4).toISOString())),
+    )).returning())[0],
+    finishRequest: (id: string, claimedAt: string, done: boolean) => {
+      const owned = and(eq(userRequests.id, id), eq(userRequests.claimedAt, claimedAt))
+      return done ? db.delete(userRequests).where(owned) : db.update(userRequests).set({ claimedAt: null }).where(owned)
+    },
 
     /** Drops what expired: sessions, codes, invites, keys and old rate windows. */
     sweep: async () => {
