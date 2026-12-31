@@ -41,6 +41,7 @@ npx @escalay/kit add boards-client boards-react --dir apps/web/src/kit
 npx @escalay/kit add switches-client switches-react switches-ui --dir apps/web/src/kit
 npx @escalay/kit add sharing-client sharing-react sharing-ui --dir apps/web/src/kit
 npx @escalay/kit add accounts-client accounts-react accounts-ui --dir apps/web/src/kit
+npx @escalay/kit add accounts-expo --dir apps/mobile/src/kit
 # into the frontend, tracked by the API's kit.json
 npx @escalay/kit add boards-react --dir apps/api/src/kit --web-dir ../../web/src/kit
 # or one part with the shadcn CLI, into src/kit
