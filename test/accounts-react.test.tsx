@@ -86,7 +86,7 @@ describe('the screens', () => {
     await shows('Sign in to Notes')
     await type('[type=email]', 'sam@example.com')
     await press('Continue')
-    expect(host.textContent).toContain('sam@example.com')
+    await shows('sam@example.com')
     await type('', at.codeTo('sam@example.com'))
     await press('Sign in')
     await shows('This one')
