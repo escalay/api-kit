@@ -54,6 +54,8 @@ it('packages accounts in the SDK and CLI and supplies operator and feature playb
   app.bin('tsx', 'scripts/openapi.ts')
   expect(readFileSync(join(app.cwd, 'sdk/cli/commands.json'), 'utf8')).toContain('list_users')
   expect(JSON.parse(readFileSync(join(app.cwd, 'sdk/openapi.json'), 'utf8')).paths).toHaveProperty('/api/account')
+  writeFileSync(join(app.cwd, 'exercise.mjs'), readFileSync(join(root, 'test/fixtures/accounts-cli.mjs')))
+  run(app.cwd, process.execPath, '--import', 'tsx', 'exercise.mjs')
 }, 60_000)
 
 it('gives an app users and features of their own that typecheck and pass their tests, on Node and Workers', () => {
@@ -89,5 +91,9 @@ it('hands every setting to the containers Compose runs', () => {
   const app = appWith('--preset', 'app', '--runtime', 'both')
   app.kit('add', 'accounts', '--wire', '--no-install')
   const compose = readFileSync(join(app.cwd, 'compose.yaml'), 'utf8')
+  expect(readFileSync(join(app.cwd, 'src/features/catalog.ts'), 'utf8')).toContain("'sign-up'")
+  app.kit('add', 'events', '--wire', '--no-install')
+  expect(app.kit('add', 'accounts', '--wire', '--no-install')).toContain('Wired already')
+  expect(readFileSync(join(app.cwd, 'src/app.ts'), 'utf8')).toContain('audit.onEntry')
   for (const key of ['ACCOUNTS_SECRET', 'PUBLIC_ORIGIN', 'MAIL_KEY', 'MAIL_FROM', 'SIGN_UP', 'GOOGLE_CLIENT_ID', 'APPLE_BUNDLE_ID']) expect(compose.match(new RegExp(`^    ${key}:`, 'gm')), key).toHaveLength(1)
 })
