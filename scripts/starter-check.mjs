@@ -8,7 +8,7 @@
  * every server recipe. Together with the browser preset, the installed tarball exercises every registry part.
  */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,7 +24,8 @@ const run = (command, args, cwd) => {
 // A release PR installs its unpublished pin from the tarball this checkout would publish.
 run('pnpm', ['pack', '--pack-destination', parent], fileURLToPath(new URL('..', import.meta.url)))
 const archive = readdirSync(parent).find((file) => file.endsWith('.tgz'))
-process.env.pnpm_config_overrides = JSON.stringify({ '@escalay/kit': 'file:' + join(parent, archive) })
+const candidate = { '@escalay/kit': 'file:' + join(parent, archive) }
+process.env.pnpm_config_overrides = JSON.stringify(candidate)
 const kit = (app, ...args) => run('pnpm', ['exec', 'kit', ...args], app)
 // Exercise the published starter's markers and ownership rules against the packed candidate.
 const existing = join(parent, 'existing-app')
@@ -40,6 +41,13 @@ assert.equal(readFileSync(existingNotes, 'utf8'), originalNotes)
 run('pnpm', ['format'], existing)
 run('pnpm', ['gate'], existing)
 console.log('Verified a 1.50.1 app with existing notes and new workspace articles')
+// pnpm_config_overrides replaces the whole map, including the starter's own version constraints.
+const overrides = JSON.parse(execFileSync('pnpm', ['config', 'get', 'overrides', '--json'], {
+  cwd: new URL('../templates/app/', import.meta.url),
+  encoding: 'utf8',
+  env: { ...process.env, pnpm_config_overrides: undefined },
+}))
+process.env.pnpm_config_overrides = JSON.stringify({ ...overrides, ...candidate })
 const RESVG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).devDependencies['@resvg/resvg-js']
 const check = (name, preset, more = [], { brand = false } = {}) => {
   const app = join(parent, name)
@@ -138,6 +146,15 @@ for (const command of ['deploy:docker', 'deploy:cloudflare', 'worker:jobs', 'sta
 wireAll(portable)
 run('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--assets', '.cloudflare/output/v1/workers/default/assets'], portable)
 const browserParts = wireAll(app)
+for (const cwd of [api, wired, portable, app]) {
+  const versions = JSON.parse(execFileSync('pnpm', ['why', 'ws', '--json'], { cwd, encoding: 'utf8' }))
+  assert.ok(versions.length, `Expected Cloudflare tooling in ${cwd}`)
+  for (const { version } of versions) {
+    const [major, minor, patch] = version.split('.').map(Number)
+    assert.ok(major > 8 || (major === 8 && (minor > 23 || (minor === 23 && patch >= 4))), `${cwd} resolved ws@${version}`)
+  }
+  console.log(`Verified ${cwd} resolves ws ${versions.map(({ version }) => version).join(', ')}`)
+}
 const registry = JSON.parse(readFileSync(new URL('../registry.json', import.meta.url), 'utf8'))
 const expected = registry.items.filter(({ meta }) => !meta?.root).map(({ name }) => name).sort()
 assert.deepEqual([...new Set([...serverParts, ...browserParts])].sort(), expected)

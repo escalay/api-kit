@@ -3,3 +3,5 @@ allowBuilds:
   esbuild: false
   workerd: false
   sharp: false
+overrides: # runtime:workers
+  'ws@>=8 <8.23.4': '^8.23.4' # runtime:workers
