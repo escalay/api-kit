@@ -32,7 +32,7 @@ describe('the accounts and audit routes', () => {
     expect(await toolsRun(tools, callersOf(app, user), samples, { headers: admin })).toEqual([])
   })
 
-  it('work as the docs show them: every example, sent as it is, answers 2xx', async () => {
+  it('work as the docs show them: every example, sent as it is, answers as documented', async () => {
     const db = await openDb(':memory:')
     const { app, admin } = await notesApp(db, { terms: { version: '2027-01', url: '/terms' } })
     const user = await signedInUser(db, { secret: SECRET })

@@ -61,7 +61,7 @@ describe('the hooks', () => {
     await settle(async () => { key = (await seen.now.keys.create({ name: 'ci' })).key })
     expect(seen.now.keys.keys).toMatchObject([{ name: 'ci', workspace: { id: studio } }])
     expect(JSON.stringify(seen.now.keys.keys)).not.toContain(key)
-    expect(await seen.now.leave.check()).toMatchObject({ possible: true })
+    expect(await seen.now.leave.check()).toMatchObject({ possible: false, blockedBy: [{ id: studio }] })
     // Deleting the workspace it works in takes the device back to the user's own
     await settle(() => seen.now.workspaces.remove(studio))
     expect(seen.now.workspaces.current?.personal).toBe(true)

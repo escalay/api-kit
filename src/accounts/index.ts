@@ -165,19 +165,15 @@ export const createAccounts = async (config: AccountsConfig) => {
     return Promise.all(owned.map(async ({ workspace }) => ({ id: workspace.id, name: workspace.name, members: await repo.memberCount(workspace.id) })))
   }
   /** Deletes a user and what is theirs. Every step can run twice: what a failure leaves, trying again finishes; the user goes last. */
-  const removeUser = async (id: string, { deleteShared = false, first }: { deleteShared?: boolean; first?: () => Promise<void> } = {}) => {
+  const removeUser = async (id: string, { first }: { first?: () => Promise<void> } = {}) => {
     const user = await repo.user(id)
     if (!user) return
-    if (!deleteShared) await handle.assertFree(id)
+    await handle.assertFree(id)
     await config.onDelete?.({ id, email: user.email })
     await first?.()
     // Nothing of theirs works from here on
     await repo.endSessions(id)
     await endGrants(await repo.grantsOf({ userId: id }))
-    for (const workspace of await ownedShared(id)) {
-      await endGrants(await repo.grantsOf({ workspaceId: workspace.id }))
-      await privacy.eraseWorkspace(workspace.id)
-    }
     await privacy.eraseWorkspace(personalWorkspaceOf(id))
     await privacy.unsign(id)
     for (const row of await repo.exports(id)) await privacy.removeFile(row)

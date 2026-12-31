@@ -202,7 +202,7 @@ export const createAccountsClient = ({ url = '', storage, fetchImpl = (...args) 
     setUserStatus: (id: string, change: { suspended: boolean; reason?: string }) => api<UserDetail | Held>('PATCH', user(id), change),
     signOutUser: (id: string) => api<void>('DELETE', `${user(id)}/sessions`),
     checkUserDeletion: (id: string) => api<Deletion>('DELETE', `${user(id)}?dryRun=true`),
-    deleteUser: (id: string, { deleteShared = false } = {}) => api<Held | undefined>('DELETE', `${user(id)}${deleteShared ? '?deleteShared=true' : ''}`),
+    deleteUser: (id: string) => api<Held | undefined>('DELETE', user(id)),
     userRequests: () => list<UserRequest>('/api/user-requests', 'requests'),
     decideRequest: (id: string, approve: boolean) => api<void>('POST', `/api/user-requests/${encodeURIComponent(id)}`, { approve }),
     audit: (query: { user?: string; workspace?: string; action?: string; cursor?: string; limit?: number } = {}) => page<AuditEntry>('/api/audit', 'entries', query),

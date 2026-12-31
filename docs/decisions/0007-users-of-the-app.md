@@ -16,7 +16,7 @@ must be the same for every caller: its own OAuth server for AI apps and command 
 problems. Better Auth's organization, API-key, admin and MCP plugins would each have brought a second one.
 
 Copies of data, deleting an account and the list of tables behind both read one list, `personalData`, so a table can't be
-in one and missing from the other. Deletion is at once, with no grace period, and whoever owns a shared workspace with
-others in it hands it over first.
+in one and missing from the other. Deletion is at once, with no grace period, and every shared workspace must first be
+handed over or explicitly deleted, even for its sole owner. Account deletion can never remove a shared workspace.
 
 See [the part's README](../../src/accounts/README.md).

@@ -1028,7 +1028,8 @@ For an app strangers sign up to (the `accounts` part). `people` is the owner's o
   address in a store every instance shares. Asking for a code answers the same for every address. A browser gets an
   `HttpOnly` cookie and never the token in an answer.
 - **Their data is theirs.** Each table with something of a user's is in `personalData` from its first day: a copy of it
-  all, and deleting the account, read the same list. Consents start as no, with their version and time.
+  all, and deleting the account, read the same list. Every owner must transfer or explicitly delete each shared
+  workspace first, even if they are the only member. A deletion preview lists the same blockers as deletion. Consents start as no, with their version and time.
 - **Whoever runs the app** sees accounts, never what users made. Suspending and deleting by keys and agents is limited
   per hour, and the rest waits for the owner in person.
 

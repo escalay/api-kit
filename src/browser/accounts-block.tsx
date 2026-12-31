@@ -275,7 +275,7 @@ const Data = () => {
 const deletionLine = ({ possible, blockedBy, holds }: Deletion) =>
   possible
     ? `This deletes the account${holds.some((one) => one.removed) ? ` and what is in it (${list(holds.filter((one) => one.removed).map((one) => `${one.name}: ${one.removed}`))})` : ''}, at once and for good.`
-    : `First hand over or delete ${list(blockedBy.map((one) => one.name))}: other people are in there.`
+    : `First hand over or delete ${list(blockedBy.map((one) => one.name))}.`
 
 const DeleteAccount = () => {
   const { check, confirm } = useDeleteAccount()
@@ -285,7 +285,7 @@ const DeleteAccount = () => {
     <Section title="Delete account" about="There is no undo." action={!asked && <Button size="sm" variant="outline" disabled={pending} onClick={() => void run(async () => setAsked(await check()))}>Delete…</Button>}>
       {asked && (asked.possible
         ? <Confirm text={deletionLine(asked)} yes="Delete my account" pending={pending} onYes={() => void run(confirm)} onNo={() => setAsked(null)} />
-        : <p role="alert" className="text-sm">{deletionLine(asked)}</p>)}
+        : <><p role="alert" className="text-sm">{deletionLine(asked)}</p><Button disabled={pending} onClick={() => void run(async () => setAsked(await check()))}>Check again</Button></>)}
       <Failure text={failure} />
     </Section>
   )

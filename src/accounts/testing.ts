@@ -116,6 +116,6 @@ export const accountsExamples = async (app: RequestApp, db: Db, { secret, user }
       ...(terms ? { 'PUT /api/account/consents/{kind}': { type: 'application/json', body: JSON.stringify({ granted: true, version: terms.version }) } } : {}),
     },
     // The owner in person decides, never a key
-    expect: { 'POST /api/user-requests/{id}': 403, ...(terms ? {} : { 'PUT /api/account/consents/{kind}': 404 }) } as Record<string, number>,
+    expect: { 'POST /api/user-requests/{id}': 403, ...(shared ? { 'DELETE /api/account': 409 } : {}), ...(terms ? {} : { 'PUT /api/account/consents/{kind}': 404 }) } as Record<string, number>,
   }
 }

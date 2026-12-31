@@ -119,7 +119,7 @@ Deleting an account:
 ```mermaid
 stateDiagram-v2
   [*] --> Asked: DELETE /api/account
-  Asked --> Blocked: owns a shared workspace with others in it
+  Asked --> Blocked: owns any shared workspace
   Blocked --> Asked: handed over or deleted
   Asked --> Gone: sessions, apps, rows, files, then the user
 ```
@@ -145,7 +145,7 @@ Standard: `docs/STANDARD.md` §27.
 | 403 `reason: in_person` | a key or connected app tried what only the signed-in person may do |
 | 403 `reason: not_a_member` | the `Kit-Workspace` header names a workspace they left |
 | 403 `ACCOUNT_SUSPENDED`, `SIGN_UP_CLOSED` at sign-in | suspended, or sign-up is not open to them |
-| 409 deleting an account | they own a shared workspace with others: hand it over first |
+| 409 deleting an account | transfer or explicitly delete every shared workspace first, even as its only member |
 | 202 suspending or deleting a user | past the hourly limit: `GET /api/user-requests`, for the owner |
 | the app does not start | no `sendMail` on a public address, a short secret, or an `http` origin |
 

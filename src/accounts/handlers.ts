@@ -37,7 +37,7 @@ export type HandlerConfig = {
   sendMail: SendMail
   /** Ends OAuth grants, once the app's OAuth server is known. */
   endGrants: (grants: string[]) => Promise<void>
-  removeUser: (id: string, options?: { deleteShared?: boolean; first?: () => Promise<void> }) => Promise<void>
+  removeUser: (id: string, options?: { first?: () => Promise<void> }) => Promise<void>
   ownedShared: (id: string) => Promise<{ id: string; name: string; members: number }[]>
   /** Works on what waits (exports), after the answer where the runtime allows it. */
   kick: (c: Context) => void
@@ -83,7 +83,7 @@ export const accountHandlers = (config: HandlerConfig) => {
   }
 
   const deletionOf = async (c: Context, id: string, self: string) => {
-    const blockedBy = (await config.ownedShared(id)).filter((one) => one.members > 1)
+    const blockedBy = await config.ownedShared(id)
     return { possible: !blockedBy.length, blockedBy, holds: await privacy.countOf(id), _links: linksOf(originOf(c), { self }) }
   }
   const deletion: RouteHandler<AccountRoutes['deletion']> = async (c) => c.json(await deletionOf(c, requireSession(c).id, '/api/account/deletion'), 200, NO_STORE)
@@ -393,19 +393,18 @@ export const accountHandlers = (config: HandlerConfig) => {
   const removeUser: RouteHandler<UserRoutes['remove']> = async (c) => {
     const caller = operator(c)
     const { id } = c.req.valid('param')
-    const { dryRun, deleteShared } = c.req.valid('query')
+    const { dryRun } = c.req.valid('query')
     if (!(await repo.user(id))) throw missing(id)
     if (dryRun === 'true') { audit?.omit(c); return c.json(await deletionOf(c, id, `/api/users/${id}`), 200, NO_STORE) }
     // Before the limit counts it: one that can't go through anyway takes no place
-    if (deleteShared !== 'true') await assertFree(id)
-    // The owner approves a deletion as it was asked: shared workspaces are named again there
+    await assertFree(id)
     const held = await heldFor(caller, 'delete', id, null)
     if (held) { describe(c, { action: 'user.deletion_held', subject: { type: 'user', id } }); return c.json(held, 202, NO_STORE) }
-    await config.removeUser(id, { deleteShared: deleteShared === 'true', first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject: { type: 'user', id } }) } })
+    await config.removeUser(id, { first: async () => { await audit?.recordFirst(c, { action: 'user.deleted', subject: { type: 'user', id } }) } })
     return c.body(null, 204)
   }
   const assertFree = async (id: string) => {
-    const blockedBy = (await config.ownedShared(id)).filter((one) => one.members > 1)
+    const blockedBy = await config.ownedShared(id)
     if (blockedBy.length) throw new ProblemError('conflict', { detail: `They own shared workspaces: ${blockedBy.map((one) => one.name).join(', ')}. Each must be handed over or deleted first.`, extensions: { blockedBy } })
   }
   const exportUser: RouteHandler<UserRoutes['export']> = async (c) => {

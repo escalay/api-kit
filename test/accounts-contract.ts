@@ -368,6 +368,22 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect((await at.logged(`&action=user.suspended&subject=${sam.id}`))[0]).toMatchObject({ actor: { kind: 'key', id: 'ops' }, reason: 'Card fraud report' })
     })
 
+    it('keeps a sole owner’s shared workspace until they explicitly remove it', async () => {
+      const at = await open()
+      const sam = await at.signIn(mail('sam'))
+      const { id } = await json<Card>(at.call('POST', '/api/workspaces', sam.phone, { name: 'Studio' }))
+      const inside = { ...sam.phone, 'kit-workspace': id }
+      await note(at, inside, 'Keep me')
+      for (const preview of [await at.call('GET', '/api/account/deletion', sam.phone), await at.call('DELETE', `/api/users/${sam.id}?dryRun=true`, at.admin)]) {
+        expect(await preview.json()).toMatchObject({ possible: false, blockedBy: [{ id, members: 1 }] })
+      }
+      expect(only(await at.call('DELETE', '/api/account', sam.phone))).toBe(409)
+      expect(only(await at.call('DELETE', `/api/users/${sam.id}?deleteShared=true`, at.admin))).toBe(400)
+      expect(await titles(at, inside)).toEqual(['Keep me'])
+      expect(only(await at.call('DELETE', `/api/workspaces/${id}`, sam.phone))).toBe(204)
+      expect(only(await at.call('DELETE', '/api/account', sam.phone))).toBe(204)
+    })
+
     it('says what deleting would do before it does it', async () => {
       const at = await open()
       const { ana } = await studio(at)
@@ -376,8 +392,8 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       expect(dry).toMatchObject({ possible: false, holds: [{ name: 'notes', removed: 1, unsigned: 0 }] })
       expect(only(await at.call('GET', '/api/notes', ana.phone))).toBe(200)
       expect(only(await at.call('DELETE', `/api/users/${ana.id}`, at.admin))).toBe(409)
-      expect(only(await at.call('DELETE', `/api/users/${ana.id}?deleteShared=true`, at.admin))).toBe(204)
-      expect(await at.db.select().from(users).where(eq(users.id, ana.id))).toEqual([])
+      expect(only(await at.call('DELETE', `/api/users/${ana.id}?deleteShared=true`, at.admin))).toBe(400)
+      expect(await titles(at, ana.phone)).toEqual(['Mine'])
     })
 
     it('holds a key or an agent past the hourly limit, for the owner alone to approve', async () => {
