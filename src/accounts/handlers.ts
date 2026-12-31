@@ -39,8 +39,6 @@ export type HandlerConfig = {
   endGrants: (grants: string[]) => Promise<void>
   removeUser: (id: string, options?: { first?: () => Promise<void> }) => Promise<void>
   ownedShared: (id: string) => Promise<{ id: string; name: string; members: number }[]>
-  /** Works on what waits (exports), after the answer where the runtime allows it. */
-  kick: (c: Context) => void
 }
 
 const callerOf = (c: Context) => c.get('caller' as never) as Caller | undefined
@@ -173,15 +171,14 @@ export const accountHandlers = (config: HandlerConfig) => {
   const exportCard = (row: UserExportRow) => ({ id: row.id, state: row.state, requestedAt: row.createdAt, readyAt: row.readyAt, expiresAt: row.expiresAt, bytes: row.bytes })
   const exportWithLinks = (c: Context, row: UserExportRow) => ({ ...exportCard(row), _links: linksOf(originOf(c), { self: '/api/account/exports', file: row.state === 'ready' ? `/api/account/exports/${row.id}/file` : null }) })
   /** One at a time: a second ask while one is being made is told so. */
-  const startFor = async (c: Context, userId: string) => {
-    if ((await repo.exports(userId)).some((row) => row.state === 'waiting' || row.state === 'running')) throw new ProblemError('conflict', { detail: 'A copy is being made already: a mail says when it is ready.' })
+  const startFor = async (userId: string) => {
     const row = await repo.addExport(userId)
-    config.kick(c)
+    if (!row) throw new ProblemError('conflict', { detail: 'A copy is being made already: a mail says when it is ready.' })
     return row
   }
   const exports: RouteHandler<AccountRoutes['exports']> = async (c) => c.json(list(c, '/api/account/exports', 'exports', (await repo.exports(requireSession(c).id)).map((row) => exportWithLinks(c, row))), 200, NO_STORE)
   const startExport: RouteHandler<AccountRoutes['startExport']> = async (c) => {
-    const row = await startFor(c, requireSession(c).id)
+    const row = await startFor(requireSession(c).id)
     describe(c, { action: 'export.requested', subject: { id: row.id } })
     return c.json(exportWithLinks(c, row), 202, NO_STORE)
   }
@@ -412,7 +409,7 @@ export const accountHandlers = (config: HandlerConfig) => {
     operator(c)
     const { id } = c.req.valid('param')
     if (!(await repo.user(id))) throw missing(id)
-    const row = await startFor(c, id)
+    const row = await startFor(id)
     describe(c, { action: 'export.requested', subject: { type: 'user', id } })
     return c.json(exportCard(row), 202, NO_STORE)
   }

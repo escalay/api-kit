@@ -154,7 +154,7 @@ Standard: `docs/STANDARD.md` §27.
 
 Node (SQLite, PostgreSQL), Docker and Workers (D1, Hyperdrive), the same code. A signed-in request reads the session and the
 membership: two small queries. Copies of data are zipped in memory, up to 64 MB in the database, more with `files`.
-Changing `secret` signs everyone out. D1's region is chosen when the database is made: `wrangler d1 create --jurisdiction eu`.
+Run `accountsWork(app)` every five minutes. It builds queued exports outside the request, resumes interrupted deletions and retries failed mail without rebuilding the ZIP. A crash after sending can deliver the same link twice. Changing `secret` signs everyone out. D1's region is chosen when the database is made: `wrangler d1 create --jurisdiction eu`.
 
 ## Tests
 

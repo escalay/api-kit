@@ -1033,6 +1033,7 @@ For an app strangers sign up to (the `accounts` part). `people` is the owner's o
 - **Whoever runs the app** sees accounts, never what users made. Suspending and deleting by keys and agents is limited
   per hour, and the rest waits for the owner in person. A failed approval stays pending. Interrupted account
   cleanup resumes on the next maintenance pass.
+- One active export per user. Scheduled maintenance builds the archive and retries its notification separately.
 
 ## 28. The audit log
 

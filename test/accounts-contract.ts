@@ -257,6 +257,29 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
   })
 
   describe('a person’s data', () => {
+    it('accepts one active export and retries only the notification after restart', async () => {
+      const at = await open()
+      const sam = await at.signIn(mail('copies'))
+      const request = () => at.call('POST', '/api/account/exports', sam.phone)
+      const answers = await Promise.all([request(), request()])
+      expect(answers.map(only).sort()).toEqual([202, 409])
+      const { id } = await json<Card>(answers.find((answer) => answer.status === 202)!)
+      let attempts = 0
+      const offline = await notesApp(at.db, { sendMail: async () => { attempts++; throw new Error('offline') } })
+      await offline.accounts.work()
+      expect(attempts).toBe(1)
+      const file = () => at.call('GET', '/api/account/exports/' + id + '/file', sam.phone)
+      const first = await (await file()).arrayBuffer()
+      expect(first.byteLength).toBeGreaterThan(100)
+      const recovered = await notesApp(at.db)
+      await Promise.all([recovered.accounts.work(), at.accounts.work()])
+      await recovered.accounts.work()
+      const delivered = [...recovered.mails, ...at.mails].filter((one) => one.text.includes('/account-exports/' + id))
+      expect(delivered).toHaveLength(1)
+      expect(await (await file()).arrayBuffer()).toEqual(first)
+      expect(await at.logged('&user=' + sam.id + '&action=export.ready')).toHaveLength(1)
+    })
+
     it('is exported whole, in the background, for them alone', async () => {
       const at = await open()
       const { ana, ben, inside } = await studio(at)

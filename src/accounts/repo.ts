@@ -120,13 +120,18 @@ export const accountsRepo = (db: Db) => {
     exports: (userId: string) => db.select().from(userExports).where(eq(userExports.userId, userId)).orderBy(desc(userExports.id)),
     export: async (id: string) => (await db.select().from(userExports).where(eq(userExports.id, id)))[0],
     addExport: async (userId: string) => {
-      const row: UserExportRow = { id: newId('exp'), userId, state: 'waiting', createdAt: now(), startedAt: null, readyAt: null, expiresAt: null, bytes: null }
-      await db.insert(userExports).values(row)
-      return row
+      const row: UserExportRow = { id: newId('exp'), userId, state: 'waiting', createdAt: now(), startedAt: null, readyAt: null, notifyAfter: null, expiresAt: null, bytes: null }
+      return (await db.insert(userExports).values(row).onConflictDoNothing().returning())[0]
     },
-    updateExport: (id: string, change: Partial<UserExportRow>) => db.update(userExports).set(change).where(eq(userExports.id, id)),
+    finishExport: async (row: UserExportRow, change: Partial<UserExportRow>) => (await db.update(userExports).set(change).where(and(
+      eq(userExports.id, row.id), eq(userExports.state, 'running'), eq(userExports.startedAt, row.startedAt!),
+    )).returning({ id: userExports.id })).length === 1,
+    pendingMail: () => db.select().from(userExports).where(and(eq(userExports.state, 'ready'), gt(userExports.expiresAt, now()), lt(userExports.notifyAfter, now()))),
+    moveMail: async (id: string, before: string, after: string | null) => (await db.update(userExports).set({ notifyAfter: after }).where(and(
+      eq(userExports.id, id), eq(userExports.notifyAfter, before),
+    )).returning({ id: userExports.id })).length === 1,
     removeExport: (id: string) => db.delete(userExports).where(eq(userExports.id, id)),
-    /** Takes the oldest waiting export, or one whose worker died a quarter of an hour ago. One statement: two workers never take the same. */
+    /** Takes the oldest waiting export, or one whose worker died a quarter of an hour ago. The conditional update awards the claim to one worker. */
     claimExport: async () => {
       const free = or(eq(userExports.state, 'waiting'), and(eq(userExports.state, 'running'), lt(userExports.startedAt, new Date(Date.now() - HOUR / 4).toISOString())))
       const [next] = await db.select({ id: userExports.id }).from(userExports).where(free).orderBy(asc(userExports.id)).limit(1)

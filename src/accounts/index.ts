@@ -108,7 +108,7 @@ export const createAccounts = async (config: AccountsConfig) => {
   const repo = accountsRepo(db)
   const guards = config.guards ?? (await dbGuardStore(db))
   const personalData = () => (typeof config.personalData === 'function' ? config.personalData() : (config.personalData ?? []))
-  const privacy = createPrivacy({ db, repo, name, origin, personalData, files: config.files, sendMail })
+  const privacy = createPrivacy({ db, repo, name, origin, personalData, files: config.files, sendMail, audit })
 
   const signIn = createSignIn({
     db, repo, name, origin, secret: config.secret, sessionDays: config.sessionDays ?? 30, trustedOrigins: config.trustedOrigins, google: config.google, apple: config.apple,
@@ -194,10 +194,6 @@ export const createAccounts = async (config: AccountsConfig) => {
   let working: Promise<void> | null = null
   /** Makes the exports that wait, one at a time. */
   const build = () => (working ??= (async () => { while (await privacy.buildNext()); })().finally(() => { working = null }))
-  const kick = (c: Context) => {
-    const work = build().catch((error) => console.error(`exports failed: ${error instanceof Error ? error.message : String(error)}`))
-    try { c.executionCtx.waitUntil(work) } catch { /* Node keeps running without it */ }
-  }
   /**
    * The app's housekeeping: waiting exports, and what expired (sessions, codes, invites, exports, old audit entries).
    * Run it on a schedule, every few minutes on Node, from the `scheduled` handler on Workers.
@@ -205,12 +201,13 @@ export const createAccounts = async (config: AccountsConfig) => {
   const work = async () => {
     for (const { id } of await repo.deleting()) await removeUser(id)
     await build()
+    await privacy.notifyReady()
     await privacy.dropExpired()
     await repo.sweep()
     await audit?.prune()
   }
 
-  const handle = accountHandlers({ name, origin, repo, privacy, guards, audit, terms, consents: config.consents ?? {}, keyPrefix: config.keyPrefix ?? 'uk', hourlyLimit: config.hourlyLimit ?? 20, sendMail, endGrants, removeUser, ownedShared, kick })
+  const handle = accountHandlers({ name, origin, repo, privacy, guards, audit, terms, consents: config.consents ?? {}, keyPrefix: config.keyPrefix ?? 'uk', hourlyLimit: config.hourlyLimit ?? 20, sendMail, endGrants, removeUser, ownedShared })
 
   /** `auth.users`: the account's own routes, and the app's that users may call. */
   const users = (paths: string[] = []): UsersOptions => ({ of: identity.of, ofGrant: identity.ofGrant, ofKey: identity.ofKey, paths: ['/api/account', '/api/account/*', ...(shared ? ['/api/workspaces', '/api/workspaces/*'] : []), ...paths] })

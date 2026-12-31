@@ -151,6 +151,7 @@ export const userExports = sqliteTable(
     createdAt: text('created_at').notNull(),
     startedAt: text('started_at'),
     readyAt: text('ready_at'),
+    notifyAfter: text('notify_after'),
     expiresAt: text('expires_at'),
     bytes: integer('bytes'),
   },
@@ -200,6 +201,8 @@ const sqlite = [
   `create table if not exists user_requests (id text primary key, action text not null, user_id text not null ${by}, reason text, requested_by text not null, created_at text not null)`,
   'alter table users add column deleting integer',
   'alter table user_requests add column claimed_at text',
+  'alter table user_exports add column notify_after text',
+  "create unique index if not exists user_exports_active on user_exports (user_id) where state in ('waiting', 'running')",
 ] as const
 
 /** Milliseconds outgrow PostgreSQL's 32-bit integer. @example await migrate(db, 'accounts', ACCOUNTS_MIGRATIONS) */
