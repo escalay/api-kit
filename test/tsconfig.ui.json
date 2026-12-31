@@ -18,5 +18,5 @@
       "@/lib/utils": ["./shadcn/utils.ts"]
     }
   },
-  "include": ["sharing-ui.test.tsx", "switches-ui.test.tsx"]
+  "include": ["sharing-ui.test.tsx", "switches-ui.test.tsx", "accounts-react.test.tsx"]
 }

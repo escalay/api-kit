@@ -1223,7 +1223,7 @@
               {"file": "src/app.ts", "at": "kit:module", "lines": ["// A __over_label__'s own MCP, at the address its invites name", "const SPACE_TOOLS = [mcpTool({ name: 'view___over_snake_singular__', title: 'This __over_label__', description: 'The __over_label__ this address shares.', input: z.object({}), call: (_, at) => ({ path: `/api/__over_name__/${encodeURIComponent(at?.params.space ?? '')}` }), summarize: (row: { __over_first__: unknown }) => String(row.__over_first__) })]"]},
               {"file": "src/app.ts", "at": "kit:setup", "lines": ["  // Sharing is on once its settings are, so createApp({ db, env: {} }) stays plain", "  const sharing = env.OAUTH_SIGNING_KEY && env.SHARING_SECRET && env.PUBLIC_ORIGIN ? await createSharing({ db, secret: env.SHARING_SECRET, spaces: spacesOf(db), spaceOfPath: (path) => /^\\/api\\/__over_name__\\/([^/]+)/.exec(path)?.[1] ?? null, owner, fixedKeys: [...parseApiKeys(env.API_KEYS).values()] }) : undefined"]},
               {"file": "src/app.ts", "statement": "const oauth =", "object": "createOAuth(", "entries": [{"spread": "...(sharing && { publicOrigin: env.PUBLIC_ORIGIN, limits: { store: await dbGuardStore(db) }, ...sharing.oauth })"}]},
-              {"file": "src/app.ts", "statement": "tags:", "was": "tags: FEATURES.map((feature) => feature.tag),", "to": ["    tags: [...FEATURES.map((feature) => feature.tag), ...(sharing ? [SHARING_TAG] : [])],"]},
+              { "file": "src/app.ts", "statement": "tags:", "append": ["...(sharing ? [SHARING_TAG] : [])"] },
               {"file": "src/app.ts", "statement": "auth:", "object": "auth:", "entries": [{"key": "open", "append": ["...(sharing ? SHARING_OPEN_PATHS : [])"]}, {"spread": "...(sharing && { relay: ['/mcp', '/a2a', sharing.relay] })"}]},
               {"file": "src/app.ts", "statement": "guards:", "object": "guards:", "entries": [{"spread": "...(sharing && { skip: sharing.neverKept })"}]},
               {"file": "src/app.ts", "statement": "const parts: Parts =", "object": "const parts: Parts =", "entries": [{"key": "sharing", "value": "sharing"}]},
@@ -1232,6 +1232,307 @@
               {"file": "src/worker.ts", "import": "./kit/sharing/index.js", "names": ["sharingOf"]},
               {"file": "src/server.ts", "import": "./kit/sharing/index.js", "names": ["sharingOf"]},
               {"file": "src/server.ts", "at": "kit:schedule", "lines": ["setInterval(() => void sharingOf(app)?.sweep().catch((error) => console.error('sharing sweep failed', error)), 3_600_000)"]}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "audit",
+      "type": "registry:item",
+      "title": "Audit log",
+      "description": "Who changed what, when and from where: every change made through a documented route records itself (`audit.writes(app)`), a route adds a reason with `describe`; `GET /api/audit` and an MCP tool for admins, a year kept, no personal data but ids",
+      "registryDependencies": ["escalay/api-kit/core", "escalay/api-kit/db", "escalay/api-kit/mcp", "escalay/api-kit/pagination"],
+      "files": [
+        { "path": "src/audit/action.ts", "type": "registry:file", "target": "~/src/kit/audit/action.ts" },
+        { "path": "src/audit/index.ts", "type": "registry:file", "target": "~/src/kit/audit/index.ts" },
+        { "path": "src/audit/routes.ts", "type": "registry:file", "target": "~/src/kit/audit/routes.ts" },
+        { "path": "src/audit/schema.ts", "type": "registry:file", "target": "~/src/kit/audit/schema.ts" },
+        { "path": "src/audit/tools.ts", "type": "registry:file", "target": "~/src/kit/audit/tools.ts" },
+        { "path": "src/audit/README.md", "type": "registry:file", "target": "~/src/kit/audit/README.md" }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [28],
+        "wiring": {
+          "code": "Wire it",
+          "cron": { "schedule": "43 3 * * *", "calls": "pruneAudit(app)" },
+          "wire": {
+            "scheduled": "await pruneAudit(app)",
+            "files": ["src/audit.ts"],
+            "after": "Every change is in the log from now on: GET /api/audit, or the list_audit tool. A new feature needs nothing.",
+            "edits": [
+              {
+                "file": "src/app.ts",
+                "import": "./audit.js",
+                "names": ["openAudit"]
+              },
+              {
+                "file": "src/app.ts",
+                "import": "./kit/audit/index.js",
+                "names": ["AUDIT_TAG", "auditTools", "registerAudit"]
+              },
+              {
+                "file": "src/app.ts",
+                "at": "kit:setup",
+                "lines": ["  const audit = await openAudit(db)"]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "tags:",
+                "append": ["AUDIT_TAG"]
+              },
+              {
+                "file": "src/app.ts",
+                "line": "const flags = flagsOf(db, env)",
+                "to": [
+                  "  const flags = flagsOf(db, env)",
+                  "  // Every change a route below makes is recorded",
+                  "  app.use('*', audit.writes(app))",
+                  "  registerAudit(app, { audit })"
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "const factory =",
+                "object": "mcpServerFactory(",
+                "entries": [{"key": "tools", "append": ["...auditTools()"]}]
+              },
+              {
+                "file": "src/worker.ts",
+                "import": "./kit/audit/index.js",
+                "names": ["pruneAudit"]
+              },
+              {
+                "file": "src/server.ts",
+                "import": "./kit/audit/index.js",
+                "names": ["pruneAudit"]
+              },
+              {
+                "file": "src/server.ts",
+                "at": "kit:schedule",
+                "lines": [
+                  "setInterval(() => void pruneAudit(app).catch((error) => console.error('pruning the audit log failed', error)), 86_400_000)"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts",
+      "type": "registry:item",
+      "title": "Accounts",
+      "description": "Users for a consumer app, on Better Auth over the app’s own database: sign in with a mailed code, Apple or Google; a workspace each (shared ones when wanted) every row belongs to; one `user` caller for browser, phone, API key, CLI and connected AI app; a copy of their data, deleting it, consents; and the users for whoever runs the app, as routes and MCP tools",
+      "dependencies": ["better-auth@~1.7.32"],
+      "registryDependencies": [
+        "escalay/api-kit/audit",
+        "escalay/api-kit/core",
+        "escalay/api-kit/db",
+        "escalay/api-kit/mcp",
+        "escalay/api-kit/oauth",
+        "escalay/api-kit/pagination"
+      ],
+      "files": [
+        {
+          "path": "src/accounts/handlers.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/handlers.ts"
+        },
+        {
+          "path": "src/accounts/identity.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/identity.ts"
+        },
+        { "path": "src/accounts/index.ts", "type": "registry:file", "target": "~/src/kit/accounts/index.ts" },
+        { "path": "src/accounts/mail.ts", "type": "registry:file", "target": "~/src/kit/accounts/mail.ts" },
+        { "path": "src/accounts/pages.ts", "type": "registry:file", "target": "~/src/kit/accounts/pages.ts" },
+        {
+          "path": "src/accounts/privacy.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/privacy.ts"
+        },
+        { "path": "src/accounts/repo.ts", "type": "registry:file", "target": "~/src/kit/accounts/repo.ts" },
+        {
+          "path": "src/accounts/routes.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/routes.ts"
+        },
+        {
+          "path": "src/accounts/schema.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/schema.ts"
+        },
+        {
+          "path": "src/accounts/signin.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/signin.ts"
+        },
+        {
+          "path": "src/accounts/testing.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/testing.ts"
+        },
+        { "path": "src/accounts/tools.ts", "type": "registry:file", "target": "~/src/kit/accounts/tools.ts" },
+        { "path": "src/accounts/zip.ts", "type": "registry:file", "target": "~/src/kit/accounts/zip.ts" },
+        {
+          "path": "src/accounts/README.md",
+          "type": "registry:file",
+          "target": "~/src/kit/accounts/README.md"
+        }
+      ],
+      "meta": {
+        "entry": true,
+        "standard": [27],
+        "wiring": {
+          "code": "Wire it",
+          "uses": ["oauth"],
+          "settings": [
+            {
+              "name": "ACCOUNTS_SECRET",
+              "what": "signs the users' sessions, 32 random bytes or more, a secret of its own: `openssl rand -base64 32`; changing it signs everyone out",
+              "local": "random:32",
+              "test": "'an accounts secret of thirty-two bytes or more, for tests only'"
+            },
+            {
+              "name": "PUBLIC_ORIGIN",
+              "what": "the origin people and agents reach the app at, createOAuth's publicOrigin",
+              "local": "origin",
+              "test": "'https://api.test'"
+            },
+            {
+              "name": "MAIL_KEY",
+              "what": "the key of the service that sends sign-in codes (Resend, or one that speaks its API); empty, a local app prints them"
+            },
+            {
+              "name": "MAIL_FROM",
+              "what": "the address those mails come from, like `Notes <hello@notes.example>`"
+            },
+            { "name": "MAIL_URL", "what": "that service's address before /emails; empty is Resend's" },
+            { "name": "SIGN_UP", "what": "who may make an account: open (the default), invite or closed" },
+            {
+              "name": "GOOGLE_CLIENT_ID",
+              "what": "turns on Google: its client ids, the web one first, commas between"
+            },
+            {
+              "name": "GOOGLE_CLIENT_SECRET",
+              "what": "the web client's secret, for the button on the sign-in page"
+            },
+            { "name": "APPLE_BUNDLE_ID", "what": "turns on Apple in an iPhone app: its bundle id" },
+            {
+              "name": "APPLE_CLIENT_ID",
+              "what": "turns on Apple's button on the sign-in page: a Services ID"
+            },
+            {
+              "name": "APPLE_CLIENT_SECRET",
+              "what": "the signed secret that goes with APPLE_CLIENT_ID; Apple lets it live six months"
+            }
+          ],
+          "cron": { "schedule": "*/5 * * * *", "calls": "accountsWork(app)" },
+          "wire": {
+            "requires": ["audit"],
+            "scheduled": "await accountsWork(app)",
+            "files": ["src/accounts.ts", "test/signed-in.ts"],
+            "after": "Open /sign-in; locally the code is printed where the app runs. A feature of the users' own: `kit feature recipes --fields \"title:string\" --per-workspace`. src/accounts.ts says 'personal' or 'shared' workspaces.",
+            "edits": [
+              {
+                "file": "src/app.ts",
+                "import": "./accounts.js",
+                "names": ["openAccounts", "userPaths"]
+              },
+              {
+                "file": "src/app.ts",
+                "import": "./kit/accounts/index.js",
+                "names": ["ACCOUNTS_OPEN_PATHS", "accountTools", "userTools"]
+              },
+              {
+                "file": "src/app.ts",
+                "at": "kit:setup",
+                "lines": [
+                  "  // Users are on once their settings are, so createApp({ db, env: {} }) stays plain",
+                  "  const accounts = await openAccounts({ db, env, audit })"
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "const oauth =",
+                "object": "createOAuth(",
+                "entries": [
+                  {
+                    "spread": "...(accounts && { publicOrigin: env.PUBLIC_ORIGIN, limits: { store: await dbGuardStore(db) }, users: accounts.oauth })"
+                  }
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "tags:",
+                "append": ["...(accounts?.tags ?? [])"]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "auth:",
+                "object": "auth:",
+                "entries": [
+                  {
+                    "key": "open",
+                    "append": ["...(accounts ? ACCOUNTS_OPEN_PATHS : [])"]
+                  },
+                  { "spread": "...(accounts && { users: accounts.users(userPaths()) })" }
+                ]
+              },
+              {
+                "file": "src/app.ts",
+                "line": "registerAudit(app, { audit })",
+                "to": ["  registerAudit(app, { audit })", "  accounts?.register(app, { oauth })"]
+              },
+              {
+                "file": "src/app.ts",
+                "statement": "const factory =",
+                "object": "mcpServerFactory(",
+                "entries": [{"key": "tools", "append": ["...(accounts ? [...userTools(), ...accountTools()] : [])"]}]
+              },
+              {
+                "file": "test/api.test.ts",
+                "if": "import { createApp, TOOLS } from '../src/app.js'",
+                "line": "import { createApp, TOOLS } from '../src/app.js'",
+                "to": ["import { TOOLS } from '../src/app.js'", "import { createApp } from './signed-in.js'"]
+              },
+              {
+                "file": "test/examples.test.ts",
+                "if": "import { createApp, TOOLS } from '../src/app.js'",
+                "line": "import { createApp, TOOLS } from '../src/app.js'",
+                "to": ["import { TOOLS } from '../src/app.js'"]
+              },
+              {
+                "file": "test/examples.test.ts",
+                "if": "import { examplesCheck, examplesRun, paramsOfTools } from '../src/kit/testing/index.js'",
+                "line": "import { examplesCheck, examplesRun, paramsOfTools } from '../src/kit/testing/index.js'",
+                "to": ["import { examplesCheck, paramsOfTools } from '../src/kit/testing/index.js'", "import { createApp, examplesRun } from './signed-in.js'"]
+              },
+              {
+                "file": "test/workers/api.test.ts",
+                "if": "expect((await exports.default.fetch(url.href, { headers })).status, path).toBe(200)",
+                "line": "expect((await exports.default.fetch(url.href, { headers })).status, path).toBe(200)",
+                "to": ["      const answer = await exports.default.fetch(url.href, { headers })", "      // A route for the app's own users answers no key: a signed-in user's tests cover it", "      const forUsers = answer.status === 403 && (await answer.text()).includes('\"user_only\"')", "      expect(forUsers ? 200 : answer.status, path).toBe(200)"]
+              },
+              {
+                "file": "src/worker.ts",
+                "import": "./kit/accounts/index.js",
+                "names": ["accountsWork"]
+              },
+              {
+                "file": "src/server.ts",
+                "import": "./kit/accounts/index.js",
+                "names": ["accountsWork"]
+              },
+              {
+                "file": "src/server.ts",
+                "at": "kit:schedule",
+                "lines": [
+                  "setInterval(() => void accountsWork(app).catch((error) => console.error('accounts work failed', error)), 300_000)"
+                ]
+              }
             ]
           }
         }
@@ -1794,6 +2095,93 @@
               {"file": "web/routes/index.tsx", "at": "kit:panels", "lines": ["  sharing: SharingPanel,"]}
             ],
             "after": "Open /app/ to see the sharing panel."
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts-client",
+      "type": "registry:item",
+      "title": "Accounts client",
+      "description": "Browser and phone, no framework: who is signed in, signing in and out, the user's account, workspaces and members, and the admin's users (createAccountsClient); the session is an HttpOnly cookie in a browser and a token in the storage given on a phone; AccountsError carries a reason to branch on and a message to show",
+      "files": [
+        {
+          "path": "src/browser/accounts-client.ts",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/accounts-client.ts"
+        },
+        { "path": "src/browser/README.md", "type": "registry:file", "target": "~/src/kit/browser/README.md" }
+      ],
+      "meta": {
+        "entry": true,
+        "web": true,
+        "standard": [27],
+        "layerOf": "accounts",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["accounts"],
+            "files": ["web/lib/accounts.ts"]
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts-react",
+      "type": "registry:item",
+      "title": "Accounts hooks",
+      "description": "Browser and Expo, React: AccountsProvider, SignedIn and SignedOut, and headless hooks over accounts-client (useSignIn, useUser, useTerms, useWorkspaces, useMembers, useSessions, useConnectedApps, useApiKeys, useConsents, useExport, useDeleteAccount, useAudit, useAdminUsers, useUserRequests)",
+      "dependencies": ["react"],
+      "registryDependencies": ["escalay/api-kit/accounts-client"],
+      "files": [
+        {
+          "path": "src/browser/accounts-react.tsx",
+          "type": "registry:file",
+          "target": "~/src/kit/browser/accounts-react.tsx"
+        },
+        { "path": "src/browser/README.md", "type": "registry:file", "target": "~/src/kit/browser/README.md" }
+      ],
+      "meta": {
+        "entry": true,
+        "web": true,
+        "standard": [27],
+        "layerOf": "accounts",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["accounts-client"],
+            "files": ["web/lib/use-accounts.ts"]
+          }
+        }
+      }
+    },
+    {
+      "name": "accounts-ui",
+      "type": "registry:item",
+      "title": "Account screens",
+      "description": "Browser, React + shadcn: SignInForm, TermsForm, AccountPanel (devices, connected apps, keys, choices, a copy of your data, deleting the account), WorkspacePanel (people and invites) and UsersPanel (the app's users, for whoever runs it) over accounts-react",
+      "dependencies": ["react"],
+      "registryDependencies": ["button", "input", "escalay/api-kit/accounts-react"],
+      "files": [
+        { "path": "src/browser/accounts-block.tsx", "type": "registry:file", "target": "~/src/kit/browser/accounts-block.tsx" },
+        { "path": "src/browser/README.md", "type": "registry:file", "target": "~/src/kit/browser/README.md" }
+      ],
+      "meta": {
+        "entry": true,
+        "web": true,
+        "standard": [27],
+        "layerOf": "accounts",
+        "wiring": {
+          "code": "Wire it",
+          "wire": {
+            "requires": ["accounts-react"],
+            "files": ["web/panels/account.tsx"],
+            "provide": ["web/lib/utils.ts", "web/components/ui/button.tsx", "web/components/ui/input.tsx"],
+            "edits": [
+              { "file": "web/routes/index.tsx", "import": "../panels/account", "names": ["AccountsPanel"] },
+              { "file": "web/routes/index.tsx", "at": "kit:panels", "lines": ["  account: AccountsPanel,"] }
+            ],
+            "after": "Open /app/ to sign in; the code is printed where the server runs."
           }
         }
       }

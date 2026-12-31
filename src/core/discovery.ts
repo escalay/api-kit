@@ -337,6 +337,8 @@ type Mounted = {
   brand?: AgentBrand
   /** The OAuth server's fixed origin (`createAgentApi` records its `issuerOf`): what publicly cached documents name. */
   publicOrigin?: (c: Context) => string
+  /** The app's one configured host name, never one a request named: MCP takes a browser's calls from it. */
+  hostname?: string
 }
 const mountedByApp = new WeakMap<object, Mounted>()
 

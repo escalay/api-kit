@@ -694,7 +694,7 @@ export const mountMcp = (app: Hono<any, any, any>, { path = '/mcp', factory, all
   app.all(path, async (c: Context) => {
     // A tool's route keeps its own answer under the same Idempotency-Key; this one, holding it, is never kept
     neverKeep(c)
-    const rejected = originValidationResponse(c.req.raw, allowedHostnames)
+    const rejected = originValidationResponse(c.req.raw, [...allowedHostnames, ...(mountedOf(app).hostname ? [mountedOf(app).hostname!] : [])])
     if (rejected) return rejected
     const greeting = (await modernInitialize(c, factory, brandOf())) ?? (await unselectedCall(c, factory, brandOf()))
     if (greeting) return greeting

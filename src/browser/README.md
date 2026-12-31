@@ -30,11 +30,16 @@ The browser side, for the app's frontend (not the API): typed clients for the se
 | `sharing-react` | `sharing-react.ts` | `useSharing`: one space as its owner sees it, more by cursor, each change then a reload |
 | `sharing-ui` | `sharing-block.tsx` | `SharePanel`, `InvitesOut`, `Members` (shadcn `button` + `input` + `switch`); `OwnerSharing`, the hook's answer they share |
 
+| `accounts-client` | `accounts-client.ts` | `createAccountsClient`: signing in and out, the account, workspaces, members, the admin's users, and `fetch` for the app's own API, in a browser or on a phone; `AccountsError` has a `reason` and a `message` |
+| `accounts-react` | `accounts-react.tsx` | `AccountsProvider`, `SignedIn`, `SignedOut` and the hooks below, for React and Expo |
+| `accounts-ui` | `accounts-block.tsx` | `SignInForm`, `TermsForm`, `AccountPanel`, `WorkspacePanel`, `UsersPanel` (shadcn `button` + `input`) |
+
 ```bash
 npx @escalay/kit add search-client search-react vector-search-ui --dir apps/web/src/kit
 npx @escalay/kit add boards-client boards-react --dir apps/web/src/kit
 npx @escalay/kit add switches-client switches-react switches-ui --dir apps/web/src/kit
 npx @escalay/kit add sharing-client sharing-react sharing-ui --dir apps/web/src/kit
+npx @escalay/kit add accounts-client accounts-react accounts-ui --dir apps/web/src/kit
 # into the frontend, tracked by the API's kit.json
 npx @escalay/kit add boards-react --dir apps/api/src/kit --web-dir ../../web/src/kit
 # or one part with the shadcn CLI, into src/kit
@@ -54,6 +59,7 @@ Run any of these commands with `pnpm exec` before `kit`. Replace `notes` with a 
 | Search by words | `kit add search-client search-react vector-search-ui --wire --items notes` |
 | Feature controls | `kit add switches-ui --wire` |
 | Invitations and members | `kit add sharing-client sharing-react sharing-ui --wire --spaces notes` |
+| Users: signing in and their account | `kit add accounts-client accounts-react accounts-ui --wire` |
 | Save items to boards | `kit add boards-client boards-react --wire --items notes` |
 
 Name just the highest layer you want. The CLI wires the matching server routes and browser dependencies.
@@ -149,6 +155,16 @@ owner page offers: read for 30 days, with Allow changes and Until revoked, not 3
 through the hook). Only an open invite has Revoke; each member has Invite again and Remove, which asks first. A
 member's app name and return are its own claim, shown as text.
 
+The accounts hooks answer what a screen shows and the changes it makes: `useSignIn` (`step`, `busy`, `error`, `resendIn`),
+`useUser`, `useTerms`, `useAccounts` (the client, for its `fetch`), `useWorkspaces`, `useMembers`, `useSessions`,
+`useConnectedApps`, `useApiKeys`, `useConsents`, `useExport`, `useDeleteAccount`, and for whoever runs the app
+`useAdminUsers`, `useUserRequests` and `useAudit`. A list reloads after a change made through it; a change throws
+`AccountsError`. On a phone the session is a token in the `storage` given (Expo's SecureStore fits as it is):
+
+```tsx
+const accounts = createAccountsClient({ url: 'https://notes.example', storage: SecureStore })
+```
+
 ## Flows
 
 A search controller's `status`:
@@ -198,7 +214,11 @@ sequenceDiagram
   after a lost answer is the same invite, said to be shown already, never a second. Invite again sends a fresh key.
 - A list follows only the cursor of its `next` link, on the client's own path and headers, never a host an answer
   names. `useSharing` drops an answer for a space it has left.
-- Standard: `docs/STANDARD.md` §16, §17, §21, §23
+- In a browser the session is a cookie no script can read: the client never holds a token there, and keeps only which
+  workspace the device is in. Put `useUser().workspace.id` in the key of anything cached.
+- `UsersPanel` and the admin's hooks need the owner's own session (the `people` part's passkey) or an admin key, never a
+  user's: put them on a page of the owner's, outside `SignedIn`. One browser can hold both sessions.
+- Standard: `docs/STANDARD.md` §16, §17, §21, §23, §27
 
 ## Failure modes
 

@@ -42,8 +42,9 @@ const publicOrigin = 'http://localhost'
 const bearer = randomUUID()
 const headers = { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' }
 const keys = parseApiKeys('owner:' + hashApiKey(bearer))
+const mails: { subject: string }[] = []
 const sample = async (file = ':memory:') => {
-  const service = await createApp({ db: await openDb(file), publicOrigin, keys, setupCode: 'sample-setup-code' })
+  const service = await createApp({ db: await openDb(file), publicOrigin, keys, setupCode: 'sample-setup-code', sendMail: async (mail) => void mails.push(mail) })
   const call = (path: string, method = 'GET', body?: unknown) =>
     service.app.request(new URL(path, publicOrigin).href, { method, headers, body: JSON.stringify(body) })
   return { ...service, call }
@@ -55,6 +56,19 @@ const image = async () =>
       .png()
       .toBuffer()
   ).toString('base64')
+
+check(['accounts', 'audit'], 'gives a visitor an account that reads prints, never the owner’s boards, and logs what they do', async () => {
+  const { app, call } = await sample()
+  const post = (path: string, body: unknown) => app.request(publicOrigin + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  await post('/auth/email-otp/send-verification-otp', { email: 'sam@example.com', type: 'sign-in' })
+  const signedIn = await post('/auth/sign-in/email-otp', { email: 'sam@example.com', otp: mails.at(-1)!.subject.slice(0, 6) })
+  const visitor = { authorization: 'Bearer ' + signedIn.headers.get('set-auth-token') }
+  expect((await app.request(publicOrigin + '/api/v1/prints', { headers: visitor })).status).toBe(200)
+  expect((await app.request(publicOrigin + '/api/boards', { headers: visitor })).status).toBe(403)
+  expect((await app.request(publicOrigin + '/api/account', { method: 'DELETE', headers: visitor })).status).toBe(204)
+  const log = await (await call('/api/audit')).json()
+  expect(log._embedded.entries.map((entry: { action: string }) => entry.action)).toEqual(['user.deleted', 'user.signed_in', 'user.joined'])
+})
 
 check(
   ['core', 'brand', 'guide', 'pagination', 'web'],

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { createApp } from '../../app.js'
+import { createApp, usersApp } from '../../../test/signed-in.js' // feature:workspace
+import { createApp } from '../../app.js' // feature:shared
 import { hashApiKey, testDb } from '../../kit/index.js'
 import { feature as __parent_camel__ } from '../__parent__/index.js' // feature:under
 
 const headers = { authorization: 'Bearer test-key', 'content-type': 'application/json' }
-/** A new app over its own empty database: each test counts only what it made. */
+/** A new app over its own empty database: each test counts only what it made. */ // feature:shared
+/** A new app over its own empty database, called as a signed-in user: each test counts only what it made. */ // feature:workspace
 const freshApp = async () => createApp({ db: await testDb(), env: { API_KEYS: `tester:${hashApiKey('test-key')}` } })
 const sample = __sample__
 const patch = { __patch_entries__ }
@@ -57,4 +59,20 @@ describe('__labels__', () => {
     expect((await app.request('/api/__parent__/nope/__name__', { headers })).status).toBe(404) // feature:under
     expect((await app.request('/api/__parent__/nope/__name__', { method: 'POST', headers, body: JSON.stringify(sample) })).status).toBe(404) // feature:under
   }) // feature:under
+
+  it('keeps each user’s __labels__ to themselves, and from the owner’s keys', async () => { // feature:workspace
+    const { app, signIn } = await usersApp('test-key') // feature:workspace
+    const [sam, mia] = [await signIn('sam@example.com'), await signIn('mia@example.com')] // feature:workspace
+    const { id } = (await (await app.request('/api/__name__', { method: 'POST', headers: sam.headers, body: JSON.stringify(sample) })).json()) as { id: string } // feature:flat // feature:workspace
+    const at = `/api/__name__/${id}` // feature:flat // feature:workspace
+    expect(await (await app.request('/api/__name__', { headers: mia.headers })).json()).toMatchObject({ count: 0 }) // feature:flat // feature:workspace
+    const one = (await __parent_camel__.samples(async (path, init) => app.request(path, { ...init, headers: sam.headers }))).get___parent_snake_singular__ as { id: string } // feature:under // feature:workspace
+    const theirs = `/api/__parent__/${one.id}/__name__` // feature:under // feature:workspace
+    expect((await app.request(theirs, { headers: sam.headers })).status).toBe(200) // feature:under // feature:workspace
+    for (const method of ['GET', 'POST']) expect((await app.request(theirs, { method, headers: mia.headers, ...(method === 'POST' ? { body: JSON.stringify(sample) } : {}) })).status, method).toBe(404) // feature:under // feature:workspace
+    for (const [method, body] of [['GET'], ['PATCH', patch], ['DELETE']] as const) expect((await app.request(at, { method, headers: mia.headers, ...(body ? { body: JSON.stringify(body) } : {}) })).status, method).toBe(404) // feature:flat // feature:remove // feature:workspace
+    for (const [method, body] of [['GET'], ['PATCH', patch]] as const) expect((await app.request(at, { method, headers: mia.headers, ...(body ? { body: JSON.stringify(body) } : {}) })).status, method).toBe(404) // feature:flat // feature:no-remove // feature:workspace
+    expect((await app.request(at, { headers: sam.headers })).status).toBe(200) // feature:flat // feature:workspace
+    expect((await app.request(at, { headers })).status).toBe(403) // feature:flat // feature:workspace
+  }) // feature:workspace
 })

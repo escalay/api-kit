@@ -50,11 +50,11 @@ it('accounts for every part in init or an explicit wiring recipe, with a usable 
 })
 
 it.each([
-  ['both', [], 26],
-  ['node', ['--runtime', 'node'], 26],
-  ['worker', ['--runtime', 'cloudflare'], 25],
-  ['app', ['--preset', 'app'], 36],
-  ['portable', ['--preset', 'app', '--runtime', 'both'], 36],
+  ['both', [], 28],
+  ['node', ['--runtime', 'node'], 28],
+  ['worker', ['--runtime', 'cloudflare'], 27],
+  ['app', ['--preset', 'app'], 41],
+  ['portable', ['--preset', 'app', '--runtime', 'both'], 41],
 ])('wires every compatible part on a fresh %s starter and changes nothing on a second pass', (kind, flags, count) => {
   const { read, wire, modules, snapshot } = starter(...flags)
   const original = modules()

@@ -44,7 +44,7 @@
  *                                             app includes a browser and defaults to Cloudflare. --preset app --runtime both
  *                                             adds Docker, a shared PostgreSQL database and provider switching.
  *                                             See docs/decisions/0002-node-and-workers.md. --yes is accepted
- *   kit feature <plural-name> [--app .] [--switch] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
+ *   kit feature <plural-name> [--app .] [--switch] [--per-workspace] [--toolset <set>] [--singular <name>] [--no-remove] [--under <parent>] [--fields "name:string minutes:int tags:string[] notes:text?"]
  *                                             a new feature folder (schema, repo, routes, handlers, tools), listed;
  *                                             --switch lists it in src/features/catalog.ts so an owner can switch it off;
  *                                             --toolset puts its MCP tools in that toolset (inToolset), out of core;
@@ -988,11 +988,35 @@ const underVarsOf = (root, parent, name, fieldVars) => {
   }
 }
 
-const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS, singular, remove = true, next = true, under, toolset } = {}) => {
+/** What a feature's files need when its rows belong to a workspace (`--per-workspace`): the columns, and the workspace every query and handler passes on. */
+const workspaceVarsOf = (on, vars) => ({
+  ...vars,
+  ...(on && {
+    __out_fields__: `workspaceId: z.string(), createdBy: z.string(), ${vars.__out_fields__}`,
+    __card_example_entries__: `workspaceId: 'wsp_0mk2x9f1qabcdefghjk', createdBy: 'usr_0mk2x9f1qabcdefghjk', ${vars.__card_example_entries__}`,
+  }),
+  __workspace_sql__: on ? 'workspace_id text not null, created_by text not null, ' : '',
+  __workspace_index__: on ? `, 'create index if not exists ${vars.__table__}_by_workspace on ${vars.__table__} (workspace_id, created_at)'` : '',
+  __workspace_values__: on ? 'workspaceId: workspace, createdBy: user, ' : '',
+  __workspace_param__: on ? 'workspace: string, ' : '',
+  __workspace_arg__: on ? 'workspace, ' : '',
+  __workspace_of__: on ? 'requireWorkspace(c).workspace, ' : '',
+  __made_by__: on ? '{ workspace, user }, ' : '',
+  __in_workspace__: on ? `eq(${vars.__camel__}.workspaceId, workspace), ` : '',
+  __in_workspace_open__: on ? `and(eq(${vars.__camel__}.workspaceId, workspace), ` : '',
+  __in_workspace_close__: on ? ')' : '',
+  __forbidden__: on ? ', 403' : '',
+})
+
+const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS, singular, remove = true, next = true, under, toolset, perWorkspace = false } = {}) => {
   if (toolset !== undefined && (toolset === 'all' || !/^[a-z][a-z0-9-]{0,31}$/.test(toolset))) fail(`--toolset ${toolset}: a toolset is lowercase, a letter first, at most 32 characters, and not "all"`)
   const fieldVars = fieldVarsOf(fieldsOf(fieldSpec))
   const { removable: parentRemovable = false, ...underVars } = under ? underVarsOf(root, under, name, fieldVars) : {}
-  const vars = { ...namesOf(name, singular), ...fieldVars, ...underVars }
+  // A feature inside one whose rows are a workspace's has rows of that workspace too: anything else would show them to everyone
+  const workspace = perWorkspace || Boolean(under && textOf(join(root, 'src/features', under, 'index.ts'))?.includes('userPaths:'))
+  if (workspace && !existsSync(join(root, 'src/accounts.ts'))) fail('--per-workspace needs users: `kit add accounts --wire` first')
+  if (workspace && under && !textOf(join(root, 'src/features', under, 'index.ts'))?.includes('userPaths:')) fail(`--per-workspace --under ${under}: ${under} is not per workspace itself; make it with --per-workspace`)
+  const vars = workspaceVarsOf(workspace, { ...namesOf(name, singular), ...fieldVars, ...underVars })
   const postgres = vars.__sql_columns__ !== vars.__postgres_columns__ && Boolean(JSON.parse(textOf(join(root, 'package.json')) ?? '{}').dependencies?.pg) && textOf(join(root, 'src/kit/db/index.ts'))?.includes('migrationSteps')
   const list = join(root, 'src/features/index.ts')
   if (!existsSync(list)) fail(`no src/features/index.ts in ${relative(process.cwd(), root) || '.'}: run it inside an app made by init, or pass --app <dir>`)
@@ -1013,7 +1037,7 @@ const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS,
   }
   copyTemplate(join(KIT, 'templates/feature'), folder, vars, (file) => (file === 'feature.test.ts' ? `${name}.test.ts` : file))
   // Delete is a route, a handler, a repo call, a tool and a sample: all or none
-  for (const file of readdirSync(folder)) writeFileSync(join(folder, file), keepMarked(readFileSync(join(folder, file), 'utf8'), { 'feature:remove': remove, 'feature:no-remove': !remove, 'feature:under': Boolean(under), 'feature:flat': !under, 'feature:parent-remove': parentRemovable, 'feature:postgres': postgres, 'feature:portable': !postgres }))
+  for (const file of readdirSync(folder)) writeFileSync(join(folder, file), keepMarked(readFileSync(join(folder, file), 'utf8'), { 'feature:remove': remove, 'feature:no-remove': !remove, 'feature:under': Boolean(under), 'feature:flat': !under, 'feature:parent-remove': parentRemovable, 'feature:postgres': postgres, 'feature:portable': !postgres, 'feature:workspace': workspace, 'feature:shared': !workspace }))
   writeFileSync(list, text.replace('// kit:imports', `import { feature as ${vars.__camel__} } from './${name}/index.js'\n// kit:imports`).replace('  // kit:features', `  ${vars.__camel__},\n  // kit:features`))
   if (switchable) {
     const catalog = join(root, 'src/features/catalog.ts')
@@ -1033,6 +1057,7 @@ const addFeature = (root, name, { switchable = false, fieldSpec = SAMPLE_FIELDS,
   }
   syncTryIt(root)
   console.log(`Made src/features/${name}/ (schema, repo, routes, handlers, tools, index, test${remove ? '' : '; no delete'}), each one a ${vars.__label__}${singular ? '' : ' (--singular names it otherwise)'}, and listed it in src/features/index.ts${switchable ? `; an owner can switch it off ('${name}' in src/features/catalog.ts: describe what that stops)` : ''}${toolset ? `; its tools are in the MCP toolset ${toolset} (\`/mcp?tools=core,${toolset}\`; name it in each playbook's \`toolsets:\`)` : ''}`)
+  if (workspace) console.log(`Its rows belong to a workspace: a signed-in user sees only their own, a key gets 403, and they are in a copy of someone's data and go with their account (personalData in index.ts)`)
   if (under) console.log(`under ${under}: GET and POST /api/${under}/{${vars.__parent_param__}}/${name}, each ${vars.__label__} with its ${vars.__parent_id__}; one by its id at /api/${name}/{id}; a ${vars.__parent_label__} that isn't there is a 404, deleting one deletes its ${vars.__labels__} (on delete cascade), and the tools take ${vars.__parent_snake_singular__}`)
   // init says its own Next line
   if (!next) return
@@ -2187,6 +2212,7 @@ const SETTING_FILES = [
   ['.env.example', '.env.example'],
   ['.dev.vars.example', '.dev.vars.example'],
   ['container/entrypoint.sh', 'container/entrypoint.sh'],
+  ['compose.yaml', 'compose.yaml'],
   ['vitest.config.ts', "vitest.config.ts's miniflare bindings"],
 ]
 
@@ -2447,6 +2473,7 @@ const wireSelection = (root, webDir, lock) => {
     const routes = textOf(path)
     if (!routes.includes(`export const PATH = '/api/${name}'`) || !/export const \w+Schema = /.test(routes) || !existsSync(join(dirname(path), 'repo.ts')))
       problems.add(`${over.flag} ${name}: expected a feature made by kit feature`)
+    if (textOf(join(dirname(path), 'index.ts'))?.includes('userPaths:')) problems.add(`${over.flag} ${name}: its rows belong to workspaces, and ${part} works over rows everyone with a key may see`)
     if (routes.includes('export const pathUnder') && over.flag !== '--skills') problems.add(`${over.flag} ${name}: use a top-level feature, not a feature made with --under`)
   }
   if (selected.has('vector-search') && existsSync(join(root, 'src/features/search/routes.ts'))) problems.add('vector-search needs /api/search, already used by the search feature')
@@ -2588,6 +2615,14 @@ const planWiring = (root, parts) => {
         else if (squash(`{${merged.join(',')}}`) !== squash(statement.slice(open, close + 1))) swap(`${statement.slice(0, open)}{ ${merged.join(', ')} }${statement.slice(close + 1)}`)
         continue
       }
+      if (edit.append) {
+        note(`${edit.file}, added to the list in \`${edit.statement}\`: ${edit.append.join(', ')}`)
+        const key = edit.statement.replace(/:$/, '')
+        const [merged] = statement ? (mergeEntries([statement.trim().replace(/,$/, '')], [{ key, append: edit.append }]) ?? []) : []
+        if (!merged || !statement.trim().startsWith(`${key}:`)) conflicts.push(`${edit.file}: the statement that starts \`${edit.statement}\` is not as the kit wrote it`)
+        else if (squash(merged) !== squash(statement.trim().replace(/,$/, ''))) swap(`${/^\s*/.exec(statement)[0]}${merged},`)
+        continue
+      }
       note(`${edit.file}, in place of the statement that starts \`${edit.statement}\`:`, edit.to)
       if (statement && squash(statement) === squash(edit.to.join('\n'))) continue
       if (statement && squash(statement) === squash(edit.was)) swap(edit.to.join('\n'))
@@ -2605,6 +2640,12 @@ const planWiring = (root, parts) => {
       } else conflicts.push('src/app.ts: no `export type Env =`')
       const entrypoint = read('container/entrypoint.sh')
       if (entrypoint !== null && !entrypoint.includes(`\${${key}:+`)) write('container/entrypoint.sh', withEntrypointLine(entrypoint, key))
+      // Compose hands the containers only the settings it lists
+      const compose = read('compose.yaml')
+      if (compose !== null && !new RegExp(`^ {4}${key}:`, 'm').test(compose)) {
+        if (/^ {4}API_KEYS:.*$/m.test(compose)) write('compose.yaml', compose.replace(/^ {4}API_KEYS:.*$/m, (line) => `${line}\n    ${key}:`))
+        else conflicts.push(`compose.yaml: add ${key} to the app's environment`)
+      }
       // Where each runtime reads its local settings, each line with how to make its value; a Node app gets .env.example
       const onNode = read('src/server.ts') !== null
       for (const [path, made] of [['.dev.vars.example', null], ['.env.example', onNode ? readFileSync(join(KIT, 'templates/app/env.example'), 'utf8') : null]]) {
@@ -3209,7 +3250,7 @@ writeFileSync(fileURLToPath(new URL('${fromScripts}/cli/commands.json', import.m
     const [name] = names
     if (!name) fail('name the feature, plural and kebab-case: feature reading-lists')
     if (flags.has('--remove')) return removeFeature(resolve(process.cwd(), valueOf('--app') ?? '.'), name)
-    addFeature(resolve(process.cwd(), valueOf('--app') ?? '.'), name, { switchable: flags.has('--switch'), fieldSpec: valueOf('--fields'), singular: valueOf('--singular'), remove: !flags.has('--no-remove'), under: valueOf('--under'), toolset: valueOf('--toolset') })
+    addFeature(resolve(process.cwd(), valueOf('--app') ?? '.'), name, { switchable: flags.has('--switch'), fieldSpec: valueOf('--fields'), singular: valueOf('--singular'), remove: !flags.has('--no-remove'), under: valueOf('--under'), toolset: valueOf('--toolset'), perWorkspace: flags.has('--per-workspace') })
   },
 
   update: () => {

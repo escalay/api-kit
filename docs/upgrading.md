@@ -965,6 +965,19 @@ where it can't read one. An app with its own Dockerfile adds `COPY brand brand` 
 
 - `onSwitch` is guarded: a hook that throws is logged and never answered, so the switch stays made.
 
+## accounts
+
+### Unreleased (after 1.50.1)
+
+- New part: users of an app (sign in with a mailed code, Apple or Google; workspaces; connected apps; keys; copies of data and
+  deletion). `kit add accounts --wire`, then `kit feature <name> --per-workspace` for rows of the users' own.
+
+## audit
+
+### Unreleased (after 1.50.1)
+
+- New part: every change a route makes, with who made it. `kit add audit --wire`.
+
 ## sharing
 
 ### 1.44.0
@@ -1115,6 +1128,11 @@ New installations follow [the part guide](../src/jobs/README.md).
 New installations follow [the part guide](../src/observability/README.md).
 
 ## browser
+
+### Unreleased (after 1.50.1)
+
+- New parts `accounts-client` (`createAccountsClient`, `AccountsError`), for a browser and a phone, and `accounts-react`
+  (`AccountsProvider`, `SignedIn`, `SignedOut` and the hooks).
 
 ### 1.34.0
 
