@@ -1,6 +1,9 @@
 packages:
   - .
   - packages/*
+overrides:
+  # Remove when the Cloudflare Vite plugin and Miniflare both allow ws 8.23.4 or newer.
+  'ws@>=8 <8.23.4': '^8.23.4'
 allowBuilds:
   esbuild: false
   # Prebuilt libvips binaries come as optional packages; nothing to compile
