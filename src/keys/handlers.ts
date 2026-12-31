@@ -44,7 +44,7 @@ export const keyHandlers = (repo: KeysRepo, { path, mePath, fixedKeys, keyPrefix
   }
   const me: RouteHandler<KeyRoutes['me']> = async (c) => {
     const caller = c.get('caller' as never) as Caller
-    const name = caller.kind === 'person' ? caller.email : caller.name
+    const name = caller.kind === 'person' || caller.kind === 'user' ? caller.email : caller.name
     const fixed = caller.kind === 'key' && !caller.keyId && fixedKeys.includes(name)
     const keyId = caller.kind === 'key' && !fixed ? caller.keyId ?? (await repo.named(name))?.id : null
     return c.json(

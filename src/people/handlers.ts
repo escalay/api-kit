@@ -77,7 +77,7 @@ export const peopleHandlers = (repo: PeopleRepo, { db, rpName, sessionPath, team
   const adminOnly = (c: Context) => {
     if (!isAdmin(callerOf(c), fixedKeys)) throw new ProblemError('forbidden', { detail: 'Only the owner (or a key from API_KEYS) can change the team.' })
     const caller = callerOf(c)!
-    return caller.kind === 'person' ? caller.email : caller.name
+    return caller.kind === 'person' || caller.kind === 'user' ? caller.email : caller.name
   }
   const teamBody = async (c: Context) => ({ people: await repo.list(), domains: await repo.domains(), _links: linksOf(originOf(c), { self: teamPath }) })
 

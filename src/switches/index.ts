@@ -116,7 +116,7 @@ const howToSwitchOn = (cause: FeatureState, switchOn: string) =>
     : `An owner switches it on with switch_feature {"key": "${cause.key}", "state": "on"} or PATCH ${switchOn} {"on": true}; ask them rather than retrying, and never switch it yourself to finish a task.`
 
 const callerOf = (c: Context) => c.get('caller' as never) as Caller | undefined
-const nameOf = (caller: Caller | undefined) => (caller?.kind === 'person' ? caller.email : caller?.kind === 'agent' ? caller.owner : (caller?.name ?? 'unknown'))
+const nameOf = (caller: Caller | undefined) => (caller?.kind === 'person' ? caller.email : caller?.kind === 'agent' ? caller.owner : caller?.kind === 'user' ? `user:${caller.id}` : (caller?.name ?? 'unknown'))
 
 /**
  * switches is the app's one feature-switch layer: `isOn` and `assertOn` for code, `gated` and `gate` for routes,
@@ -271,7 +271,7 @@ export const switches = <C extends Catalog>({ catalog, providers, off = [], path
 
   /** The checks before a change, as a problem; nothing when it may go ahead. */
   const refusalOf = async (key: string, scope: string): Promise<ProblemError | undefined> => {
-    if (!isScope(scope)) return new ProblemError('bad_request', { detail: `"${scope}" is not a scope: use everyone, person:<email> or key:<name>.` })
+    if (!isScope(scope)) return new ProblemError('bad_request', { detail: `"${scope}" is not a scope: use everyone, person:<email>, key:<name> or user:<id>.` })
     if (locked.has(key)) return new ProblemError('conflict', { detail: `"${key}" is switched off by FEATURES_OFF in the environment; remove it there to switch it here.` })
     if (unlicensed(key, await licenseState()))
       return new ProblemError('conflict', { detail: `"${key}" needs a license granting ${catalog[key]!.requires}, which this deployment does not have${license?.upgrade ? `: ${license.upgrade}` : ''}.` })

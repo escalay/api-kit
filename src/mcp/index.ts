@@ -698,11 +698,11 @@ export const mountMcp = (app: Hono<any, any, any>, { path = '/mcp', factory, all
     if (rejected) return rejected
     const greeting = (await modernInitialize(c, factory, brandOf())) ?? (await unselectedCall(c, factory, brandOf()))
     if (greeting) return greeting
-    const caller = c.get('caller' as never) as { kind: string; name?: string; keyId?: string; email?: string; client?: string; grant?: string } | undefined
+    const caller = c.get('caller' as never) as { kind: string; id?: string; name?: string; keyId?: string; email?: string; client?: string; grant?: string } | undefined
     const authInfo: AuthInfo = {
       token: (c.req.header('authorization') ?? '').replace(/^bearer\s+/i, ''),
       // An OAuth agent by its client_id: the name is the one it gave itself, for display
-      clientId: caller?.client ?? caller?.name ?? caller?.email ?? 'anonymous',
+      clientId: caller?.client ?? (caller?.kind === 'user' ? `user:${caller.id}` : undefined) ?? caller?.name ?? caller?.email ?? 'anonymous',
       scopes: [],
       // A static key never expires; the SDK treats a missing expiry as expired
       expiresAt: Math.floor(Date.now() / 1000) + 3600,

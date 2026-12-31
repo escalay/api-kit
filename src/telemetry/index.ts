@@ -95,8 +95,8 @@ export const coarseReport = (report: Record<string, unknown>, choices: Record<st
   ) as TelemetryReport
 
 const callerName = (c: Context) => {
-  const caller = c.get('caller' as never) as { kind?: string; name?: string; email?: string; owner?: string } | undefined
-  return caller?.email ?? caller?.owner ?? caller?.name ?? 'unknown'
+  const caller = c.get('caller' as never) as { kind?: string; id?: string; name?: string; email?: string; owner?: string } | undefined
+  return caller?.kind === 'user' ? `user:${caller.id}` : caller?.email ?? caller?.owner ?? caller?.name ?? 'unknown'
 }
 
 const processEnv = (): TelemetryEnv => (globalThis as { process?: { env?: TelemetryEnv } }).process?.env ?? {}

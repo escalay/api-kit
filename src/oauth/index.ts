@@ -37,7 +37,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { calculateJwkThumbprint, exportJWK, importJWK, jwtVerify, SignJWT, type JWK } from 'jose'
-import { DEFAULT_SCOPES, DOCS_CLIENT, OAUTH_OPEN_PATHS, SCOPES } from '../core/auth.js'
+import { approvedByUser, DEFAULT_SCOPES, DOCS_CLIENT, OAUTH_OPEN_PATHS, SCOPES, userApprover, userScopes } from '../core/auth.js'
 import { mountedOf, type AgentBrand } from '../core/discovery.js'
 import { addressOf, type AddressTrust, type GuardStore } from '../core/guards.js'
 import { originOf } from '../core/hal.js'
@@ -88,6 +88,15 @@ export type OAuthConfig = {
   store: OAuthStore
   /** The signed-in person's email on the kit's approval pages (from the single sign-on), or null: only they may approve. */
   owner: (c: Context) => Promise<string | null>
+  /**
+   * The app's signed-in user, asked when `owner` answers null: they connect their own apps, devices and agents on the
+   * same pages, for themselves (the token's `sub` is `userApprover(id)`) and never with `admin`. `email` is the verified
+   * address the pages show and an agent's claim must name. Judge their tokens in `auth.users.ofGrant`.
+   *
+   * @example
+   * user: async (c) => (await sessionUser(c)) // { id: 'usr_1', email: 'sam@example.com' }
+   */
+  user?: (c: Context) => Promise<{ id: string; email: string } | null>
   /**
    * The app's own page for a sign-in (an invite, an ask to join), called by `GET /oauth/authorize` once the kit has
    * checked the client, its redirect, PKCE and the resource, and before `owner`. A Response is the page: it posts the
@@ -475,6 +484,17 @@ export const createOAuth = (config: OAuthConfig) => {
   /** A registration's first sign-in: it lives a year from now. Conditional, so a client revoked meanwhile stays gone. */
   const usedClient = (client: string) => markUsed('client', client, now() + CLIENT_TTL)
 
+  /** Who approves on the kit's pages: the owner, else the app's signed-in user. `sub` is kept on the grant, `shown` on the page. */
+  type Approver = { sub: string; shown: string; user: boolean }
+  const approverOf = async (c: Context): Promise<Approver | null> => {
+    const owner = await config.owner(c)
+    if (owner) return { sub: owner, shown: owner, user: false }
+    const user = await config.user?.(c)
+    return user ? { sub: userApprover(user.id), shown: user.email, user: true } : null
+  }
+  /** The scopes an approver may grant: a user's never include `admin`, however the request, the app or an old row spells it. */
+  const grantable = (approver: string, scopes: string[]) => (approvedByUser(approver) === null ? scopes : userScopes(scopes))
+
   /** Past its limit at this address: the seconds until the window ends; null within it, without `limits`, or for the owner. */
   const overLimit = async (c: Context, policy: keyof typeof LIMITS) => {
     if (!config.limits || (await config.owner(c))) return null
@@ -612,7 +632,7 @@ input{background:var(--bg);color:var(--fg);letter-spacing:.3em;width:9ch;text-al
     if (!issued || revokedClient || revokedGrant) return null
     // Tokens from before audiences carry none
     const resource = typeof payload.aud === 'string' ? { resource: payload.aud } : {}
-    const caller: TokenCaller = { kind: 'agent', name: String(payload.name ?? payload.client_id), client: payload.client_id, ...(grant ? { grant } : {}), scopes: String(payload.scope ?? '').split(' ').filter(Boolean), owner: String(payload.sub), ...resource }
+    const caller: TokenCaller = { kind: 'agent', name: String(payload.name ?? payload.client_id), client: payload.client_id, ...(grant ? { grant } : {}), scopes: grantable(String(payload.sub), String(payload.scope ?? '').split(' ').filter(Boolean)), owner: String(payload.sub), ...resource }
     const judged = await accepts(caller, c)
     return judged === true ? caller : { refused: judged }
   }
@@ -783,14 +803,15 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
     )
 
   /** The kit's own consent page: who asks, for what, as whom, and where it returns. */
-  const consentPage = (c: Context, ticket: string, checked: Checked, owner: string, audience: string, redirectUri: string) => {
-    const what = [checked.scopes.includes('write') ? 'read everything and make changes' : 'read everything', ...(checked.scopes.includes('admin') ? ['manage the service itself (its settings and team)'] : [])].join(', and ')
+  const consentPage = (c: Context, ticket: string, checked: Checked, approver: Approver, audience: string, redirectUri: string) => {
+    const scopes = grantable(approver.sub, checked.scopes)
+    const what = [scopes.includes('write') ? 'read everything and make changes' : 'read everything', ...(scopes.includes('admin') ? ['manage the service itself (its settings and team)'] : [])].join(', and ')
     const path = pathOf(audience)
     const asked = path ? `<code>${escape(config.name)}: ${escape(path)}</code>` : `all of ${escape(config.name)}`
     const back = returnOf(redirectUri)
     const returns = back.onThisComputer ? `an app on this computer (<code>${escape(back.host)}</code>)` : `<code>${escape(back.host)}</code>`
     return c.html(page(c, `Allow ${checked.client.name}?`, `<h1>Allow <strong>${escape(String(checked.client.name))}</strong> to use ${escape(config.name)}?</h1>
-<p>It asks for ${asked}. It will be able to ${what} as you (${escape(owner)}), until you revoke it. It sends you back to ${returns}.</p>
+<p>It asks for ${asked}. It will be able to ${what} as you (${escape(approver.shown)}), until you revoke it. It sends you back to ${returns}.</p>
 <form method="post" action="/oauth/authorize"><input type="hidden" name="ticket" value="${ticket}"><button name="decision" value="allow">Allow</button><button class="quiet" name="decision" value="deny">Deny</button></form>`))
   }
 
@@ -850,7 +871,8 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       const bound = approvedAudience(c, params.resource, decision.resource)
       if ('refused' in bound) return cantApprove(c, `${bound.refused} (invalid_target)`)
       // Only the app's own list is checked: without one, the request's scopes go through as they did before approvals, even none
-      const scopes = decision.scopes ?? checked.scopes
+      const scopes = grantable(decision.approver, decision.scopes ?? checked.scopes)
+      if (!scopes.length && checked.scopes.length) return cantApprove(c, 'A user of the app can allow read and write, not admin: ask for those (invalid_scope).')
       if (decision.scopes && (!scopes.length || scopes.some((scope) => !checked.scopes.includes(scope)))) return cantApprove(c, `An approval may only narrow the scopes asked for (${checked.scopes.join(' ')}).`)
       approved = { checked, scopes, audience: bound }
     }
@@ -1007,8 +1029,8 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
     app.get('/oauth/authorize', async (c) => {
       const params = Object.fromEntries(Object.entries(c.req.query()).filter((pair): pair is [string, string] => pair[1] !== undefined))
       // With approve, the app decides who signs in: the owner is asked only if it shows no page of its own
-      const owner = config.approve ? null : await config.owner(c)
-      if (!config.approve && !owner) return signInFirst(c)
+      const approver = config.approve ? null : await approverOf(c)
+      if (!config.approve && !approver) return signInFirst(c)
       const checked = await authorizeParams(c, params)
       if ('error' in checked) {
         // Never a redirect before a person acts when the app approves; today's redirect otherwise
@@ -1039,22 +1061,22 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
           await putUnused('consent', ticket, row, expiresAt)
           return bindTo(own)
         }
-        const person = await config.owner(c)
+        const person = await approverOf(c)
         if (!person) return signInFirst(c)
-        await putUnused('consent', ticket, { ...row, owner: person }, expiresAt)
+        await putUnused('consent', ticket, { ...row, owner: person.sub }, expiresAt)
         return bindTo(consentPage(c, ticket, checked, person, bound.audience, params.redirect_uri!))
       }
-      await putUnused('consent', ticket, { ...row, owner }, expiresAt)
-      return bindTo(consentPage(c, ticket, checked, owner!, bound.audience, params.redirect_uri!))
+      await putUnused('consent', ticket, { ...row, owner: approver!.sub }, expiresAt)
+      return bindTo(consentPage(c, ticket, checked, approver!, bound.audience, params.redirect_uri!))
     })
 
     app.post('/oauth/authorize', async (c) => {
       if (!sameOrigin(c, rootOf(c))) return notAllowed(c)
-      const owner = await config.owner(c)
-      if (!owner) return notAllowed(c)
+      const approver = await approverOf(c)
+      if (!approver) return notAllowed(c)
       const body = await bodyOf(c)
       // Only a ticket the kit's own page showed this owner: one the app's page holds is the app's to complete
-      return answer(c, body.ticket ?? '', body.decision === 'allow' ? { approver: owner } : 'deny', owner)
+      return answer(c, body.ticket ?? '', body.decision === 'allow' ? { approver: approver.sub } : 'deny', approver.sub)
     })
 
     // auth.md registration: anonymous or bound to an email, claimed by a person typing the code
@@ -1094,33 +1116,33 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       if (registration.claimed) return oauthError(c, 400, 'claimed_or_in_flight', 'This registration is already claimed: poll the token endpoint.')
       const email = (body.email ?? String(registration.email ?? '')).toLowerCase()
       if (!email) return oauthError(c, 400, 'invalid_request', 'Send email: the address of the person who will approve you.')
-      if (config.owners?.length && !config.owners.map((one) => one.toLowerCase()).includes(email)) return oauthError(c, 403, 'access_denied', 'Only the owner of this service can claim an agent.')
+      if (!config.user && config.owners?.length && !config.owners.map((one) => one.toLowerCase()).includes(email)) return oauthError(c, 403, 'access_denied', 'Only the owner of this service can claim an agent.')
       const attempt = await startClaim(issuerOf(c), String(held.registration), email)
       return c.json({ registration_id: held.registration, status: 'initiated', expires_at: new Date((now() + CLAIM_TTL) * 1000).toISOString(), claim_attempt: attempt }, 200, { 'cache-control': 'no-store' })
     })
 
     // The claim page: behind the single sign-on; the signed-in person must be the one the claim names
     app.get('/oauth/claim', async (c) => {
-      const owner = await config.owner(c)
-      if (!owner) return c.html(page(c, 'Sign in first', '<h1>Sign in first</h1><p>Open this link in the browser where you are signed in to this site.</p>'), 401)
+      const approver = await approverOf(c)
+      if (!approver) return c.html(page(c, 'Sign in first', '<h1>Sign in first</h1><p>Open this link in the browser where you are signed in to this site.</p>'), 401)
       const attemptToken = c.req.query('claim_attempt_token') ?? ''
       const attempt = await store.get('claim-attempt', sha(attemptToken))
       if (!attempt) return c.html(page(c, 'Expired', '<h1>This code expired</h1><p>Ask the agent for a new one.</p>'), 410)
       const registration = await store.get('registration', String(attempt.registration))
       return c.html(page(c, 'Approve an agent', `<h1>Approve <strong>${escape(String(registration?.name ?? 'an agent'))}</strong>?</h1>
-<p>You are signed in as ${escape(owner)}. Type the 6-digit code the agent gave you to let it read and change ${escape(config.name)} as you.</p>
+<p>You are signed in as ${escape(approver.shown)}. Type the 6-digit code the agent gave you to let it read and change ${escape(config.name)} as you.</p>
 <form method="post" action="/oauth/claim"><input type="hidden" name="claim_attempt_token" value="${escape(attemptToken)}"><input name="user_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="Code"><button>Approve</button></form>`))
     })
 
     app.post('/oauth/claim', async (c) => {
       if (!sameOrigin(c, rootOf(c))) return notAllowed(c)
-      const owner = await config.owner(c)
-      if (!owner) return notAllowed(c)
+      const approver = await approverOf(c)
+      if (!approver) return notAllowed(c)
       const body = await bodyOf(c)
       const key = sha(body.claim_attempt_token ?? '')
       const attempt = await store.get('claim-attempt', key)
       if (!attempt) return c.html(page(c, 'Expired', '<h1>This code expired</h1><p>Ask the agent for a new one.</p>'), 410)
-      if (String(attempt.email) !== owner.toLowerCase()) return c.html(page(c, 'Not yours', `<h1>This claim names someone else</h1><p>Sign in as the person the agent asked for.</p>`), 403)
+      if (String(attempt.email) !== approver.shown.toLowerCase()) return c.html(page(c, 'Not yours', `<h1>This claim names someone else</h1><p>Sign in as the person the agent asked for.</p>`), 403)
       if (!same(sha(body.user_code ?? ''), String(attempt.code))) {
         const tries = Number(attempt.tries) + 1
         if (tries >= 5) await store.delete('claim-attempt', key)
@@ -1136,7 +1158,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       // One grant for the claim: its claim, refresh and jwt-bearer tokens all carry it (made at registration; older rows get one here)
       // The audience came with the grant at registration: one registered before audiences stays without
       // Claimed, it is in use: no cap evicts it while its agent's tokens need it
-      await store.put('registration', String(attempt.registration), { ...registration, claimed: true, owner, family: registration.family ?? newGrant(), used: true }, now() + REGISTRATION_TTL)
+      await store.put('registration', String(attempt.registration), { ...registration, claimed: true, owner: approver.sub, family: registration.family ?? newGrant(), used: true }, now() + REGISTRATION_TTL)
       return c.html(page(c, 'Approved', `<h1>Approved</h1><p>${escape(String(registration.name))} can now use ${escape(config.name)}. You can close this page.</p>`))
     })
 
@@ -1170,10 +1192,10 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
 
     /** The signed-in person allowed to approve, or the page that says why not. */
     const deviceApprover = async (c: Context) => {
-      const owner = await config.owner(c)
-      if (!owner) return { refused: c.html(page(c, 'Sign in first', '<h1>Sign in first</h1><p>Open this page in the browser where you are signed in to this site, then type the code.</p>'), 401) }
-      if (config.owners?.length && !config.owners.some((one) => one.toLowerCase() === owner.toLowerCase())) return { refused: c.html(page(c, 'Not allowed', '<h1>Not allowed</h1><p>Only the owner of this service can connect a device.</p>'), 403) }
-      return { owner }
+      const approver = await approverOf(c)
+      if (!approver) return { refused: c.html(page(c, 'Sign in first', '<h1>Sign in first</h1><p>Open this page in the browser where you are signed in to this site, then type the code.</p>'), 401) }
+      if (!approver.user && config.owners?.length && !config.owners.some((one) => one.toLowerCase() === approver.sub.toLowerCase())) return { refused: c.html(page(c, 'Not allowed', '<h1>Not allowed</h1><p>Only the owner of this service can connect a device.</p>'), 403) }
+      return approver
     }
 
     /** The waiting device a typed code names; a miss counts against the person typing, 5 in 10 minutes. */
@@ -1208,9 +1230,9 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       if ('refused' in approver) return approver.refused
       const typed = c.req.query('user_code') ?? ''
       if (!typed) return c.html(deviceForm(c, '', `Type the code your device or agent shows to let it use ${escape(config.name)}.`))
-      const found = await deviceFor(c, approver.owner, typed)
+      const found = await deviceFor(c, approver.sub, typed)
       if ('refused' in found) return found.refused
-      return c.html(deviceConsent(c, found.record, typed, approver.owner, found.client))
+      return c.html(deviceConsent(c, found.record, typed, approver.shown, found.client))
     })
 
     app.post('/oauth/device', async (c) => {
@@ -1218,15 +1240,16 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
       const approver = await deviceApprover(c)
       if ('refused' in approver) return approver.refused
       const body = await bodyOf(c)
-      const found = await deviceFor(c, approver.owner, body.user_code ?? '')
+      const found = await deviceFor(c, approver.sub, body.user_code ?? '')
       if ('refused' in found) return found.refused
-      if (body.decision !== 'allow' && body.decision !== 'deny') return c.html(deviceConsent(c, found.record, body.user_code ?? '', approver.owner, found.client))
+      if (body.decision === 'allow' && !grantable(approver.sub, found.record.scopes as string[]).length) return c.html(page(c, 'Not allowed', '<h1>Not allowed</h1><p>This device asks to manage the service itself, which only its owner can allow.</p>'), 403)
+      if (body.decision !== 'allow' && body.decision !== 'deny') return c.html(deviceConsent(c, found.record, body.user_code ?? '', approver.shown, found.client))
       // Single use: the typed code is gone either way, and the device's code goes when it collects the answer. Taken, so
       // two posts at once (a double-click, or Allow and Deny from two tabs) write one answer
       if (!(await take('device-user', userCodeKey(body.user_code ?? ''))))
         return c.html(deviceForm(c, body.user_code ?? '', 'That code was just answered. Ask the device for a new one if it still waits.'), 400)
       // Its own row: the device's polls rewrite the device row, and must never write over the answer
-      await store.put('device-decision', found.deviceKey, { status: body.decision === 'allow' ? 'approved' : 'denied', owner: approver.owner }, Number(found.record.expiresAt) + DEVICE_TTL)
+      await store.put('device-decision', found.deviceKey, { status: body.decision === 'allow' ? 'approved' : 'denied', owner: approver.sub }, Number(found.record.expiresAt) + DEVICE_TTL)
       if (body.decision === 'deny') return c.html(page(c, 'Denied', `<h1>Denied</h1><p>${escape(String(found.record.name))} gets nothing. You can close this page.</p>`))
       return c.html(page(c, 'Approved', `<h1>Approved</h1><p>${escape(String(found.record.name))} can now use ${escape(config.name)}; it picks up its token within seconds. You can close this page.</p>`))
     })
@@ -1398,7 +1421,7 @@ approves you** on a page behind their sign-in. There are three ways; pick the on
           if (decision?.status === 'denied') return oauthError(c, 400, 'access_denied', 'The owner said no.')
           if (decision?.status === 'approved') {
             if (URL.canParse(String(record.client)) && !(await clientFor(c, String(record.client), DEVICE_GRANT))) return oauthError(c, 400, 'invalid_grant', 'This device is no longer registered.')
-            const issued = { client: String(record.client), name: String(record.name), owner: String(decision.owner), scopes: record.scopes as string[], grant: newGrant(), ...boundOf(record) }
+            const issued = { client: String(record.client), name: String(record.name), owner: String(decision.owner), scopes: grantable(String(decision.owner), record.scopes as string[]), grant: newGrant(), ...boundOf(record) }
             return firstTokens('device', issued, undefined, async () => {
               await usedClient(issued.client)
               return c.json({ ...(await issue(origin, issued)), refresh_token: await refreshFor(issued) }, 200, { 'cache-control': 'no-store' })

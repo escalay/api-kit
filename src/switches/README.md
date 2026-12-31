@@ -174,7 +174,7 @@ sequenceDiagram
 - Only additive features go in the catalog. Sign-in, the app's main data and the switches' own routes are core and
   never gated.
 - A **key** is lowercase words joined by hyphens, and never changes: a rename keeps the old name in `renamedFrom`.
-- A row per feature and scope: `everyone`, `person:<email>` or `key:<name>`; the caller's own row wins over everyone's.
+- A row per feature and scope: `everyone`, `person:<email>`, `key:<name>` or `user:<id>`; the caller's own row wins over everyone's.
   `FEATURES_OFF` comes before every provider.
 - The gate runs after auth and before validation: no key gets 401, a switched-off feature 403 whatever the body. A
   feature's own middleware runs only while it is on, so a refused call spends no rate limit.
@@ -210,7 +210,7 @@ A 403 for a switched-off feature:
 | 403 `feature_disabled` with `reason: "LICENSE"`, `requires`, `upgrade` | a paid feature without a license granting it |
 | 403 "Only the owner can switch features." | `isOwner` said no |
 | 404 "No feature …" | a key the catalog doesn't have (an old name is read as its new key) |
-| 400 "… is not a scope" | a scope other than `everyone`, `person:<email>` or `key:<name>` |
+| 400 "… is not a scope" | a scope other than `everyone`, `person:<email>`, `key:<name>` or `user:<id>` |
 | 409 "switched off by FEATURES_OFF" | the environment locks it |
 | 409 "needs a license granting …" | switching on a paid feature without the license |
 | 409 "none of which the API can change" | no provider can be written |

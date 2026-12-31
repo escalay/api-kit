@@ -143,6 +143,7 @@ const oauth = createOAuth({
 | `store` | `OAuthStore` | required | `dbOAuthStore(db)` (SQLite, D1 or PostgreSQL), `memoryOAuthStore()` in tests |
 | `owner` | `(c) => Promise<email \| null>` | required | the signed-in person on the kit's approval pages, or null: only they may approve |
 | `clientIdMetadata` | async function | none | Resolve allowlisted HTTPS client IDs. Return matching `client_id`, `client_name` and `redirect_uris`. For devices include `urn:ietf:params:oauth:grant-type:device_code` in `grant_types`. Only native clients can vary a loopback IP port (RFC 8252 §7.3). |
+| `user` | `(c) => Promise<{ id, email } \| null>` | none | the app's signed-in user, asked when `owner` is null: approves for themselves, never `admin` |
 | `owners` | string[] | whoever `owner` lets in | emails allowed to claim an agent and to approve a device |
 | `approve` | `(c, ask) => Promise<Response \| null>` | none: the kit's page | the app's own page for a sign-in; null shows the kit's page to the owner |
 | `onGrant` | `(grant, c) => Promise<boolean>` | yes to every grant | hears the first token of every grant; false withdraws it |

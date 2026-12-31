@@ -6,7 +6,7 @@ export const featureSwitches = sqliteTable(
   {
     /** The feature's key in the catalog (or an old name, until it is switched again). */
     key: text('key').notNull(),
-    /** Who it applies to: `everyone`, `person:<email>` or `key:<name>`. The most specific one for a caller decides. */
+    /** Who it applies to: `everyone`, `person:<email>`, `key:<name>` or `user:<id>`. The most specific one for a caller decides. */
     scope: text('scope').notNull(),
     on: integer('on', { mode: 'boolean' }).notNull(),
     /** Who switched it: an email or a key's name. */

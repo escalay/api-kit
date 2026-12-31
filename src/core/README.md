@@ -72,6 +72,7 @@ app.use('/api/v1/products/:id/gaps', rateLimit({ policy: 'paid', limit: 120, win
 | `open` | string[] | none | more paths that need no credentials, added to the kit's own (patterns, below) |
 | `relay` | string[] | `[mcpPath, '/a2a']` | paths that POST but only relay to routes in-process: a token needs `read` there; replaces the default, so list those too |
 | `session` | `(c) => Promise<{ email, role? } \| null>` | none | a signed-in browser (people part's `sessionOf(db)`), asked when no Bearer is sent, before Access |
+| `users` | `{ of, ofGrant?, paths }` | none | the app's own users, on `paths` only and never `admin` (`docs/STANDARD.md` §7); `requireUser(caller)` in their routes |
 | `tokens`, `resourceMetadata` | | from `oauth` | set by `createAgentApi` from the OAuth server: its `verify` and `resourceMetadataFor` |
 
 `rateLimit(options)` and the guard stores:
@@ -156,6 +157,7 @@ connect: MCP clients through OAuth (the 401 names the resource metadata), others
   refuses for another resource is a 401 `invalid_token` saying why; an agent's caller has its token's `resource`.
 - `SCOPES`, `DEFAULT_SCOPES`, `OAUTH_OPEN_PATHS`, `DOCS_CLIENT` (the client `/docs` signs in as: §6) and the `OAuthServer` shape the oauth part fills (`mcpPath` sets the default relay).
 - `matches(path, pattern)`: the path patterns above. `hasScope`, `Caller`, `Role`, `AuthOptions`, `AccessOptions`.
+- Users: `requireUser`, `callerKey`, `userApprover`, `approvedByUser`, `userScopes`, `UsersOptions`, `UserCaller`.
 
 ### Guards (`guards.ts`)
 
@@ -235,6 +237,7 @@ stateDiagram-v2
 | 401 `invalid_token` with a sentence | a valid OAuth token the server refuses here: it is for another resource (the oauth part's `accepts`) |
 | 403 `insufficient_scope` | a `read` token on a write that is not a relay path |
 | 403 "must come from this site" | a write with the session or Access cookie from another site |
+| 403 "not open to users" | a user off `users.paths` |
 | 403 "not on this deployment's team" | an Access email `roleOf` refuses (the people part) |
 | 400 naming the unknown query parameters | a parameter the operation doesn't declare |
 | 400 "Idempotency-Key is at most 255 characters" | a longer key |

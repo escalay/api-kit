@@ -9,6 +9,7 @@ const path = '/api/v1/runs/{id}/output'
 /** One identity per caller across streams, events and webhooks. @example activityOwner(caller) */
 export const activityOwner = (caller: Caller | undefined) => {
   if (caller?.kind === 'person') return 'person:' + caller.email
+  if (caller?.kind === 'user') return 'user:' + caller.id
   if (caller?.kind === 'key') return caller.keyId ? 'stored-key:' + caller.keyId : 'key:' + caller.name
   if (caller?.kind === 'agent' && caller.client && caller.grant) return JSON.stringify([caller.client, caller.grant])
   throw new ProblemError('forbidden', { detail: 'A personal session, key or OAuth grant is required.' })

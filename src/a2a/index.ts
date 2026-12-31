@@ -16,6 +16,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AuthInfo } from '@modelcontextprotocol/server'
 import type { Context, Hono } from 'hono'
+import { callerKey, type Caller } from '../core/auth.js'
 import { mountedOf, publicOriginOf, sendPublic, WELL_KNOWN, type AgentBrand } from '../core/discovery.js'
 import { neverKeep, readWithin, SHOWN_ONCE_HEADER } from '../core/guards.js'
 import { originOf } from '../core/hal.js'
@@ -148,12 +149,9 @@ export const mountA2A = (app: Hono<any, any, any>, config: A2AConfig) => {
 
   app.get(WELL_KNOWN.agentCard, (c: Context) => sendPublic(c, JSON.stringify(agentCard(publicOriginOf(app, c), { ...config, brand: config.brand ?? mountedOf(app).brand }), null, 2), 'application/json'))
 
-  /** Whose tasks these are: an OAuth agent by its client and grant (as the guards key it), never by its display name. */
+  /** Whose tasks these are: the caller as the guards key it, never by a display name. */
   const ownerOf = (c: Context) => {
-    const caller = c.get('caller' as never) as { kind: string; name?: string; keyId?: string; email?: string; client?: string; grant?: string } | undefined
-    if (caller?.kind === 'key' && caller.keyId) return `stored-key:${caller.keyId}`
-    if (caller?.kind === 'agent' && caller.client) return `agent:${caller.client}/${caller.grant ?? '-'}`
-    return `${caller?.kind ?? 'anonymous'}:${caller?.name ?? caller?.email ?? ''}`
+    return callerKey(c.get('caller' as never) as Caller | undefined) ?? 'anonymous:'
   }
   const authOf = (c: Context): AuthInfo => ({
     token: '',
