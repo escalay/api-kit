@@ -23,6 +23,7 @@ An account belongs to a customer of your app. A workspace owns the rows they cre
 | Investigate a support request | Use `list_users`, `get_user` and `list_audit`. Opening a customer's details records `user.viewed` |
 | Handle abuse | Suspend a user with a reason. After 20 suspensions or deletions in an hour by keys and agents, later requests wait for a signed-in operator. Inspect `list_user_requests` before acting again |
 | Pause new accounts | Turn off `sign-up` with `switch_feature`. Turning it on respects the deployment's `SIGN_UP` policy |
+| Start with a few people | Set `SIGN_UP=invite` and list their addresses in `SIGN_UP_EMAILS`. They can invite others to shared workspaces |
 | Share a single item | Use `sharing` when a guest needs one resource. Workspace membership is a separate decision |
 | Publish activity | With `events` wired, audit changes emit an action and audit reference to a private feed. Define the audience and payload explicitly before sending webhooks |
 

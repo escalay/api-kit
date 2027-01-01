@@ -56,8 +56,8 @@ export type AccountsConfig = {
   workspaces?: 'personal' | 'shared'
   /** What a workspace is called on the pages (default `Workspace`). */
   workspaceLabel?: string
-  /** Who may make an account: anyone (`open`, the default), only invited addresses, or nobody. A function is asked each time. */
-  signUp?: SignUp | (() => SignUp | Promise<SignUp>)
+  /** Who may make an account: anyone (`open`, the default), only invited addresses, or nobody. A function is asked each time, with the address in lower case. */
+  signUp?: SignUp | ((email: string) => SignUp | Promise<SignUp>)
   /** Sends the mails (`resendMail`). Left out, they are printed, which only a local address allows. */
   sendMail?: SendMail
   google?: GoogleLogin
@@ -112,7 +112,7 @@ export const createAccounts = async (config: AccountsConfig) => {
 
   const signIn = createSignIn({
     db, repo, name, origin, secret: config.secret, sessionDays: config.sessionDays ?? 30, trustedOrigins: config.trustedOrigins, google: config.google, apple: config.apple,
-    signUp: () => (typeof config.signUp === 'function' ? config.signUp() : (config.signUp ?? 'open')),
+    signUp: (email) => (typeof config.signUp === 'function' ? config.signUp(email) : (config.signUp ?? 'open')),
     sendCode: (email, code) => sendMail(codeMail(name, email, code)),
     onSignedUp: async (user) => {
       await repo.ensurePersonal(user.id, user.name || user.email.split('@')[0]!)

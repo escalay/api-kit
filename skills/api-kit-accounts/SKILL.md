@@ -13,7 +13,7 @@ The parts are `accounts` and `audit`. Read `src/kit/accounts/README.md` once the
    `src/audit.ts`, `test/signed-in.ts`, the settings and the schedule. Users are on once `ACCOUNTS_SECRET` and
    `PUBLIC_ORIGIN` are set (`pnpm exec kit env --write` makes both locally).
 2. In `src/accounts.ts`, ask the owner and set: `workspaces` (`'personal'`: one user, one workspace; `'shared'`: users
-   also invite others), and `terms` when there are any. `SIGN_UP` is `open`, `invite` or `closed`.
+   also invite others), and `terms` when there are any. `SIGN_UP` is `open`, `invite` or `closed`; with `invite`, `SIGN_UP_EMAILS` lists who may join first.
 3. Done when `pnpm test` passes and `/sign-in` on `pnpm dev` lets you in with the code printed in the terminal.
 4. For production: `MAIL_KEY` and `MAIL_FROM`, or the app refuses to start.
 

@@ -106,6 +106,18 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       signUp = 'closed'
       expect((await at.signIn(ana.email)).status).toBe(200)
     })
+
+    it('can let in only the addresses an app lists', async () => {
+      const [listed, stranger] = [mail('listed'), mail('unlisted')]
+      const at = await open({ signUp: (email) => (email === listed ? 'open' : 'invite') })
+      const code = { type: 'sign-in' }
+      expect(only(await at.call('POST', '/auth/email-otp/send-verification-otp', { 'x-test-address': '10.6.7.7' }, { ...code, email: stranger }))).toBe(200)
+      expect(at.codeTo(stranger)).toBe('')
+      // Written with a capital, it is still the listed address
+      await at.call('POST', '/auth/email-otp/send-verification-otp', { 'x-test-address': '10.6.7.8' }, { ...code, email: `L${listed.slice(1)}` })
+      const joined = await at.call('POST', '/auth/sign-in/email-otp', { 'x-test-address': '10.6.7.8' }, { email: listed, otp: at.codeTo(listed) })
+      expect(only(joined)).toBe(200)
+    })
   })
 
   describe('one user through every door', () => {
