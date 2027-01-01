@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.0](https://github.com/escalay/api-kit/compare/v1.51.1...v1.52.0) (2027-01-01)
+
+
+### New
+
+* **accounts:** let an app list who may sign up before invites exist ([#195](https://github.com/escalay/api-kit/issues/195)) ([e821c30](https://github.com/escalay/api-kit/commit/e821c307e19d49fc31942db9b7ac41598efb8b4c))
+
 ## [1.51.1](https://github.com/escalay/api-kit/compare/v1.51.0...v1.51.1) (2026-12-31)
 
 
