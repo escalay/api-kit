@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.1](https://github.com/escalay/api-kit/compare/v1.52.0...v1.52.1) (2027-01-01)
+
+
+### Fixed
+
+* **accounts:** show the real address on sign-in pages behind Cloudflare ([#197](https://github.com/escalay/api-kit/issues/197)) ([ec0b4a9](https://github.com/escalay/api-kit/commit/ec0b4a9ab5de831e5d59469a281e4b989fea60e8))
+
 ## [1.52.0](https://github.com/escalay/api-kit/compare/v1.51.1...v1.52.0) (2027-01-01)
 
 
