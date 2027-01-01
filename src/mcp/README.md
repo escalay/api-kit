@@ -207,8 +207,9 @@ sequenceDiagram
   the person's email; `authInfo.extra` adds the agent's `grant` and `name` beside the forwarded `headers`
   (`FORWARDED`: the credentials and `Idempotency-Key`, given each call as `<key>:<JSON-RPC id>`, so a retried call
   runs its route once; `mountMcp` never keeps its own answer, on any path), and the mount path's `params`.
-- A mount path's parameters come from the route alone, decoded: arguments, `_meta` and the query string never set
-  them, and a dot segment (`/s/../mcp`, `/s/%2e%2e/mcp`) is resolved before routing, so it reaches `/mcp`. A tool
+- The route alone supplies the decoded mount parameters. Arguments, `_meta` and the query string cannot set them.
+  Fetch resolves both `/s/../mcp` and `/s/%2e%2e/mcp` to `/mcp`. When sent directly over HTTP, the Node adapter
+  resolves the literal path and rejects the encoded dot segment with HTTP 400 before routing. A tool
   encodes a parameter when it builds a path (`encodeURIComponent`). A parameter names a space, it never grants it:
   the route (and, with OAuth, `accepts`, which judges the tools' in-process calls too) decides whether the caller may
   reach that space. A2A and `toolsRun` call a tool with no `at`: a space's tools belong on its mount only.

@@ -133,25 +133,32 @@ describe('a mount path’s parameters', () => {
     expect((await rpc(app, '/s/soups/mcp/', 'tools/list')).status).toBe(404)
   })
 
-  it('a dot segment sent raw over a socket reaches /mcp too', async () => {
+  it('the Node adapter resolves literal dot segments and rejects encoded ones before routing', async () => {
     const app = shelvesApi({ spaces: 'before' })
     const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 })
     await new Promise((resolve) => server.once('listening', resolve))
     // node:http sends the path as written; fetch would resolve it before sending
-    const toolsAt = (path: string) =>
-      new Promise<string[]>((resolve, reject) => {
+    const listAt = (path: string) =>
+      new Promise<{ status: number | undefined; text: string }>((resolve, reject) => {
         const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: meta } })
         const headers = { ...auth, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/list' }
         const sent = request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path, method: 'POST', headers }, (answer) => {
           let text = ''
           answer.on('data', (chunk) => (text += chunk))
-          answer.on('end', () => resolve(JSON.parse(text).result.tools.map((tool: { name: string }) => tool.name)))
+          answer.on('error', reject)
+          answer.on('end', () => resolve({ status: answer.statusCode, text }))
         })
         sent.on('error', reject)
         sent.end(body)
       })
+    const toolsAt = async (path: string) => {
+      const { status, text } = await listAt(path)
+      expect(status, path).toBe(200)
+      return JSON.parse(text).result.tools.map((tool: { name: string }) => tool.name)
+    }
     try {
-      for (const path of ['/s/../mcp', '/s/%2e%2e/mcp', '/s/.%2e/mcp']) expect(await toolsAt(path), path).toEqual(['count_shelves'])
+      expect(await toolsAt('/s/../mcp')).toEqual(['count_shelves'])
+      for (const path of ['/s/%2e%2e/mcp', '/s/.%2e/mcp']) expect((await listAt(path)).status, path).toBe(400)
       expect(await toolsAt('/s/soups/mcp')).toEqual(['list_recipes', 'add_recipe', 'count_shelves'])
     } finally {
       await new Promise((resolve) => server.close(resolve))
