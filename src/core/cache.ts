@@ -99,7 +99,8 @@ export const keptForIsolate = <Key, Value>({ max }: { max?: number } = {}) => {
 /** The first matching path prefix sets `Cache-Control` on success; any error is `no-store`. */
 export const cacheControl = (byPrefix: Record<string, string>): MiddlewareHandler => async (c, next) => {
   await next()
-  if (c.res.status >= 400) c.res.headers.set('cache-control', CACHE.error)
+  // One that says `no-store` and more (a page's `no-transform`) keeps all of it
+  if (c.res.status >= 400) { if (!c.res.headers.get('cache-control')?.includes('no-store')) c.res.headers.set('cache-control', CACHE.error) }
   else if (!c.res.headers.has('cache-control')) {
     const match = Object.entries(byPrefix).find(([prefix]) => c.req.path.startsWith(prefix))
     if (match) c.res.headers.set('cache-control', match[1])

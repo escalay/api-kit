@@ -56,7 +56,7 @@ const send = (c: Context, { brand, origin }: PageView, page: Page) => {
   const { head, accent, mark } = brandParts(brand, origin)
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${escape(page.title)}</title>${head}<style>${STYLE}${accent}</style></head><body><main>${mark}${page.body}</main></body></html>`
   return c.html(html, page.status, {
-    'cache-control': 'no-store',
+    'cache-control': 'no-store, no-transform',
     'x-robots-tag': 'noindex',
     'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action ${formActionOf(page.returnsTo)}`,
     ...page.headers,
