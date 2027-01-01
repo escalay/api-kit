@@ -676,7 +676,7 @@ const WORKERS_DEV = Object.fromEntries(['wrangler', '@cloudflare/vitest-plugin',
  */
 const KIT_PACKAGE_MANAGER = 'pnpm@12.29.0'
 /** The installed workerd's date, verified in the starter test. */
-const COMPATIBILITY_DATE = '2026-12-08'
+const COMPATIBILITY_DATE = '2026-12-17'
 /** The runtimes an app can run on: `node` (server.ts, a container), `cloudflare` (worker.ts, D1), or `both`. */
 const RUNTIMES = ['both', 'cloudflare', 'node']
 /** The linter and formatter every new app gets, at the versions the kit tests with. */
