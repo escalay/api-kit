@@ -23,7 +23,8 @@ export const createPages = ({ name, brand, terms, minimumAge }: { name: string; 
     const accent = brand?.accent && /^#[0-9a-f]{6}$/i.test(brand.accent) ? `button:not(.quiet){background:${brand.accent};color:#fff}` : ''
     const mark = brand ? `<header style="display:flex;align-items:center;gap:10px;margin:0 0 20px"><img src="/icon.svg" alt="" width="32" height="32"><span>${escape(brand.title)}</span></header>` : ''
     return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${escape(title)}</title>${brand ? brand.headTags(originOf(c)) : ''}<style>${STYLE}${accent}</style></head><body><main>${mark}${body}</main></body></html>`, status, {
-      'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'x-frame-options': 'DENY',
+      // no-transform: Cloudflare would put “[email protected]” where a page shows an address
+      'cache-control': 'no-store, no-transform', 'x-robots-tag': 'noindex', 'x-frame-options': 'DENY',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com; frame-ancestors 'none'; base-uri 'none'",
     })
   }

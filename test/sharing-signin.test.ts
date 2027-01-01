@@ -167,7 +167,7 @@ describe('approve', () => {
     const [atSpace, atRoot, owners] = [await open({ resource: SOUPS }), await open(), await open({ resource: SOUPS, headers: { 'x-test-owner': OWNER } })]
     const wrong = await post(atSpace, { code: 'BDKM-QXTW' })
     for (const [answer, html] of [[atSpace.page, atSpace.html], [atRoot.page, atRoot.html], [wrong, await wrong.text()], [owners.page, owners.html]] as const) {
-      expect(answer.headers.get('cache-control')).toBe('no-store')
+      expect(answer.headers.get('cache-control')).toBe('no-store, no-transform')
       expect(answer.headers.get('x-robots-tag')).toBe('noindex')
       expect(answer.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://client-a.example.test")
       expect(html).toContain('<meta name="referrer" content="same-origin">')

@@ -598,6 +598,8 @@ export const createOAuth = (config: OAuthConfig) => {
    * `Origin` (never `null`), which the origin rule needs when a browser sends no `Sec-Fetch-Site`.
    */
   const page = (c: Context, title: string, body: string) => {
+    // Who is signed in is on some of these: nothing keeps them, and no proxy rewrites an address (Cloudflare does)
+    c.header('cache-control', 'no-store, no-transform')
     const brand = brandOf()
     const accent = brand?.accent && /^#[0-9a-f]{6}$/i.test(brand.accent) ? `:root{--accent:${brand.accent}}button{background:var(--accent);color:#fff}` : ''
     const mark = brand ? `<header style="display:flex;align-items:center;gap:10px;margin:0 0 20px"><img src="/icon.svg" alt="" width="32" height="32"><span>${escape(brand.title)}</span></header>` : ''
