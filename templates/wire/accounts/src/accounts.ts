@@ -31,9 +31,11 @@ export const openAccounts = async ({ db, env, audit }: { db: Db; env: Env; audit
     secret: env.ACCOUNTS_SECRET,
     // 'shared' lets users make workspaces and invite people; 'personal' is one user, one workspace
     workspaces: 'personal',
-    signUp: async () => {
+    signUp: async (email) => {
       if (env.SIGN_UP === 'closed' || !(await flags.isOn('sign-up', {}, { fresh: true }))) return 'closed'
-      return env.SIGN_UP === 'invite' ? 'invite' : 'open'
+      if (env.SIGN_UP !== 'invite') return 'open'
+      const listed = (env.SIGN_UP_EMAILS ?? '').toLowerCase().split(',').map((one) => one.trim())
+      return listed.includes(email) ? 'open' : 'invite'
     },
     // Without a key the codes are printed here, which only a local address allows
     sendMail:

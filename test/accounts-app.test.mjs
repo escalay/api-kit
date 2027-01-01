@@ -95,5 +95,5 @@ it('hands every setting to the containers Compose runs', () => {
   app.kit('add', 'events', '--wire', '--no-install')
   expect(app.kit('add', 'accounts', '--wire', '--no-install')).toContain('Wired already')
   expect(readFileSync(join(app.cwd, 'src/app.ts'), 'utf8')).toContain('audit.onEntry')
-  for (const key of ['ACCOUNTS_SECRET', 'PUBLIC_ORIGIN', 'MAIL_KEY', 'MAIL_FROM', 'SIGN_UP', 'GOOGLE_CLIENT_ID', 'APPLE_BUNDLE_ID']) expect(compose.match(new RegExp(`^    ${key}:`, 'gm')), key).toHaveLength(1)
+  for (const key of ['ACCOUNTS_SECRET', 'PUBLIC_ORIGIN', 'MAIL_KEY', 'MAIL_FROM', 'SIGN_UP', 'SIGN_UP_EMAILS', 'GOOGLE_CLIENT_ID', 'APPLE_BUNDLE_ID']) expect(compose.match(new RegExp(`^    ${key}:`, 'gm')), key).toHaveLength(1)
 })

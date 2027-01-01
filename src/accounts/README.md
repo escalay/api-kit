@@ -47,6 +47,7 @@ await db.select().from(notes).where(and(eq(notes.workspaceId, workspace), eq(not
 Locally there is nothing to set up: sign-in codes are printed where the app runs.
 
 The generated `sign-up` switch closes registration without a deploy. Turning it back on respects `SIGN_UP`.
+With `SIGN_UP=invite`, `SIGN_UP_EMAILS` lists the addresses that may join without an invite, the first user's included.
 `GET /sign-in/options` lists browser providers and whether the app shares workspaces.
 
 ## Options
@@ -59,7 +60,7 @@ The generated `sign-up` switch closes registration without a deploy. Turning it 
 | `sendMail` | `SendMail` | prints, on a local address only | `resendMail({ key, from, url })`: Resend, or anything with its API |
 | `workspaces` | `'personal'` \| `'shared'` | `'personal'` | one each, or also ones users share by invite |
 | `workspaceLabel` | string | `Workspace` | what people see it called |
-| `signUp` | `'open'` \| `'invite'` \| `'closed'`, or a function | `'open'` | who may make an account |
+| `signUp` | `'open'` \| `'invite'` \| `'closed'`, or `(email) =>` one of them | `'open'` | who may make an account |
 | `google`, `apple` | | off | client ids, and a secret for the button on the sign-in page |
 | `terms` | `{ version, url, privacyUrl? }` | none | nothing but the account works until the current version is accepted |
 | `minimumAge`, `consents` | number, record | none | said at sign-in; optional choices, no until a yes |

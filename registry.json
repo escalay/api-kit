@@ -1411,6 +1411,7 @@
             },
             { "name": "MAIL_URL", "what": "that service's address before /emails; empty is Resend's" },
             { "name": "SIGN_UP", "what": "who may make an account: open (the default), invite or closed" },
+            { "name": "SIGN_UP_EMAILS", "what": "with SIGN_UP=invite, the addresses that may join without an invite, commas between" },
             {
               "name": "GOOGLE_CLIENT_ID",
               "what": "turns on Google: its client ids, the web one first, commas between"

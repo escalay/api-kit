@@ -33,7 +33,7 @@ export type SignInConfig = {
   trustedOrigins?: string[]
   google?: GoogleLogin
   apple?: AppleLogin
-  signUp: () => SignUp | Promise<SignUp>
+  signUp: (email: string) => SignUp | Promise<SignUp>
   sendCode: (email: string, code: string) => Promise<void>
   onSignedUp: (user: { id: string; name: string; email: string }) => Promise<void>
   onSignedIn: (userId: string) => Promise<void>
@@ -43,7 +43,7 @@ const DAY = 86_400
 
 export const createSignIn = ({ db, repo, name, origin, secret, sessionDays, trustedOrigins = [], google, apple, signUp, sendCode, onSignedUp, onSignedIn }: SignInConfig) => {
   const mayJoin = async (email: string) => {
-    const now = await signUp()
+    const now = await signUp(email.trim().toLowerCase())
     return now === 'open' || (now === 'invite' && (await repo.invited(email)))
   }
   return betterAuth({
