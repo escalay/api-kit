@@ -568,6 +568,8 @@ export const accountsContract = (where: string, database: () => Promise<Db>) => 
       const asked = await at.post('/sign-in', { email, return_to: '/oauth/device' }, from)
       expect(asked.headers.get('cache-control')).toBe('no-store, no-transform')
       expect(await asked.text()).toContain('six-digit code')
+      const missed = await at.post('/sign-in/code', { email, code: '000000', return_to: '/' }, from)
+      expect([missed.status >= 400, missed.headers.get('cache-control')]).toEqual([true, 'no-store, no-transform'])
       const wrong = await at.post('/sign-in/code', { email, code: at.codeTo(email) === '000000' ? '111111' : '000000' }, from)
       expect([wrong.status, await wrong.text()]).toEqual([400, expect.stringContaining('wrong or has expired')])
       const done = await at.post('/sign-in/code', { email, code: at.codeTo(email), return_to: '/oauth/device' }, from)
